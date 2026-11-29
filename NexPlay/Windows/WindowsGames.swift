@@ -379,6 +379,8 @@ final class WindowsLaunchController: UIViewController {
             })
             applyControlsStyle()
             addPanelButton()
+            // 9.0.1: the hardware keyboard's key handler back to the engine (a web game may have taken it).
+            HardwareInput.shared.reattachKeyboard()
             // 8.3.2: Show Stats on = BCD's HUD in NexPlay's layout.
             if currentGame.statsOverlay == true { NexBCDHUD.show(true) }
             view.bringSubviewToFront(hud)

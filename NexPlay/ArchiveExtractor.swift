@@ -124,8 +124,14 @@ enum ArchiveExtractor {
     private static func failure(_ reader: OpaquePointer, _ name: String, password: String?) -> Error {
         let text = errorText(reader)
         let lower = text.lowercased()
+        let isRAR = name.lowercased().hasSuffix(".rar") || text.contains("RAR")
         if lower.contains("passphrase") || lower.contains("password") || lower.contains("encrypt") || lower.contains("decrypt") {
+            // 9.0.1: iOS's libarchive can't decrypt RAR at all, so asking for the password only ever failed.
+            if isRAR { return PipelineError.encryptedRAR(name) }
             return PipelineError.needsPassword(name, wrong: password?.isEmpty == false)
+        }
+        if isRAR && lower.contains("unsupported") {
+            return PipelineError.archiveFailed(name, text + ". This RAR uses a feature iOS's unpacker doesn't support: get the ZIP or 7z version, or unpack it in another app and import the folder")
         }
         if lower.contains("truncated") || lower.contains("premature end") || lower.contains("multivolume")
             || lower.contains("multi-volume") {

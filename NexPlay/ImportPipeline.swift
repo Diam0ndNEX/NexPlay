@@ -117,6 +117,8 @@ enum PipelineError: LocalizedError {
     case unsupportedEngine(String)
     /// 8.19.0: an encrypted archive; `wrong` when a password was given and did not open it.
     case needsPassword(String, wrong: Bool)
+    /// 9.0.1: a password-protected RAR (libarchive can't decrypt RAR).
+    case encryptedRAR(String)
 
     var errorDescription: String? {
         switch self {
@@ -138,6 +140,8 @@ enum PipelineError: LocalizedError {
             return reason
         case .needsPassword(let name, let wrong):
             return wrong ? "The password did not open \(name)." : "\(name) is protected with a password."
+        case .encryptedRAR(let name):
+            return "\(name) is a RAR with a password, and the unpacker built into iOS can't open password-protected RAR files (any password fails). Get the ZIP or 7z version of the game, or unpack the RAR in another app and import the folder."
         }
     }
 }

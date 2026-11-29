@@ -1,3 +1,4 @@
+// Modified for NexPlay (November 2026, NexPlay 9.0.1): see NEXPLAY-CHANGES.md in this folder.
 // Portions copyright 2026 alantangok and NevesHenry: code taken from https://github.com/willfaust/Madeira (pull request #413; commits abca30a, 91e1e57, 9806664 and facd2cc)
 // under GPL-3.0-or-later and modified for BCD in October 2026. See THIRD-PARTY-NOTICES.md.
 // Portions copyright 2026 Paulo Eduardo Correa (pauloec): the native iPhone Duo interface (Liquid Glass, system tabs, controller navigation, Windows desktop on Home), from thebcd69/bcd-games pull request #43; GPL-3.0-only, modified for BCD in November 2026. See THIRD-PARTY-NOTICES.md.
@@ -1377,11 +1378,38 @@ final class HardwareInput: ObservableObject {
               !v.isHidden, !w.isHidden, v.alpha > 0.01 else { return false }
         if let scene = w.windowScene {
             if scene.activationState != .foregroundActive { return false }
-            if scene.windows.contains(where: { $0.rootViewController?.presentedViewController != nil }) {
-                return false
+            // NexPlay 9.0.1: in NexPlay the game view lives in a screen that is itself presented (full screen) over the
+            // library, so the app window's root always had a presented controller and the program never had focus:
+            // no hardware keyboard, mouse or trackpad input reached Windows games. For the game view's own window,
+            // only what is presented over the game's screen counts; other windows keep BCD's rule.
+            let gameScreen = Self.presentationRoot(of: v)
+            for window in scene.windows where !window.isHidden {
+                if window === w, let gameScreen {
+                    if let presented = gameScreen.presentedViewController, !presented.isBeingDismissed { return false }
+                } else if window.rootViewController?.presentedViewController != nil {
+                    return false
+                }
             }
         }
         return true
+    }
+
+    /// NexPlay 9.0.1: the topmost container of the view controller that owns `view` (the controller a sheet over the
+    /// game would be presented from).
+    private static func presentationRoot(of view: UIView) -> UIViewController? {
+        var responder: UIResponder? = view
+        while let current = responder, !(current is UIViewController) { responder = current.next }
+        guard var controller = responder as? UIViewController else { return nil }
+        while let parent = controller.parent { controller = parent }
+        return controller
+    }
+
+    /// NexPlay 9.0.1: a web game's keyboard feature takes GCKeyboard's single key handler and clears it when the game
+    /// closes; a Windows game takes it back when its session starts.
+    func reattachKeyboard() {
+        guard Self.enabled else { return }
+        attachKeyboard(GCKeyboard.coalesced)
+        refreshFocus("session started")
     }
 
     /// Another text input (a text field, a text view) is first responder. The

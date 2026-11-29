@@ -40,6 +40,20 @@ enum NexWindowsHost {
         GamepadInput.shared.start()
         BCDControllerHub.shared.start(.live)
         HardwareInput.shared.start()
+        applyTapPointerOnce()
+    }
+
+    /// 9.0.1: BCD's default pointer is a trackpad (a finger moves a cursor NexPlay does not draw, a tap clicks where
+    /// that cursor is), so a tap on a menu button clicked somewhere else and games looked frozen. NexPlay switches to
+    /// "tap where you touch" once; the in-game menu's Pointer row can still change it.
+    private static func applyTapPointerOnce() {
+        let key = "nexTapPointerDefault901"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        if InputSettings.shared.mode == .absolute {
+            InputSettings.shared.mode = .touch
+            AppLog.log("windows: pointer set to tap where you touch (was trackpad)")
+        }
     }
 
     /// 8.7.10: the last lines of the engine's own log (Documents/bcd-log.txt: Wine and the game's output) into NexPlay's

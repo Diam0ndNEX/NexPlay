@@ -79,3 +79,11 @@ into its own target (only in builds with the Windows engine, see `NexPlayWindows
 - NexPlay's code: `NexPlayBCDGamePage.swift` hides BCD's new "gog-galaxy" game page group and adds `NexBCDJapanese`
   (the Japanese locale switch for NexPlay's game page hint); `NexPlayBCDSettings.swift` shows BCD's new CPU limit in the
   background, Ask Before Trying a Fix, Make Big Logs Smaller and the external drive speed test.
+
+
+## 2026-11-29 (NexPlay 9.0.1): input focus inside NexPlay's presented game screen
+- `HardwareInput.swift`: `computeBaseFocus` counts, for the game view's own window, only controllers presented over the
+  game screen's top container (`presentationRoot`), not the window root's presentation (NexPlay presents the whole game
+  screen full screen, so BCD's check always failed and no keyboard/mouse input reached the program). Added
+  `reattachKeyboard()` (called by NexPlay when a session starts). "Modified for NexPlay" header line added.
+- NexPlay's code: `NexPlayBCDHost.swift` sets InputSettings' pointer to touch once (`applyTapPointerOnce`).
