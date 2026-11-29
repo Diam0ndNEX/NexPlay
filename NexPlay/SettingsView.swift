@@ -546,7 +546,7 @@ struct AppearanceSettings: View {
                     .padding(.vertical, 6)
                 }
                 ColorPicker("Custom Colour", selection: $customColor, supportsOpacity: false)
-                    .onChange(of: customColor) { color in themeStore.setMainColor(color) }
+                    .onChange(of: customColor) { _, color in themeStore.setMainColor(color) }
             } header: {
                 SettingsHeader(title: "Colour Profile", symbol: "swatchpalette.fill", color: .pink)
             } footer: {
@@ -851,7 +851,7 @@ struct GameplaySettings: View {
                                  : "Let the library and settings follow how you hold your phone.")
                 }
                 .disabled(UIDevice.current.userInterfaceIdiom == .pad)
-                .onChange(of: autoRotateOutside) { _ in OrientationManager.unlock() }
+                .onChange(of: autoRotateOutside) { _, _ in OrientationManager.unlock() }
                 VStack(alignment: .leading, spacing: 6) {
                     SettingLabel("Screen Scaling", (ScreenScaling(rawValue: screenScaling) ?? .fit).detail + " Each game can change it live in the Game Panel (Display > Screen Size).")
                     Picker("Screen Scaling", selection: $screenScaling) {

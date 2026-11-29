@@ -73,13 +73,13 @@ final class LocalGameServer {
             HTTPConnection(connection: connection, server: self).start()
         }
         let ok: Bool = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            var resumed = false
+            let once = ResumeOnce()
             listener.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    if !resumed { resumed = true; continuation.resume(returning: true) }
+                    if once.claim() { continuation.resume(returning: true) }
                 case .failed, .cancelled:
-                    if !resumed { resumed = true; continuation.resume(returning: false) }
+                    if once.claim() { continuation.resume(returning: false) }
                 default:
                     break
                 }
@@ -344,5 +344,19 @@ private final class HTTPConnection {
         case 405: return "Method Not Allowed"
         default: return "Error"
         }
+    }
+}
+
+/// 9.0.2: resumes a continuation once from a Network.framework handler (a captured `var` was a Swift 6 error).
+private final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+
+    func claim() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if done { return false }
+        done = true
+        return true
     }
 }

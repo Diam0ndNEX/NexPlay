@@ -607,11 +607,11 @@ struct LibraryView: View {
             Text("Save files are kept in Rescued Saves. Browser-mode saves are deleted.")
         }
         .onAppear { startPad() }
-        .onChange(of: playing?.id) { id in
+        .onChange(of: playing?.id) { _, id in
             // The player's controller code took the handlers; take them back when the game closes.
             if id == nil { startPad() }
         }
-        .onChange(of: appState.pendingPlay) { id in
+        .onChange(of: appState.pendingPlay) { _, id in
             guard let id else { return }
             appState.pendingPlay = nil
             // Hidden games only start from a link while hidden games are shown.
@@ -676,7 +676,7 @@ struct LibraryView: View {
             .onDrop(of: [UTType.item], isTargeted: $dropTargeted) { providers in
                 acceptDrop(providers)
             }
-            .onChange(of: search) { text in
+            .onChange(of: search) { _, text in
                 if !text.isEmpty && tab == .home { tab = .library }
             }
             .sheet(isPresented: $showSetupCenter) {
@@ -715,7 +715,7 @@ struct LibraryView: View {
             // 8.1.1: room for the + button and the tab bar.
             .padding(.bottom, NexMetrics.tabBarClearance + 56)
         }
-        .onChange(of: focusID) { id in
+        .onChange(of: focusID) { _, id in
             guard let id else { return }
             withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
         }
@@ -1101,9 +1101,9 @@ struct LibraryView: View {
         .background(GeometryReader { geo in
             Color.clear
                 .onAppear { gridWidth = geo.size.width }
-                .onChange(of: geo.size.width) { width in gridWidth = width }
+                .onChange(of: geo.size.width) { _, width in gridWidth = width }
         })
-        .onChange(of: focusID) { id in
+        .onChange(of: focusID) { _, id in
             guard let id else { return }
             withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
         }

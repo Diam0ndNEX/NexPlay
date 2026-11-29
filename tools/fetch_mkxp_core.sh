@@ -42,7 +42,8 @@ chmod +x "$VENDOR"/cores/mkxp/*.sh "$VENDOR"/tools/*.sh
 # Use NexPlay's pin (same format as Empo's cores/mkxp/.version).
 grep -E '^MKXP_CORE_(VERSION|SHA256|ASSET)=' "$ROOT/tools/mkxp/core.version" > "$VENDOR/cores/mkxp/.version"
 
-export IPHONEOS_DEPLOYMENT_TARGET="${MKXP_MIN_OS:-16.0}"
+# 9.0.2: 18.0 = the app's target (16.0 gave ~1500 "built for newer iOS (17.0)" linker warnings).
+export IPHONEOS_DEPLOYMENT_TARGET="${MKXP_MIN_OS:-18.0}"
 "$VENDOR/cores/mkxp/build-framework-ios.sh" --sdk iphoneos
 
 FW="$VENDOR/ios/Dependencies/build-iphoneos-arm64/MkxpCore.framework"

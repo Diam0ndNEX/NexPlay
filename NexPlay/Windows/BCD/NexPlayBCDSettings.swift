@@ -782,7 +782,7 @@ struct NexBCDStoragePage: View {
         }
         // 8.20.2: the UIKit pickers (ImportPicker) instead of SwiftUI's fileImporter (NexPlay's rule since 7.13.5: it was
         // dropped when opened from a dialog and showed but ignored taps on some screens).
-        .onChange(of: showPicker) { shown in
+        .onChange(of: showPicker) { _, shown in
             guard shown else { return }
             showPicker = false
             if picking == .drive {

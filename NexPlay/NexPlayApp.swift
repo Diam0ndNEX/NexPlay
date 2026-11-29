@@ -163,7 +163,7 @@ struct NexPlayApp: App {
                     try? await Task.sleep(nanoseconds: 30_000_000_000)
                     backUpAll()
                 }
-                .onChange(of: scenePhase) { phase in
+                .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:
                         AppLog.noteActive()

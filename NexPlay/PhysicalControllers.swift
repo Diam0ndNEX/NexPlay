@@ -298,7 +298,7 @@ struct ControllerMapView: View {
                 ToolbarItem(placement: .navigationBarTrailing) { SheetCloseButton { dismiss() } }
             }
             .onAppear { load() }
-            .onChange(of: scopeIsGame) { _ in load() }
+            .onChange(of: scopeIsGame) { _, _ in load() }
         }
     }
 

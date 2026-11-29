@@ -233,7 +233,7 @@ private struct NexMenuRing: ViewModifier {
             .id(id)
             .preference(key: NexMenuOrderKey.self, value: [id])
             .onAppear { navigator.register(id, action: action, step: step) }
-            .onChange(of: token) { _ in navigator.register(id, action: action, step: step) }
+            .onChange(of: token) { _, _ in navigator.register(id, action: action, step: step) }
             .onDisappear { navigator.unregister(id) }
     }
 }

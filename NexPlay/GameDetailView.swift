@@ -150,7 +150,7 @@ struct GameDetailView: View {
             navigator.capture()
         }
         .onDisappear { navigator.release() }
-        .onChange(of: panel) { _ in navigator.reset() }
+        .onChange(of: panel) { _, _ in navigator.reset() }
         .alert("New Profile", isPresented: $askingNewProfile) {
             TextField("Name", text: $newProfileName)
             Button("Cancel", role: .cancel) {}

@@ -160,7 +160,7 @@ struct JITSheetView: View {
                 }
             }
             .onAppear { jit.refresh() }
-            .onChange(of: jit.isActive) { active in if active { finish(true) } }
+            .onChange(of: jit.isActive) { _, active in if active { finish(true) } }
         }
         .interactiveDismissDisabled()
     }

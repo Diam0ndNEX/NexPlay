@@ -144,19 +144,19 @@ struct NexInGameMenu<Content: View>: View {
         }
         .onDisappear { navigator.release() }
         // The closures read this menu's current page and question, so they are set again when those change.
-        .onChange(of: tab) { _ in
+        .onChange(of: tab) { _, _ in
             wireNavigator()
             navigator.reset()
         }
-        .onChange(of: pageTitle) { _ in
+        .onChange(of: pageTitle) { _, _ in
             wireNavigator()
             navigator.reset()
         }
-        .onChange(of: question?.id) { _ in
+        .onChange(of: question?.id) { _, _ in
             wireNavigator()
             navigator.reset()
         }
-        .onChange(of: back == nil) { _ in wireNavigator() }
+        .onChange(of: back == nil) { _, _ in wireNavigator() }
     }
 
     /// B: the question, then the page, then the menu; L1/R1: the tabs; Menu: close.
@@ -212,7 +212,7 @@ struct NexInGameMenu<Content: View>: View {
                     .onPreferenceChange(NexMenuOrderKey.self) { ids in navigator.order = ids }
                 }
                 .scrollIndicators(.hidden)
-                .onChange(of: navigator.focused) { id in
+                .onChange(of: navigator.focused) { _, id in
                     guard let id, navigator.controllerActive else { return }
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
                 }
