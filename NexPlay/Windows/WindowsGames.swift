@@ -248,6 +248,49 @@ final class WindowsLaunchController: UIViewController {
     override var prefersHomeIndicatorAutoHidden: Bool { true }
     override var prefersStatusBarHidden: Bool { true }
 
+    // 9.0.3: during a session this screen is first responder, so hardware keyboard presses come here (and not to
+    // NexPlay's buttons through the focus system: Space used to press the ⋯ button) and reach the game when
+    // GCKeyboard stays silent (NexWindowsKeyFallback).
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        #if NEXPLAY_WINDOWS
+        if started && !finished {
+            let rest = NexWindowsKeyFallback.shared.began(presses)
+            if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+            return
+        }
+        #endif
+        super.pressesBegan(presses, with: event)
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        #if NEXPLAY_WINDOWS
+        let rest = NexWindowsKeyFallback.shared.ended(presses)
+        if !rest.isEmpty { super.pressesEnded(rest, with: event) }
+        return
+        #else
+        super.pressesEnded(presses, with: event)
+        #endif
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        #if NEXPLAY_WINDOWS
+        let rest = NexWindowsKeyFallback.shared.ended(presses)
+        if !rest.isEmpty { super.pressesCancelled(rest, with: event) }
+        return
+        #else
+        super.pressesCancelled(presses, with: event)
+        #endif
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        #if NEXPLAY_WINDOWS
+        NexWindowsKeyFallback.shared.releaseAll()
+        #endif
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
@@ -381,6 +424,7 @@ final class WindowsLaunchController: UIViewController {
             addPanelButton()
             // 9.0.1: the hardware keyboard's key handler back to the engine (a web game may have taken it).
             HardwareInput.shared.reattachKeyboard()
+            becomeFirstResponder()
             // 8.3.2: Show Stats on = BCD's HUD in NexPlay's layout.
             if currentGame.statsOverlay == true { NexBCDHUD.show(true) }
             view.bringSubviewToFront(hud)
@@ -619,7 +663,10 @@ final class WindowsLaunchController: UIViewController {
         #endif
         guard let host = panelHost else { return }
         panelHost = nil
-        host.presentingViewController?.dismiss(animated: true)
+        host.presentingViewController?.dismiss(animated: true) { [weak self] in
+            // 9.0.3: the keyboard back to the game after the panel.
+            self?.becomeFirstResponder()
+        }
     }
 
     /// 8.3.2: while a game runs with the engine, the HUD is BCD's own (real frame times) in NexPlay's layout.

@@ -87,3 +87,5 @@ into its own target (only in builds with the Windows engine, see `NexPlayWindows
   screen full screen, so BCD's check always failed and no keyboard/mouse input reached the program). Added
   `reattachKeyboard()` (called by NexPlay when a session starts). "Modified for NexPlay" header line added.
 - NexPlay's code: `NexPlayBCDHost.swift` sets InputSettings' pointer to touch once (`applyTapPointerOnce`).
+- (9.0.3) `HardwareInput.swift`: `gcKeyEvents`, `wantsUIKitKeys`, a log of the first three GCKeyboard keys and of the
+  keyboard at session start. NexPlay's code: `NexPlayWindowsKeys.swift` (UIKit press fallback while GCKeyboard is silent).

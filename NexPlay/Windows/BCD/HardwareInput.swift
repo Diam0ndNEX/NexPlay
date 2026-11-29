@@ -1,4 +1,4 @@
-// Modified for NexPlay (November 2026, NexPlay 9.0.1): see NEXPLAY-CHANGES.md in this folder.
+// Modified for NexPlay (November 2026, NexPlay 9.0.1, 9.0.3): see NEXPLAY-CHANGES.md in this folder.
 // Portions copyright 2026 alantangok and NevesHenry: code taken from https://github.com/willfaust/Madeira (pull request #413; commits abca30a, 91e1e57, 9806664 and facd2cc)
 // under GPL-3.0-or-later and modified for BCD in October 2026. See THIRD-PARTY-NOTICES.md.
 // Portions copyright 2026 Paulo Eduardo Correa (pauloec): the native iPhone Duo interface (Liquid Glass, system tabs, controller navigation, Windows desktop on Home), from thebcd69/bcd-games pull request #43; GPL-3.0-only, modified for BCD in November 2026. See THIRD-PARTY-NOTICES.md.
@@ -1408,7 +1408,9 @@ final class HardwareInput: ObservableObject {
     /// closes; a Windows game takes it back when its session starts.
     func reattachKeyboard() {
         guard Self.enabled else { return }
-        attachKeyboard(GCKeyboard.coalesced)
+        let kb = GCKeyboard.coalesced
+        log("session keyboard: coalesced=\(kb != nil) keyInput=\(kb?.keyboardInput != nil) name=\(kb?.vendorName ?? "-") gcKeys=\(gcKeyEvents)")
+        attachKeyboard(kb)
         refreshFocus("session started")
     }
 
@@ -1490,8 +1492,19 @@ final class HardwareInput: ObservableObject {
         refreshFocus("keyboard disconnected")
     }
 
+    /// NexPlay 9.0.3: GCKeyboard key events seen this app run. While none came, NexPlay's UIKit press fallback
+    /// (NexPlayWindowsKeys.swift) types for the keyboard.
+    private(set) var gcKeyEvents = 0
+
+    /// NexPlay 9.0.3: the fallback may post keys: the program has keyboard focus and GCKeyboard has stayed silent.
+    var wantsUIKitKeys: Bool { Self.enabled && keyboardFocused && gcKeyEvents == 0 }
+
     private func key(_ code: GCKeyCode, _ pressed: Bool) {
         tickKeys += 1
+        gcKeyEvents += 1
+        if gcKeyEvents <= 3 {
+            log("GCKeyboard key 0x\(String(code.rawValue, radix: 16)) \(pressed ? "down" : "up") (focus \(keyboardFocused ? "program" : "elsewhere"))")
+        }
         guard let vk = HardwareKeyMap.vk(forHIDUsage: code.rawValue) else {
             // An unmapped key is a key the program did not receive; the usage
             // number names it exactly.
