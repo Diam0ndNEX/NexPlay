@@ -83,8 +83,12 @@ final class ImportPicker: NSObject, UIDocumentPickerDelegate {
     }
 
     /// One or more folders, read in place (security-scoped).
+    /// 9.0.4: really in place now. iOS 27 throws NSInternalInconsistencyException ("folder import is not supported,
+    /// use asCopy:false") for a folder picker in copy mode, which closed NexPlay on + > Folder. Callers hold
+    /// security-scoped access (ScopedAccess / startAccessingSecurityScopedResource); NexPickerFix makes in-place
+    /// picks answer on this signing.
     static func pickFolders(onPick: @escaping ([URL]) -> Void) {
-        present(types: [.folder], asCopy: true, onPick: onPick)
+        present(types: [.folder], asCopy: false, onPick: onPick)
     }
 
     /// 7.13.5: exactly one file of any type (pairing file). Single selection, so tapping the file picks it at once.
@@ -116,7 +120,9 @@ final class ImportPicker: NSObject, UIDocumentPickerDelegate {
     /// cancelled) and the picker is in no window, a NEW picker is presented (never the same one twice: that crashed
     /// in 8.20.1). Up to two more tries.
     private static func show(types: [UTType], asCopy: Bool, multiple: Bool, delegate: ImportPicker, attempt: Int) {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: asCopy)
+        // 9.0.4: a folder picker can never copy (iOS 27 throws), whatever the caller asked for.
+        let copy = asCopy && !types.contains(where: { $0.conforms(to: .folder) })
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: copy)
         picker.allowsMultipleSelection = multiple
         picker.shouldShowFileExtensions = true
         picker.delegate = delegate
