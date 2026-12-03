@@ -766,64 +766,329 @@ enum PageScripts {
     private static let nwShimBody = #"""
     (function () {
         'use strict';
+        // 9.2.0: a fuller NW.js + Node.js environment, so games that start on a PC under NW.js start here without a
+        // per-game fix. "/" is the NW.js app folder (where package.json is). Everything is checked by
+        // tools/tests/nwjs_shim_test.js (run it after every change to this script).
         var base = String(window.__nexBase || '').split('/').map(encodeURIComponent).join('/');
         var origin = location.protocol + '//' + location.host;
         function exit() {
+            try { window.webkit.messageHandlers.nexLog.postMessage('nw: the game asked to quit'); } catch (e) {}
             try { window.webkit.messageHandlers.nexExit.postMessage('exit'); } catch (e) {}
         }
         function noop() {}
+        var startedAt = Date.now();
 
-        var proc = {
-            platform: 'linux',
-            env: {},
-            argv: [],
-            execPath: '/',
-            // No "node" version here: Emscripten code (MZ's Effekseer, some plugins) would think it runs in Node.js,
-            // look for __dirname and stop the game before it draws anything. Empo leaves versions empty too.
-            versions: {},
-            cwd: function () { return '/'; },
-            exit: exit,
-            on: noop,
-            once: noop,
-            nextTick: function (fn) { setTimeout(fn, 0); },
-            // MZ's main.js stops when this starts with /private/var, so it stays relative to the game folder.
-            // 9.1.3: "/" is the NW.js app folder (package.json), so the page may sit lower (/www/index.html):
-            // dirname(mainModule.filename) + save/ stays the page's save/ folder, as in NW.js.
-            mainModule: { filename: String(window.__nexMain || '/index.html') }
+        // MARK: stand-ins and logging
+        // 8.18.1/8.18.2: anything NexPlay doesn't know is a quiet stand-in that can be called, constructed and read
+        // without throwing; every first use is written to the game log ("nw: ..."), so a later problem points at
+        // the part to build properly.
+        var told = {}, toldCount = 0;
+        function tell(text) {
+            if (told[text] || toldCount >= 60) return;
+            told[text] = true;
+            toldCount++;
+            try { window.webkit.messageHandlers.nexLog.postMessage('nw: ' + text + ' (no iPhone version, did nothing)'); } catch (e) {}
+        }
+        function quiet(name) {
+            var target = function () {};
+            return new Proxy(target, {
+                get: function (t, key) {
+                    if (typeof key === 'symbol' || key === 'then') return undefined;
+                    if (key === 'prototype') return t.prototype;
+                    if (key in t) return t[key];
+                    t[key] = quiet(name + '.' + String(key));
+                    return t[key];
+                },
+                set: function (t, key, value) { t[key] = value; return true; },
+                apply: function () { tell('game called ' + name + '()'); return quiet(name + '()'); },
+                construct: function () { tell('game made new ' + name); return quiet('new ' + name); }
+            });
+        }
+        function withQuiet(object, name, onSet) {
+            return new Proxy(object, {
+                get: function (t, key) {
+                    if (key in t || typeof key === 'symbol' || key === 'then') return t[key];
+                    t[key] = quiet(name + '.' + String(key));
+                    return t[key];
+                },
+                set: function (t, key, value) {
+                    t[key] = value;
+                    if (onSet) onSet(key, value);
+                    return true;
+                }
+            });
+        }
+
+        // MARK: events (EventEmitter, also the base of process, streams and nw.Window)
+        function EventEmitter() { this._events = {}; this._max = 10; }
+        EventEmitter.prototype._list = function (name) {
+            if (!this._events) this._events = {};
+            return this._events[name] || (this._events[name] = []);
+        };
+        EventEmitter.prototype.on = EventEmitter.prototype.addListener = function (name, fn) {
+            this._list(name).push(fn);
+            return this;
+        };
+        EventEmitter.prototype.prependListener = function (name, fn) { this._list(name).unshift(fn); return this; };
+        EventEmitter.prototype.once = function (name, fn) {
+            var self = this;
+            function wrapper() { self.removeListener(name, wrapper); return fn.apply(this, arguments); }
+            wrapper.listener = fn;
+            return this.on(name, wrapper);
+        };
+        EventEmitter.prototype.prependOnceListener = EventEmitter.prototype.once;
+        EventEmitter.prototype.off = EventEmitter.prototype.removeListener = function (name, fn) {
+            var list = this._list(name);
+            for (var i = list.length - 1; i >= 0; i--) {
+                if (list[i] === fn || list[i].listener === fn) { list.splice(i, 1); break; }
+            }
+            return this;
+        };
+        EventEmitter.prototype.removeAllListeners = function (name) {
+            if (!this._events) this._events = {};
+            if (name === undefined) this._events = {}; else delete this._events[name];
+            return this;
+        };
+        EventEmitter.prototype.emit = function (name) {
+            var list = this._list(name).slice();
+            var args = Array.prototype.slice.call(arguments, 1);
+            if (name === 'error' && !list.length) {
+                var error = args[0] instanceof Error ? args[0] : new Error('Unhandled error: ' + args[0]);
+                throw error;
+            }
+            for (var i = 0; i < list.length; i++) list[i].apply(this, args);
+            return list.length > 0;
+        };
+        EventEmitter.prototype.listeners = function (name) { return this._list(name).map(function (f) { return f.listener || f; }); };
+        EventEmitter.prototype.rawListeners = function (name) { return this._list(name).slice(); };
+        EventEmitter.prototype.listenerCount = function (name) { return this._list(name).length; };
+        EventEmitter.prototype.eventNames = function () { return Object.keys(this._events || {}); };
+        EventEmitter.prototype.setMaxListeners = function (n) { this._max = n; return this; };
+        EventEmitter.prototype.getMaxListeners = function () { return this._max; };
+        EventEmitter.EventEmitter = EventEmitter;
+        EventEmitter.defaultMaxListeners = 10;
+        EventEmitter.once = function (emitter, name) {
+            return new Promise(function (resolve) { emitter.once(name, function () { resolve(Array.prototype.slice.call(arguments)); }); });
         };
 
-        // MARK: path
+        // MARK: Buffer (Node's Buffer over Uint8Array: utf8, base64, hex, latin1/binary/ascii, utf16le)
+        var utf8Decoder = new TextDecoder('utf-8');
+        var utf8Encoder = new TextEncoder();
+        function encodingOf(e) {
+            var n = String(e || 'utf8').toLowerCase().replace('-', '');
+            if (n === 'binary' || n === 'ascii') return 'latin1';
+            if (n === 'ucs2' || n === 'utf16le') return 'utf16le';
+            return n;
+        }
+        function bytesFromString(text, encoding) {
+            text = String(text);
+            switch (encodingOf(encoding)) {
+            case 'base64': case 'base64url': {
+                var clean = text.replace(/-/g, '+').replace(/_/g, '/').replace(/[^A-Za-z0-9+/]/g, '');
+                while (clean.length % 4) clean += '=';
+                var raw = atob(clean);
+                var b64 = new Uint8Array(raw.length);
+                for (var i = 0; i < raw.length; i++) b64[i] = raw.charCodeAt(i);
+                return b64;
+            }
+            case 'hex': {
+                var hex = new Uint8Array(Math.floor(text.length / 2));
+                for (var h = 0; h < hex.length; h++) hex[h] = parseInt(text.substr(h * 2, 2), 16) || 0;
+                return hex;
+            }
+            case 'latin1': {
+                var l = new Uint8Array(text.length);
+                for (var k = 0; k < text.length; k++) l[k] = text.charCodeAt(k) & 0xff;
+                return l;
+            }
+            case 'utf16le': {
+                var u = new Uint8Array(text.length * 2);
+                for (var j = 0; j < text.length; j++) { var c = text.charCodeAt(j); u[j * 2] = c & 0xff; u[j * 2 + 1] = c >> 8; }
+                return u;
+            }
+            default:
+                return utf8Encoder.encode(text);
+            }
+        }
+        function stringFromBytes(bytes, encoding) {
+            switch (encodingOf(encoding)) {
+            case 'base64': case 'base64url': {
+                var s = '';
+                for (var i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+                var out = btoa(s);
+                return encodingOf(encoding) === 'base64url' ? out.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : out;
+            }
+            case 'hex': {
+                var hex = '';
+                for (var h = 0; h < bytes.length; h++) hex += (bytes[h] < 16 ? '0' : '') + bytes[h].toString(16);
+                return hex;
+            }
+            case 'latin1': {
+                var l = '';
+                for (var k = 0; k < bytes.length; k += 0x8000) l += String.fromCharCode.apply(null, bytes.subarray(k, k + 0x8000));
+                return l;
+            }
+            case 'utf16le': {
+                var u = '';
+                for (var j = 0; j + 1 < bytes.length; j += 2) u += String.fromCharCode(bytes[j] | (bytes[j + 1] << 8));
+                return u;
+            }
+            default:
+                return utf8Decoder.decode(bytes);
+            }
+        }
+        class Buffer extends Uint8Array {
+            static from(value, encodingOrOffset, length) {
+                if (typeof value === 'string') return Buffer._wrap(bytesFromString(value, encodingOrOffset));
+                if (value instanceof ArrayBuffer) {
+                    var offset = encodingOrOffset || 0;
+                    return new Buffer(value, offset, length === undefined ? value.byteLength - offset : length);
+                }
+                if (ArrayBuffer.isView(value)) return Buffer._wrap(new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice());
+                if (value && value.type === 'Buffer' && Array.isArray(value.data)) return Buffer._wrap(Uint8Array.from(value.data));
+                if (Array.isArray(value) || (value && typeof value.length === 'number')) return Buffer._wrap(Uint8Array.from(value));
+                throw new TypeError('The first argument must be a string, Buffer, ArrayBuffer or array');
+            }
+            static _wrap(bytes) { return new Buffer(bytes.buffer, bytes.byteOffset, bytes.byteLength); }
+            static alloc(size, fill, encoding) {
+                var b = new Buffer(size);
+                if (fill !== undefined) b.fill(fill, 0, size, encoding);
+                return b;
+            }
+            static allocUnsafe(size) { return new Buffer(size); }
+            static allocUnsafeSlow(size) { return new Buffer(size); }
+            static isBuffer(value) { return value instanceof Buffer; }
+            static isEncoding(e) { return ['utf8', 'base64', 'base64url', 'hex', 'latin1', 'utf16le'].indexOf(encodingOf(e)) >= 0; }
+            static byteLength(value, encoding) {
+                if (typeof value !== 'string') return value.byteLength;
+                return bytesFromString(value, encoding).length;
+            }
+            static concat(list, total) {
+                if (total === undefined) total = list.reduce(function (n, b) { return n + b.length; }, 0);
+                var out = Buffer.alloc(total), at = 0;
+                for (var i = 0; i < list.length && at < total; i++) {
+                    var part = list[i].subarray(0, Math.min(list[i].length, total - at));
+                    out.set(part, at);
+                    at += part.length;
+                }
+                return out;
+            }
+            static compare(a, b) { return a.compare(b); }
+            toString(encoding, start, end) {
+                return stringFromBytes(this.subarray(start || 0, end === undefined ? this.length : end), encoding);
+            }
+            toJSON() { return { type: 'Buffer', data: Array.from(this) }; }
+            equals(other) { return this.compare(other) === 0; }
+            compare(other) {
+                var n = Math.min(this.length, other.length);
+                for (var i = 0; i < n; i++) if (this[i] !== other[i]) return this[i] < other[i] ? -1 : 1;
+                return this.length === other.length ? 0 : this.length < other.length ? -1 : 1;
+            }
+            slice(start, end) { return this.subarray(start, end); }
+            subarray(start, end) {
+                var view = Uint8Array.prototype.subarray.call(this, start, end);
+                return new Buffer(view.buffer, view.byteOffset, view.byteLength);
+            }
+            copy(target, targetStart, sourceStart, sourceEnd) {
+                var part = this.subarray(sourceStart || 0, sourceEnd === undefined ? this.length : sourceEnd);
+                var room = target.length - (targetStart || 0);
+                if (part.length > room) part = part.subarray(0, room);
+                target.set(part, targetStart || 0);
+                return part.length;
+            }
+            write(text, offset, length, encoding) {
+                if (typeof offset === 'string') { encoding = offset; offset = 0; length = undefined; }
+                if (typeof length === 'string') { encoding = length; length = undefined; }
+                var bytes = bytesFromString(text, encoding);
+                offset = offset || 0;
+                var n = Math.min(bytes.length, length === undefined ? this.length - offset : length, this.length - offset);
+                this.set(bytes.subarray(0, n), offset);
+                return n;
+            }
+            fill(value, start, end, encoding) {
+                if (typeof start === 'string') { encoding = start; start = 0; end = this.length; }
+                start = start || 0;
+                end = end === undefined ? this.length : end;
+                if (typeof value === 'string') {
+                    var bytes = bytesFromString(value, encoding);
+                    if (!bytes.length) return Uint8Array.prototype.fill.call(this, 0, start, end);
+                    for (var i = start; i < end; i++) this[i] = bytes[(i - start) % bytes.length];
+                    return this;
+                }
+                return Uint8Array.prototype.fill.call(this, value, start, end);
+            }
+            includes(value, offset, encoding) { return this.indexOf(value, offset, encoding) !== -1; }
+            indexOf(value, offset, encoding) {
+                if (typeof value === 'number') return Uint8Array.prototype.indexOf.call(this, value, offset);
+                var needle = typeof value === 'string' ? bytesFromString(value, encoding) : value;
+                outer: for (var i = offset || 0; i <= this.length - needle.length; i++) {
+                    for (var j = 0; j < needle.length; j++) if (this[i + j] !== needle[j]) continue outer;
+                    return i;
+                }
+                return -1;
+            }
+            readUInt8(o) { return this[o || 0]; }
+            readUInt16LE(o) { o = o || 0; return this[o] | (this[o + 1] << 8); }
+            readUInt32LE(o) { o = o || 0; return (this[o] | (this[o + 1] << 8) | (this[o + 2] << 16)) + this[o + 3] * 0x1000000; }
+            readInt32LE(o) { o = o || 0; return this[o] | (this[o + 1] << 8) | (this[o + 2] << 16) | (this[o + 3] << 24); }
+            readUInt16BE(o) { o = o || 0; return (this[o] << 8) | this[o + 1]; }
+            readUInt32BE(o) { o = o || 0; return this[o] * 0x1000000 + ((this[o + 1] << 16) | (this[o + 2] << 8) | this[o + 3]); }
+            writeUInt8(v, o) { this[o || 0] = v; return (o || 0) + 1; }
+            writeUInt16LE(v, o) { o = o || 0; this[o] = v & 0xff; this[o + 1] = (v >> 8) & 0xff; return o + 2; }
+            writeUInt32LE(v, o) { o = o || 0; this[o] = v & 0xff; this[o + 1] = (v >> 8) & 0xff; this[o + 2] = (v >> 16) & 0xff; this[o + 3] = (v >>> 24) & 0xff; return o + 4; }
+        }
+        Buffer.poolSize = 8192;
+        function toBuffer(data, encoding) {
+            if (data instanceof Buffer) return data;
+            if (typeof data === 'string') return Buffer.from(data, encoding);
+            if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) return Buffer.from(data);
+            return Buffer.from(String(data), encoding);
+        }
+
+        // MARK: path (POSIX "/" inside the game; Windows "\" and "C:" are understood everywhere, as on a PC)
+        function toVirtual(p) {
+            p = String(p === undefined || p === null ? '' : p).replace(/\\/g, '/');
+            var drive = /^[A-Za-z]:(\/|$)/.exec(p);
+            if (drive) p = '/' + p.slice(drive[0].length);
+            return p;
+        }
         function normalize(p) {
+            p = toVirtual(p);
             var parts = [];
-            String(p).split('/').forEach(function (part) {
-                if (part === '..') parts.pop();
+            var absolute = p.charAt(0) === '/';
+            p.split('/').forEach(function (part) {
+                if (part === '..') { if (parts.length && parts[parts.length - 1] !== '..') parts.pop(); else if (!absolute) parts.push('..'); }
                 else if (part && part !== '.') parts.push(part);
             });
-            var tail = String(p).slice(-1) === '/' && parts.length ? '/' : '';
-            return ((String(p).charAt(0) === '/' ? '/' : '') + parts.join('/') + tail) || '.';
+            var tail = p.slice(-1) === '/' && parts.length ? '/' : '';
+            return ((absolute ? '/' : '') + parts.join('/') + tail) || (absolute ? '/' : '.');
         }
         var path = {
             sep: '/',
             delimiter: ':',
             normalize: normalize,
-            join: function () { return normalize(Array.prototype.filter.call(arguments, Boolean).join('/')); },
+            join: function () {
+                var parts = Array.prototype.map.call(arguments, toVirtual).filter(function (s) { return s !== ''; });
+                return parts.length ? normalize(parts.join('/')) : '.';
+            },
             resolve: function () {
                 var out = proc.cwd();
                 Array.prototype.forEach.call(arguments, function (part) {
-                    part = String(part);
+                    part = toVirtual(part);
+                    if (!part) return;
                     out = part.charAt(0) === '/' ? part : out + '/' + part;
                 });
                 return normalize(out).replace(/(.)\/$/, '$1');
             },
-            isAbsolute: function (p) { return String(p).charAt(0) === '/'; },
+            isAbsolute: function (p) { p = String(p); return p.charAt(0) === '/' || p.charAt(0) === '\\' || /^[A-Za-z]:[\\/]/.test(p); },
             dirname: function (p) {
-                var trimmed = String(p).replace(/\/+$/, '');
+                var trimmed = toVirtual(p).replace(/\/+$/, '');
                 var i = trimmed.lastIndexOf('/');
                 return i < 0 ? '.' : i === 0 ? '/' : trimmed.slice(0, i);
             },
             basename: function (p, ext) {
-                var b = String(p).replace(/\/+$/, '').split('/').pop();
-                return ext && b.slice(-ext.length) === ext ? b.slice(0, -ext.length) : b;
+                var b = toVirtual(p).replace(/\/+$/, '').split('/').pop();
+                return ext && b.slice(-ext.length) === ext && b !== ext ? b.slice(0, -ext.length) : b;
             },
             extname: function (p) {
                 var b = path.basename(p);
@@ -835,18 +1100,97 @@ enum PageScripts {
                 var b = path.resolve(to).split('/').filter(Boolean);
                 while (a.length && b.length && a[0] === b[0]) { a.shift(); b.shift(); }
                 return a.map(function () { return '..'; }).concat(b).join('/');
-            }
+            },
+            parse: function (p) {
+                var v = toVirtual(p);
+                var b = path.basename(v), e = path.extname(v);
+                var d = v.indexOf('/') < 0 ? '' : path.dirname(v);
+                return { root: v.charAt(0) === '/' ? '/' : '', dir: d, base: b, ext: e, name: e ? b.slice(0, -e.length) : b };
+            },
+            format: function (o) {
+                var b = o.base || ((o.name || '') + (o.ext || ''));
+                var d = o.dir || o.root || '';
+                return d ? (d.slice(-1) === '/' ? d + b : d + '/' + b) : b;
+            },
+            toNamespacedPath: function (p) { return p; }
         };
         path.posix = path;
+        path.win32 = path;
 
-        // MARK: fs
+        // MARK: process (Node's process; Windows folders point into the game's own folder)
+        var cwd = '/';
+        var proc = new EventEmitter();
+        var procFields = {
+            title: 'nw',
+            platform: 'linux',
+            arch: 'x64',
+            pid: 1,
+            ppid: 0,
+            // A version string but no versions.node: Emscripten code (MZ's Effekseer, some plugins) would otherwise
+            // think it runs in Node.js, look for __dirname and stop the game before it draws anything.
+            version: 'v18.0.0',
+            versions: {},
+            features: {},
+            config: { variables: {} },
+            argv: ['nw', '/'],
+            execArgv: [],
+            execPath: '/',
+            exitCode: undefined,
+            env: {
+                HOME: '/', USERPROFILE: '/', HOMEPATH: '/', HOMEDRIVE: 'C:', SystemDrive: 'C:', SystemRoot: '/Windows',
+                APPDATA: '/AppData/Roaming', LOCALAPPDATA: '/AppData/Local', ProgramData: '/ProgramData',
+                TEMP: '/', TMP: '/', TMPDIR: '/', USERNAME: 'Player', USER: 'Player', OS: 'Windows_NT',
+                LANG: (navigator.language || 'en').replace('-', '_') + '.UTF-8', PATH: '/'
+            },
+            // MZ's main.js stops when this starts with /private/var, so it stays relative to the game folder.
+            // 9.1.3: "/" is the NW.js app folder (package.json), so the page may sit lower (/www/index.html):
+            // dirname(mainModule.filename) + save/ stays the page's save/ folder, as in NW.js.
+            mainModule: { filename: String(window.__nexMain || '/index.html'), exports: {}, loaded: true, children: [] },
+            cwd: function () { return cwd; },
+            chdir: function (dir) { cwd = path.resolve(dir); },
+            exit: exit,
+            abort: exit,
+            kill: noop,
+            umask: function () { return 18; },
+            emitWarning: function (w) { try { console.warn(w); } catch (e) {} },
+            binding: function (name) { tell('game called process.binding(' + name + ')'); return quiet('process.binding'); },
+            nextTick: function (fn) {
+                var args = Array.prototype.slice.call(arguments, 1);
+                queueMicrotask(function () { fn.apply(null, args); });
+            },
+            uptime: function () { return (Date.now() - startedAt) / 1000; },
+            hrtime: (function () {
+                function hrtime(previous) {
+                    var now = performance.now();
+                    var s = Math.floor(now / 1000), ns = Math.floor((now % 1000) * 1e6);
+                    if (previous) {
+                        s -= previous[0]; ns -= previous[1];
+                        if (ns < 0) { s--; ns += 1e9; }
+                    }
+                    return [s, ns];
+                }
+                hrtime.bigint = function () { return BigInt(Math.floor(performance.now() * 1e6)); };
+                return hrtime;
+            })(),
+            memoryUsage: function () {
+                var m = (window.performance && performance.memory) || {};
+                var used = m.usedJSHeapSize || 0;
+                return { rss: used, heapTotal: m.totalJSHeapSize || used, heapUsed: used, external: 0, arrayBuffers: 0 };
+            },
+            cpuUsage: function () { return { user: 0, system: 0 }; },
+            stdout: { write: function (t) { try { console.log(String(t)); } catch (e) {} return true; }, isTTY: false, on: noop, once: noop, end: noop },
+            stderr: { write: function (t) { try { console.warn(String(t)); } catch (e) {} return true; }, isTTY: false, on: noop, once: noop, end: noop },
+            stdin: { on: noop, once: noop, resume: noop, pause: noop, setRawMode: noop, isTTY: false }
+        };
+        Object.keys(procFields).forEach(function (k) { proc[k] = procFields[k]; });
+
+        // MARK: fs over NexSchemeHandler (every call is a synchronous request to the app)
         function urlFor(p) {
             return origin + base + path.resolve(String(p)).split('/').map(encodeURIComponent).join('/');
         }
-        // 8.20.4: every fs call is a synchronous request to the app, and RPG Maker MV's title and load screens ask the
-        // same few questions hundreds of times in one frame (loadGlobalInfo checks every save slot with exists(), and
-        // the save list calls loadGlobalInfo again for each slot): the game froze for a moment after each click on the
-        // title menu. HEAD and GET answers are kept for 1.5 s; any write, delete, mkdir or rename forgets them all.
+        // 8.20.4: RPG Maker MV's title and load screens ask the same few questions hundreds of times in one frame
+        // (loadGlobalInfo checks every save slot with exists()): HEAD and GET answers are kept for 1.5 s; any write,
+        // delete, mkdir or rename forgets them all.
         var answers = {}, answersAt = 0;
         function forget() { answers = {}; answersAt = 0; }
         function remembered(method, p, binary, list) {
@@ -882,63 +1226,140 @@ enum PageScripts {
             xhr.send(body === undefined ? null : body);
             return xhr;
         }
+        function fsError(code, op, p, status) {
+            var error = new Error(code + ': ' + (code === 'ENOENT' ? 'no such file or directory, ' : '') + op + " '" + p + "'" + (status ? ' (' + status + ')' : ''));
+            error.code = code;
+            error.errno = code === 'ENOENT' ? -2 : code === 'EPERM' ? -1 : -5;
+            error.syscall = op;
+            error.path = String(p);
+            return error;
+        }
         function fail(xhr, op, p) {
             var code = xhr.status === 404 ? 'ENOENT' : xhr.status === 403 ? 'EPERM' : 'EIO';
-            var error = new Error(code + ': ' + op + " '" + p + "' (" + xhr.status + ')');
-            error.code = code;
-            throw error;
+            throw fsError(code, op, p, xhr.status);
         }
         function ok(xhr, op, p) {
             if (xhr.status === 0 || xhr.status >= 300) fail(xhr, op, p);
             return xhr;
         }
-        function decodeUTF8(bytes) {
-            try { return new TextDecoder('utf-8').decode(bytes); } catch (e) { return ''; }
+        function optionsOf(options) {
+            if (typeof options === 'string') return { encoding: options };
+            return options || {};
         }
-        function stat(p) {
-            var xhr = ok(send('HEAD', p), 'stat', p);
-            var directory = xhr.getResponseHeader('X-Nex-Kind') === 'directory';
-            var mtime = new Date(Number(xhr.getResponseHeader('X-Nex-Mtime')) || 0);
+        function readBytes(p) {
+            var text = ok(send('GET', p, null, true), 'open', p).responseText;
+            var bytes = new Buffer(text.length);
+            for (var i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i) & 0xff;
+            return bytes;
+        }
+        function makeStats(p, kind, size, mtimeMs) {
+            var directory = kind === 'directory';
+            var mtime = new Date(mtimeMs || 0);
             return {
-                size: Number(xhr.getResponseHeader('Content-Length')) || 0,
-                mtime: mtime, mtimeMs: mtime.getTime(), ctime: mtime, birthtime: mtime,
+                dev: 1, ino: 0, mode: directory ? 16877 : 33188, nlink: 1, uid: 0, gid: 0, rdev: 0, blksize: 4096,
+                size: size, blocks: Math.ceil(size / 512),
+                atime: mtime, mtime: mtime, ctime: mtime, birthtime: mtime,
+                atimeMs: mtime.getTime(), mtimeMs: mtime.getTime(), ctimeMs: mtime.getTime(), birthtimeMs: mtime.getTime(),
                 isFile: function () { return !directory; },
                 isDirectory: function () { return directory; },
-                isSymbolicLink: function () { return false; }
+                isSymbolicLink: function () { return false; },
+                isFIFO: function () { return false; }, isSocket: function () { return false; },
+                isBlockDevice: function () { return false; }, isCharacterDevice: function () { return false; }
             };
         }
-        function bodyFor(data) {
+        function stat(p, options) {
+            var xhr = send('HEAD', p);
+            if (xhr.status === 0 || xhr.status >= 300) {
+                if (options && options.throwIfNoEntry === false && xhr.status === 404) return undefined;
+                fail(xhr, 'stat', p);
+            }
+            return makeStats(p, xhr.getResponseHeader('X-Nex-Kind'), Number(xhr.getResponseHeader('Content-Length')) || 0,
+                Number(xhr.getResponseHeader('X-Nex-Mtime')) || 0);
+        }
+        function bodyFor(data, encoding) {
             if (data === undefined || data === null) return '';
-            if (typeof data === 'string') return data;
+            if (typeof data === 'string') {
+                var e = encodingOf(encoding);
+                return e === 'utf8' ? data : bytesFromString(data, e);
+            }
             if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) return data;
             return String(data);
         }
+        function Dirent(name, directory) { this.name = name; this._dir = directory; }
+        Dirent.prototype.isFile = function () { return !this._dir; };
+        Dirent.prototype.isDirectory = function () { return this._dir; };
+        Dirent.prototype.isSymbolicLink = function () { return false; };
+
+        // Open files: the whole file is read on open and written back on close (games use this for save files).
+        var handles = {}, nextHandle = 10;
+        function handleFor(fd) {
+            var h = handles[fd];
+            if (!h) throw fsError('EBADF', 'read', String(fd));
+            return h;
+        }
+        function flushHandle(h) {
+            if (h.dirty) { ok(send('PUT', h.path, h.data.subarray(0, h.size)), 'write', h.path); h.dirty = false; }
+        }
+        function grow(h, need) {
+            if (need <= h.data.length) return;
+            var bigger = new Buffer(Math.max(need, h.data.length * 2, 64));
+            bigger.set(h.data.subarray(0, h.size));
+            h.data = bigger;
+        }
 
         var fs = {
+            constants: { F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1, O_RDONLY: 0, O_WRONLY: 1, O_RDWR: 2, O_CREAT: 64, O_EXCL: 128,
+                O_TRUNC: 512, O_APPEND: 1024, S_IFMT: 61440, S_IFREG: 32768, S_IFDIR: 16384, COPYFILE_EXCL: 1 },
             existsSync: function (p) { try { return send('HEAD', p).status === 200; } catch (e) { return false; } },
             statSync: stat,
             lstatSync: stat,
+            accessSync: function (p) { stat(p); },
+            realpathSync: function (p) { stat(p); return path.resolve(String(p)); },
             readFileSync: function (p, options) {
-                var encoding = typeof options === 'string' ? options : options && options.encoding;
-                var xhr = ok(send('GET', p, null, !encoding), 'open', p);
-                if (encoding) return xhr.responseText;
-                var text = xhr.responseText;
-                var bytes = new Uint8Array(text.length);
-                for (var i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i) & 0xff;
-                bytes.toString = function () { return decodeUTF8(this); };
-                return bytes;
+                if (typeof p === 'number') { var h = handleFor(p); return toEncoding(h.data.slice(0, h.size), optionsOf(options).encoding); }
+                return toEncoding(readBytes(p), optionsOf(options).encoding);
             },
-            writeFileSync: function (p, data) { ok(send('PUT', p, bodyFor(data)), 'open', p); },
-            appendFileSync: function (p, data) {
-                var old = fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
-                fs.writeFileSync(p, old + String(data));
+            writeFileSync: function (p, data, options) {
+                if (typeof p === 'number') { var h = handleFor(p); var b = toBuffer(data, optionsOf(options).encoding); grow(h, b.length); h.data.set(b); h.size = b.length; h.dirty = true; return; }
+                var o = optionsOf(options);
+                if (o.flag === 'a' || o.flag === 'a+') { fs.appendFileSync(p, data, o); return; }
+                ok(send('PUT', p, bodyFor(data, o.encoding)), 'open', p);
             },
-            copyFileSync: function (from, to) { fs.writeFileSync(to, fs.readFileSync(from)); },
+            appendFileSync: function (p, data, options) {
+                var old = fs.existsSync(p) ? readBytes(p) : new Buffer(0);
+                ok(send('PUT', p, Buffer.concat([old, toBuffer(data, optionsOf(options).encoding)])), 'open', p);
+            },
+            copyFileSync: function (from, to) { ok(send('PUT', to, readBytes(from)), 'copyfile', to); },
+            cpSync: function (from, to) { fs.copyFileSync(from, to); },
             unlinkSync: function (p) { ok(send('DELETE', p), 'unlink', p); },
-            rmdirSync: function (p) { ok(send('DELETE', p), 'rmdir', p); },
-            rmSync: function (p) { if (fs.existsSync(p)) ok(send('DELETE', p), 'rm', p); },
-            mkdirSync: function (p) { ok(send('MKCOL', p), 'mkdir', p); },
-            readdirSync: function (p) { return JSON.parse(ok(send('GET', p, null, false, true), 'scandir', p).responseText); },
+            rmdirSync: function (p, options) {
+                if (options && options.recursive && !fs.existsSync(p)) return;
+                ok(send('DELETE', p), 'rmdir', p);
+            },
+            rmSync: function (p, options) {
+                if (!fs.existsSync(p)) { if (options && options.force) return; throw fsError('ENOENT', 'rm', p); }
+                ok(send('DELETE', p), 'rm', p);
+            },
+            mkdirSync: function (p, options) {
+                // MKCOL makes missing parent folders and is fine when the folder exists (as recursive: true).
+                ok(send('MKCOL', p), 'mkdir', p);
+                return options && options.recursive ? path.resolve(String(p)) : undefined;
+            },
+            mkdtempSync: function (prefix) {
+                var dir = String(prefix) + Math.random().toString(36).slice(2, 8);
+                fs.mkdirSync(dir);
+                return dir;
+            },
+            readdirSync: function (p, options) {
+                var names = JSON.parse(ok(send('GET', p, null, false, true), 'scandir', p).responseText);
+                if (options && options.withFileTypes) {
+                    return names.map(function (name) {
+                        var s = stat(path.join(String(p), name), { throwIfNoEntry: false });
+                        return new Dirent(name, !!(s && s.isDirectory()));
+                    });
+                }
+                return names;
+            },
             renameSync: function (from, to) {
                 var xhr = new XMLHttpRequest();
                 forget();
@@ -947,10 +1368,79 @@ enum PageScripts {
                 xhr.send(null);
                 forget();
                 ok(xhr, 'rename', from);
-            }
+            },
+            truncateSync: function (p, len) {
+                var b = fs.existsSync(p) ? readBytes(p) : new Buffer(0);
+                var out = Buffer.alloc(len || 0);
+                out.set(b.subarray(0, Math.min(b.length, len || 0)));
+                ok(send('PUT', p, out), 'truncate', p);
+            },
+            openSync: function (p, flags) {
+                flags = String(flags === undefined ? 'r' : flags);
+                var reading = flags.indexOf('r') >= 0;
+                var exists = fs.existsSync(p);
+                if (reading && !exists && flags.indexOf('+') < 0) throw fsError('ENOENT', 'open', p);
+                if (flags.indexOf('x') >= 0 && exists) throw fsError('EEXIST', 'open', p);
+                var data = (exists && flags.charAt(0) !== 'w') ? readBytes(p) : new Buffer(0);
+                var fd = nextHandle++;
+                handles[fd] = { path: path.resolve(String(p)), data: data, size: data.length, position: flags.charAt(0) === 'a' ? data.length : 0,
+                    append: flags.charAt(0) === 'a', dirty: flags.charAt(0) === 'w' || (flags.charAt(0) === 'a' && !exists) };
+                return fd;
+            },
+            closeSync: function (fd) { var h = handleFor(fd); flushHandle(h); delete handles[fd]; },
+            fsyncSync: function (fd) { flushHandle(handleFor(fd)); },
+            fdatasyncSync: function (fd) { flushHandle(handleFor(fd)); },
+            fstatSync: function (fd) { var h = handleFor(fd); return makeStats(h.path, 'file', h.size, Date.now()); },
+            ftruncateSync: function (fd, len) { var h = handleFor(fd); grow(h, len || 0); h.size = len || 0; h.dirty = true; },
+            readSync: function (fd, buffer, offset, length, position) {
+                var h = handleFor(fd);
+                if (offset && typeof offset === 'object') { position = offset.position; length = offset.length; offset = offset.offset; }
+                offset = offset || 0;
+                if (length === undefined) length = buffer.length - offset;
+                var at = (position === null || position === undefined) ? h.position : position;
+                var n = Math.max(0, Math.min(length, h.size - at));
+                buffer.set(h.data.subarray(at, at + n), offset);
+                if (position === null || position === undefined) h.position = at + n;
+                return n;
+            },
+            writeSync: function (fd, data, offsetOrPosition, lengthOrEncoding, position) {
+                var h = handleFor(fd);
+                var bytes, pos;
+                if (typeof data === 'string') {
+                    bytes = bytesFromString(data, typeof lengthOrEncoding === 'string' ? lengthOrEncoding : 'utf8');
+                    pos = typeof offsetOrPosition === 'number' ? offsetOrPosition : null;
+                } else {
+                    var off = offsetOrPosition || 0;
+                    var len = typeof lengthOrEncoding === 'number' ? lengthOrEncoding : data.length - off;
+                    bytes = new Uint8Array(data.buffer, data.byteOffset + off, len);
+                    pos = typeof position === 'number' ? position : null;
+                }
+                var at = h.append ? h.size : (pos === null ? h.position : pos);
+                grow(h, at + bytes.length);
+                h.data.set(bytes, at);
+                h.size = Math.max(h.size, at + bytes.length);
+                if (pos === null) h.position = at + bytes.length;
+                h.dirty = true;
+                return bytes.length;
+            },
+            utimesSync: noop, futimesSync: noop, chmodSync: noop, fchmodSync: noop, chownSync: noop, lchownSync: noop,
+            symlinkSync: function (target, p) { fs.copyFileSync(target, p); },
+            linkSync: function (target, p) { fs.copyFileSync(target, p); },
+            readlinkSync: function (p) { return path.resolve(String(p)); },
+            watch: function () { var w = new EventEmitter(); w.close = noop; w.ref = function () { return w; }; w.unref = w.ref; return w; },
+            watchFile: noop,
+            unwatchFile: noop,
+            Dirent: Dirent,
+            Stats: function () {}
         };
-        // Some plugins use the callback forms. They run the same requests one tick later.
-        ['readFile', 'writeFile', 'appendFile', 'copyFile', 'unlink', 'mkdir', 'readdir', 'stat', 'lstat', 'rename', 'rmdir'].forEach(function (name) {
+        function toEncoding(bytes, encoding) {
+            if (!encoding) return bytes;
+            return stringFromBytes(bytes, encoding);
+        }
+        // Callback forms run the same requests one tick later (Node calls back asynchronously too).
+        ['readFile', 'writeFile', 'appendFile', 'copyFile', 'cp', 'unlink', 'mkdir', 'mkdtemp', 'readdir', 'stat', 'lstat',
+            'rename', 'rmdir', 'rm', 'access', 'realpath', 'open', 'close', 'fsync', 'fstat', 'ftruncate', 'truncate',
+            'utimes', 'chmod', 'chown', 'symlink', 'readlink'].forEach(function (name) {
             fs[name] = function () {
                 var args = Array.prototype.slice.call(arguments);
                 var callback = typeof args[args.length - 1] === 'function' ? args.pop() : noop;
@@ -961,52 +1451,378 @@ enum PageScripts {
                 }, 0);
             };
         });
+        fs.realpath.native = fs.realpath;
+        fs.realpathSync.native = fs.realpathSync;
         fs.exists = function (p, callback) { setTimeout(function () { callback(fs.existsSync(p)); }, 0); };
+        fs.read = function (fd, buffer, offset, length, position, callback) {
+            setTimeout(function () {
+                try { var n = fs.readSync(fd, buffer, offset, length, position); callback(null, n, buffer); } catch (e) { callback(e); }
+            }, 0);
+        };
+        fs.write = function () {
+            var args = Array.prototype.slice.call(arguments);
+            var callback = typeof args[args.length - 1] === 'function' ? args.pop() : noop;
+            setTimeout(function () {
+                try { var n = fs.writeSync.apply(null, args); callback(null, n, args[1]); } catch (e) { callback(e); }
+            }, 0);
+        };
+        fs.createReadStream = function (p, options) {
+            var s = new EventEmitter();
+            s.pipe = function (dest) { s.on('data', function (c) { dest.write(c); }); s.on('end', function () { if (dest.end) dest.end(); }); return dest; };
+            s.close = s.destroy = noop;
+            s.setEncoding = function (e) { s._enc = e; return s; };
+            setTimeout(function () {
+                try {
+                    var data = readBytes(p);
+                    var enc = s._enc || (options && optionsOf(options).encoding);
+                    s.emit('open'); s.emit('ready');
+                    s.emit('data', enc ? stringFromBytes(data, enc) : data);
+                    s.emit('end'); s.emit('close');
+                } catch (e) { s.emit('error', e); }
+            }, 0);
+            return s;
+        };
+        fs.createWriteStream = function (p, options) {
+            var s = new EventEmitter(), parts = [], o = optionsOf(options);
+            var appendMode = o.flags === 'a' || o.flags === 'a+';
+            s.write = function (chunk, enc, cb) { parts.push(toBuffer(chunk, typeof enc === 'string' ? enc : o.encoding)); if (typeof enc === 'function') enc(); else if (cb) cb(); return true; };
+            s.end = function (chunk, enc, cb) {
+                if (typeof chunk === 'function') { cb = chunk; chunk = null; }
+                if (chunk) s.write(chunk, enc);
+                try {
+                    var all = Buffer.concat(parts);
+                    if (appendMode) fs.appendFileSync(p, all); else fs.writeFileSync(p, all);
+                    setTimeout(function () { s.emit('finish'); s.emit('close'); if (typeof cb === 'function') cb(); }, 0);
+                } catch (e) { setTimeout(function () { s.emit('error', e); }, 0); }
+                return s;
+            };
+            s.close = s.destroy = function () { return s; };
+            setTimeout(function () { s.emit('open'); s.emit('ready'); }, 0);
+            return s;
+        };
+        function promised(name) {
+            return function () {
+                var args = arguments;
+                return new Promise(function (resolve, reject) {
+                    setTimeout(function () {
+                        try { resolve(fs[name + 'Sync'].apply(null, args)); } catch (e) { reject(e); }
+                    }, 0);
+                });
+            };
+        }
+        fs.promises = {};
+        ['readFile', 'writeFile', 'appendFile', 'copyFile', 'cp', 'unlink', 'mkdir', 'mkdtemp', 'readdir', 'stat', 'lstat',
+            'rename', 'rmdir', 'rm', 'access', 'realpath', 'truncate', 'utimes', 'chmod', 'chown', 'symlink', 'readlink'].forEach(function (name) {
+            fs.promises[name] = promised(name);
+        });
+        fs.promises.constants = fs.constants;
+        fs.promises.open = function (p, flags) {
+            return promised('open')(p, flags).then(function (fd) {
+                return {
+                    fd: fd,
+                    readFile: function (o) { return Promise.resolve(fs.readFileSync(fd, o)); },
+                    writeFile: function (d, o) { fs.writeFileSync(fd, d, o); return Promise.resolve(); },
+                    read: function (b, off, len, pos) { var n = fs.readSync(fd, b, off, len, pos); return Promise.resolve({ bytesRead: n, buffer: b }); },
+                    write: function (b, off, len, pos) { var n = fs.writeSync(fd, b, off, len, pos); return Promise.resolve({ bytesWritten: n, buffer: b }); },
+                    stat: function () { return Promise.resolve(fs.fstatSync(fd)); },
+                    truncate: function (len) { fs.ftruncateSync(fd, len); return Promise.resolve(); },
+                    sync: function () { fs.fsyncSync(fd); return Promise.resolve(); },
+                    close: function () { fs.closeSync(fd); return Promise.resolve(); }
+                };
+            });
+        };
 
-        // MARK: NW.js
-        // 8.18.1: the whole NW.js API answers. Plugins that build a PC menu bar (MenuBarAddition: new nw.MenuItem,
-        // menu.append, win.menu = ...), register hot keys, read the clipboard or the screens stopped the game at
-        // start with "undefined is not a constructor". Anything NexPlay doesn't know is a quiet stand-in that can be
-        // called, constructed and read without throwing.
-        // 8.18.2: every first use of a stand-in is written to the game log ("nw: ..."), so a later problem points
-        // at the part to build properly.
-        var told = {}, toldCount = 0;
-        function tell(text) {
-            if (told[text] || toldCount >= 40) return;
-            told[text] = true;
-            toldCount++;
-            try { window.webkit.messageHandlers.nexLog.postMessage('nw: ' + text + ' (no iPhone version, did nothing)'); } catch (e) {}
-        }
-        function quiet(path) {
-            var target = function () {};
-            return new Proxy(target, {
-                get: function (t, key) {
-                    if (typeof key === 'symbol' || key === 'then') return undefined;
-                    if (key in t) return t[key];
-                    t[key] = quiet(path + '.' + String(key));
-                    return t[key];
-                },
-                set: function (t, key, value) { t[key] = value; return true; },
-                apply: function () { tell('game called ' + path + '()'); return quiet(path + '()'); },
-                construct: function () { tell('game made new ' + path); return quiet('new ' + path); }
-            });
-        }
-        function withQuiet(base, path, onSet) {
-            return new Proxy(base, {
-                get: function (t, key) {
-                    if (key in t || typeof key === 'symbol' || key === 'then') return t[key];
-                    t[key] = quiet(path + '.' + String(key));
-                    return t[key];
-                },
-                set: function (t, key, value) {
-                    t[key] = value;
-                    if (onSet) onSet(key, value);
-                    return true;
+        // MARK: small built-in modules
+        var util = {
+            format: function (f) {
+                var args = Array.prototype.slice.call(arguments, 1);
+                if (typeof f !== 'string') return [f].concat(args).map(function (a) { return util.inspect(a); }).join(' ');
+                var out = f.replace(/%[sdifjoO%]/g, function (m) {
+                    if (m === '%%') return '%';
+                    if (!args.length) return m;
+                    var a = args.shift();
+                    if (m === '%d' || m === '%i') return String(m === '%i' ? parseInt(a, 10) : Number(a));
+                    if (m === '%f') return String(parseFloat(a));
+                    if (m === '%j') { try { return JSON.stringify(a); } catch (e) { return '[Circular]'; } }
+                    if (m === '%o' || m === '%O') return util.inspect(a);
+                    return String(a);
+                });
+                return args.length ? out + ' ' + args.map(function (a) { return typeof a === 'string' ? a : util.inspect(a); }).join(' ') : out;
+            },
+            inspect: function (v) {
+                if (typeof v === 'string') return "'" + v + "'";
+                if (typeof v === 'function') return '[Function: ' + (v.name || 'anonymous') + ']';
+                try { return JSON.stringify(v); } catch (e) { return String(v); }
+            },
+            inherits: function (ctor, superCtor) {
+                ctor.super_ = superCtor;
+                Object.setPrototypeOf(ctor.prototype, superCtor.prototype);
+            },
+            promisify: function (fn) {
+                return function () {
+                    var args = Array.prototype.slice.call(arguments), self = this;
+                    return new Promise(function (resolve, reject) {
+                        args.push(function (error, value) { if (error) reject(error); else resolve(value); });
+                        fn.apply(self, args);
+                    });
+                };
+            },
+            callbackify: function (fn) {
+                return function () {
+                    var args = Array.prototype.slice.call(arguments), cb = args.pop();
+                    fn.apply(this, args).then(function (v) { cb(null, v); }, function (e) { cb(e); });
+                };
+            },
+            deprecate: function (fn) { return fn; },
+            debuglog: function () { return noop; },
+            isDeepStrictEqual: function (a, b) { return JSON.stringify(a) === JSON.stringify(b); },
+            isArray: Array.isArray,
+            isBuffer: Buffer.isBuffer,
+            isString: function (v) { return typeof v === 'string'; },
+            isNumber: function (v) { return typeof v === 'number'; },
+            isFunction: function (v) { return typeof v === 'function'; },
+            isObject: function (v) { return v !== null && typeof v === 'object'; },
+            isUndefined: function (v) { return v === undefined; },
+            isNullOrUndefined: function (v) { return v === null || v === undefined; },
+            TextEncoder: TextEncoder,
+            TextDecoder: TextDecoder,
+            types: {
+                isPromise: function (v) { return v instanceof Promise; },
+                isDate: function (v) { return v instanceof Date; },
+                isRegExp: function (v) { return v instanceof RegExp; },
+                isUint8Array: function (v) { return v instanceof Uint8Array; }
+            }
+        };
+        util.promisify.custom = Symbol.for('nodejs.util.promisify.custom');
+        util.inspect.custom = Symbol.for('nodejs.util.inspect.custom');
+
+        // crypto: random bytes and the hashes save code uses (md5, sha1, sha256); ciphers are stand-ins.
+        function md5(bytes) {
+            var K = [], S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+            for (var i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0;
+            var n = bytes.length, words = new Uint32Array(((n + 8) >>> 6 << 4) + 16);
+            for (i = 0; i < n; i++) words[i >> 2] |= bytes[i] << ((i % 4) * 8);
+            words[n >> 2] |= 0x80 << ((n % 4) * 8);
+            words[words.length - 2] = (n * 8) >>> 0;
+            words[words.length - 1] = Math.floor(n / 536870912) >>> 0;
+            var a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+            for (var off = 0; off < words.length; off += 16) {
+                var A = a0, B = b0, C = c0, D = d0;
+                for (var j = 0; j < 64; j++) {
+                    var F, g;
+                    if (j < 16) { F = (B & C) | (~B & D); g = j; }
+                    else if (j < 32) { F = (D & B) | (~D & C); g = (5 * j + 1) % 16; }
+                    else if (j < 48) { F = B ^ C ^ D; g = (3 * j + 5) % 16; }
+                    else { F = C ^ (B | ~D); g = (7 * j) % 16; }
+                    var tmp = D; D = C; C = B;
+                    var sum = (A + F + K[j] + words[off + g]) >>> 0;
+                    var s = S[(j >> 4) * 4 + (j % 4)];
+                    B = (B + ((sum << s) | (sum >>> (32 - s)))) >>> 0;
+                    A = tmp;
                 }
-            });
+                a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
+            }
+            var out = new Buffer(16);
+            [a0, b0, c0, d0].forEach(function (w, k) { for (var b = 0; b < 4; b++) out[k * 4 + b] = (w >>> (8 * b)) & 0xff; });
+            return out;
         }
-        // 8.18.2: the game's own menu bar (win.menu = new nw.Menu({type: 'menubar'})) is kept so the Game Panel
-        // can show its items (window.__nexMenuJSON) and run them (window.__nexMenuClick).
+        function shaBlocks(bytes) {
+            var n = bytes.length, total = ((n + 9 + 63) >> 6) << 6;
+            var padded = new Uint8Array(total);
+            padded.set(bytes);
+            padded[n] = 0x80;
+            var bits = n * 8;
+            for (var i = 0; i < 4; i++) padded[total - 1 - i] = (bits >>> (8 * i)) & 0xff;
+            padded[total - 5] = Math.floor(n / 536870912) & 0xff;
+            return padded;
+        }
+        function sha1(bytes) {
+            var p = shaBlocks(bytes), h = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0], w = new Uint32Array(80);
+            for (var off = 0; off < p.length; off += 64) {
+                for (var i = 0; i < 16; i++) w[i] = (p[off + i * 4] << 24) | (p[off + i * 4 + 1] << 16) | (p[off + i * 4 + 2] << 8) | p[off + i * 4 + 3];
+                for (i = 16; i < 80; i++) { var x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]; w[i] = (x << 1) | (x >>> 31); }
+                var a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+                for (i = 0; i < 80; i++) {
+                    var f, k;
+                    if (i < 20) { f = (b & c) | (~b & d); k = 0x5a827999; }
+                    else if (i < 40) { f = b ^ c ^ d; k = 0x6ed9eba1; }
+                    else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8f1bbcdc; }
+                    else { f = b ^ c ^ d; k = 0xca62c1d6; }
+                    var t = (((a << 5) | (a >>> 27)) + f + e + k + w[i]) >>> 0;
+                    e = d; d = c; c = (b << 30) | (b >>> 2); b = a; a = t;
+                }
+                h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0; h[2] = (h[2] + c) >>> 0; h[3] = (h[3] + d) >>> 0; h[4] = (h[4] + e) >>> 0;
+            }
+            var out = new Buffer(20);
+            h.forEach(function (v, j) { for (var q = 0; q < 4; q++) out[j * 4 + q] = (v >>> (24 - 8 * q)) & 0xff; });
+            return out;
+        }
+        var SHA256_K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+            0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+            0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb,
+            0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f,
+            0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+        function sha256(bytes) {
+            var p = shaBlocks(bytes), w = new Uint32Array(64);
+            var h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+            function rotr(x, n) { return (x >>> n) | (x << (32 - n)); }
+            for (var off = 0; off < p.length; off += 64) {
+                for (var i = 0; i < 16; i++) w[i] = (p[off + i * 4] << 24) | (p[off + i * 4 + 1] << 16) | (p[off + i * 4 + 2] << 8) | p[off + i * 4 + 3];
+                for (i = 16; i < 64; i++) {
+                    var s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+                    var s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+                    w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+                }
+                var a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+                for (i = 0; i < 64; i++) {
+                    var S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+                    var t1 = (hh + S1 + ((e & f) ^ (~e & g)) + SHA256_K[i] + w[i]) >>> 0;
+                    var S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+                    var t2 = (S0 + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+                    hh = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+                }
+                h = [h[0] + a, h[1] + b, h[2] + c, h[3] + d, h[4] + e, h[5] + f, h[6] + g, h[7] + hh].map(function (v) { return v >>> 0; });
+            }
+            var out = new Buffer(32);
+            h.forEach(function (v, j) { for (var q = 0; q < 4; q++) out[j * 4 + q] = (v >>> (24 - 8 * q)) & 0xff; });
+            return out;
+        }
+        var hashes = { md5: md5, sha1: sha1, sha256: sha256 };
+        var crypto = withQuiet({
+            randomBytes: function (n, cb) {
+                var b = new Buffer(n);
+                for (var i = 0; i < n; i += 65536) window.crypto.getRandomValues(b.subarray(i, Math.min(n, i + 65536)));
+                if (typeof cb === 'function') { setTimeout(function () { cb(null, b); }, 0); return undefined; }
+                return b;
+            },
+            randomUUID: function () {
+                var b = crypto.randomBytes(16);
+                b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+                var h = b.toString('hex');
+                return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+            },
+            randomInt: function (min, max) { if (max === undefined) { max = min; min = 0; } return min + Math.floor(Math.random() * (max - min)); },
+            getHashes: function () { return Object.keys(hashes); },
+            createHash: function (name) {
+                var fn = hashes[String(name).toLowerCase().replace('-', '')];
+                if (!fn) { tell('game asked crypto for a ' + name + ' hash'); fn = sha256; }
+                var parts = [];
+                var h = {
+                    update: function (data, encoding) { parts.push(toBuffer(data, encoding)); return h; },
+                    digest: function (encoding) { var d = fn(Buffer.concat(parts)); return encoding ? d.toString(encoding) : d; },
+                    copy: function () { var c = crypto.createHash(name); parts.forEach(function (p) { c.update(p); }); return c; }
+                };
+                return h;
+            },
+            webcrypto: window.crypto,
+            getRandomValues: function (a) { return window.crypto.getRandomValues(a); }
+        }, 'crypto');
+
+        function StringDecoder(encoding) { this.encoding = encodingOf(encoding); this._rest = new Uint8Array(0); }
+        StringDecoder.prototype.write = function (bytes) {
+            if (typeof bytes === 'string') return bytes;
+            if (this.encoding !== 'utf8') return stringFromBytes(bytes, this.encoding);
+            var all = new Uint8Array(this._rest.length + bytes.length);
+            all.set(this._rest); all.set(bytes, this._rest.length);
+            var cut = all.length;
+            for (var i = Math.max(0, all.length - 3); i < all.length; i++) {
+                var c = all[i];
+                var need = c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : c >= 0xc0 ? 2 : 0;
+                if (need && i + need > all.length) { cut = i; break; }
+            }
+            this._rest = all.slice(cut);
+            return utf8Decoder.decode(all.subarray(0, cut));
+        };
+        StringDecoder.prototype.end = function (bytes) { var s = bytes ? this.write(bytes) : ''; var r = this._rest; this._rest = new Uint8Array(0); return s + (r.length ? utf8Decoder.decode(r) : ''); };
+
+        function AssertionError(message) { var e = new Error(message || 'Assertion failed'); e.name = 'AssertionError'; e.code = 'ERR_ASSERTION'; return e; }
+        function assert(value, message) { if (!value) throw AssertionError(message); }
+        assert.ok = assert;
+        assert.equal = function (a, b, m) { if (a != b) throw AssertionError(m || a + ' == ' + b); }; // eslint-disable-line eqeqeq
+        assert.notEqual = function (a, b, m) { if (a == b) throw AssertionError(m || a + ' != ' + b); }; // eslint-disable-line eqeqeq
+        assert.strictEqual = function (a, b, m) { if (a !== b) throw AssertionError(m || a + ' === ' + b); };
+        assert.notStrictEqual = function (a, b, m) { if (a === b) throw AssertionError(m || a + ' !== ' + b); };
+        assert.deepEqual = assert.deepStrictEqual = function (a, b, m) { if (JSON.stringify(a) !== JSON.stringify(b)) throw AssertionError(m || 'not deep equal'); };
+        assert.throws = function (fn, m) { try { fn(); } catch (e) { return; } throw AssertionError(typeof m === 'string' ? m : 'did not throw'); };
+        assert.doesNotThrow = function (fn) { fn(); };
+        assert.fail = function (m) { throw AssertionError(m); };
+        assert.AssertionError = AssertionError;
+        assert.strict = assert;
+
+        var urlModule = {
+            URL: URL,
+            URLSearchParams: URLSearchParams,
+            parse: function (s, parseQuery) {
+                var u;
+                try { u = new URL(s); } catch (e) { u = new URL(s, 'file:///'); }
+                var query = u.search ? u.search.slice(1) : null;
+                return { protocol: u.protocol, slashes: true, auth: null, host: u.host, port: u.port || null, hostname: u.hostname,
+                    hash: u.hash || null, search: u.search || null, query: parseQuery ? querystring.parse(query || '') : query,
+                    pathname: u.pathname, path: u.pathname + u.search, href: u.href };
+            },
+            format: function (o) { return typeof o === 'string' ? o : o.href || ((o.protocol ? o.protocol + '//' : '') + (o.host || o.hostname || '') + (o.pathname || '') + (o.search || '')); },
+            resolve: function (from, to) { return new URL(to, new URL(from, 'file:///')).href; },
+            fileURLToPath: function (u) { return decodeURIComponent(new URL(String(u)).pathname); },
+            pathToFileURL: function (p) { return new URL('file://' + encodeURI(path.resolve(p))); }
+        };
+        var querystring = {
+            parse: function (s, sep, eq) {
+                var out = {};
+                String(s || '').split(sep || '&').forEach(function (pair) {
+                    if (!pair) return;
+                    var i = pair.indexOf(eq || '='), k = i < 0 ? pair : pair.slice(0, i), v = i < 0 ? '' : pair.slice(i + 1);
+                    k = decodeURIComponent(k.replace(/\+/g, ' ')); v = decodeURIComponent(v.replace(/\+/g, ' '));
+                    if (k in out) out[k] = [].concat(out[k], v); else out[k] = v;
+                });
+                return out;
+            },
+            stringify: function (o, sep, eq) {
+                return Object.keys(o || {}).map(function (k) {
+                    return [].concat(o[k]).map(function (v) { return encodeURIComponent(k) + (eq || '=') + encodeURIComponent(v); }).join(sep || '&');
+                }).join(sep || '&');
+            },
+            escape: encodeURIComponent,
+            unescape: decodeURIComponent
+        };
+        querystring.decode = querystring.parse;
+        querystring.encode = querystring.stringify;
+
+        var os = withQuiet({
+            platform: function () { return 'linux'; },
+            type: function () { return 'Linux'; },
+            release: function () { return '6.0.0'; },
+            version: function () { return 'NexPlay'; },
+            arch: function () { return 'x64'; },
+            machine: function () { return 'x86_64'; },
+            endianness: function () { return 'LE'; },
+            hostname: function () { return 'nexplay'; },
+            homedir: function () { return '/'; },
+            tmpdir: function () { return '/'; },
+            userInfo: function () { return { username: 'Player', uid: 0, gid: 0, shell: null, homedir: '/' }; },
+            cpus: function () {
+                var n = navigator.hardwareConcurrency || 4, out = [];
+                for (var i = 0; i < n; i++) out.push({ model: 'Apple', speed: 3000, times: { user: 0, nice: 0, sys: 0, idle: 0, irq: 0 } });
+                return out;
+            },
+            availableParallelism: function () { return navigator.hardwareConcurrency || 4; },
+            totalmem: function () { return 8 * 1024 * 1024 * 1024; },
+            freemem: function () { return 4 * 1024 * 1024 * 1024; },
+            uptime: function () { return proc.uptime(); },
+            loadavg: function () { return [0, 0, 0]; },
+            networkInterfaces: function () { return {}; },
+            EOL: '\n',
+            devNull: '/dev/null',
+            constants: { signals: {}, errno: {} }
+        }, 'os');
+
+        var timers = { setTimeout: setTimeout, clearTimeout: clearTimeout, setInterval: setInterval, clearInterval: clearInterval,
+            setImmediate: function (fn) { var a = Array.prototype.slice.call(arguments, 1); return setTimeout(function () { fn.apply(null, a); }, 0); },
+            clearImmediate: clearTimeout };
+        timers.promises = { setTimeout: function (ms, v) { return new Promise(function (r) { setTimeout(function () { r(v); }, ms); }); } };
+
+        // MARK: NW.js API (kept from 8.18: menu bar into the Game Panel, quiet stand-ins for the rest)
         var menuItems = {}, nextItem = 1, menuBar = null;
         function NwMenuItem(options) {
             options = options || {};
@@ -1044,18 +1860,29 @@ enum PageScripts {
             try { if (typeof item.click === 'function') item.click.call(item); } catch (e) { return String((e && e.message) || e); }
             return 'ok';
         };
+        var windowEvents = new EventEmitter();
         var nwWindow = withQuiet({
             x: 0, y: 0, width: window.innerWidth, height: window.innerHeight, title: document.title, menu: null,
-            isFullscreen: true, isKioskMode: false, zoomLevel: 0, window: window,
-            on: function () { return nwWindow; }, once: function () { return nwWindow; },
-            removeListener: noop, removeAllListeners: noop, show: noop, hide: noop, focus: noop, blur: noop,
-            maximize: noop, minimize: noop, restore: noop, resizeTo: noop, moveTo: noop, setPosition: noop,
+            isFullscreen: true, isKioskMode: false, isTransparent: false, isAlwaysOnTop: false, zoomLevel: 0, window: window,
+            cWindow: { id: 1, tabs: [] }, appWindow: {},
+            on: function (name, fn) { windowEvents.on(name, fn); return nwWindow; },
+            once: function (name, fn) { windowEvents.once(name, fn); return nwWindow; },
+            emit: function () { windowEvents.emit.apply(windowEvents, arguments); return nwWindow; },
+            removeListener: function (name, fn) { windowEvents.removeListener(name, fn); return nwWindow; },
+            removeAllListeners: function (name) { windowEvents.removeAllListeners(name); return nwWindow; },
+            show: noop, hide: noop, focus: noop, blur: noop,
+            maximize: noop, minimize: noop, restore: noop, resizeTo: noop, resizeBy: noop, moveTo: noop, moveBy: noop, setPosition: noop,
             enterFullscreen: noop, leaveFullscreen: noop, toggleFullscreen: noop, enterKioskMode: noop,
-            leaveKioskMode: noop, toggleKioskMode: noop, setAlwaysOnTop: noop, setResizable: noop,
-            setMinimumSize: noop, setMaximumSize: noop, requestAttention: noop, setProgressBar: noop,
+            leaveKioskMode: noop, toggleKioskMode: noop, setAlwaysOnTop: noop, setResizable: noop, setShowInTaskbar: noop,
+            setMinimumSize: noop, setMaximumSize: noop, requestAttention: noop, setProgressBar: noop, setBadgeLabel: noop,
+            setVisibleOnAllWorkspaces: noop, setShadow: noop, capturePage: noop,
             showDevTools: noop, closeDevTools: noop, isDevToolsOpen: function () { return false; },
-            reload: function () { location.reload(); }, reloadIgnoringCache: function () { location.reload(); },
-            close: function (force) { exit(); }
+            reload: function () { location.reload(); }, reloadIgnoringCache: function () { location.reload(); }, reloadDev: function () { location.reload(); },
+            close: function (force) {
+                // NW.js: close() without force fires the window's 'close' event and the game decides; with force it quits.
+                if (!force && windowEvents.listenerCount('close')) { windowEvents.emit('close'); return; }
+                exit();
+            }
         }, 'nw.Window', function (key, value) {
             if (key === 'menu') {
                 menuBar = value && value.items ? value : null;
@@ -1064,34 +1891,36 @@ enum PageScripts {
                 }
             }
         });
-        var nwApp = withQuiet({ argv: [], fullArgv: [], manifest: {}, dataPath: '/', quit: exit, closeAllWindows: exit,
-            clearCache: noop, registerGlobalHotKey: noop, unregisterGlobalHotKey: noop, on: noop }, 'nw.App');
+        // nw.App.manifest is the game's own package.json (games read their name and window size from it).
+        var manifest = {};
+        try { manifest = JSON.parse(stringFromBytes(readBytes('/package.json'), 'utf8')) || {}; } catch (e) { manifest = {}; }
+        var nwApp = withQuiet({ argv: [], fullArgv: [], filteredArgv: [], manifest: manifest, dataPath: '/', startPath: '/',
+            quit: exit, closeAllWindows: exit, crashBrowser: noop, crashRenderer: noop,
+            clearCache: noop, clearAppCache: noop, registerGlobalHotKey: noop, unregisterGlobalHotKey: noop,
+            getProxyForURL: function () { return 'DIRECT'; }, setProxyConfig: noop, on: noop, once: noop, removeListener: noop }, 'nw.App');
         var clipboardText = '';
-        var nwClipboard = { get: function () { return clipboardText; }, set: function (t) { clipboardText = String(t || ''); }, clear: function () { clipboardText = ''; } };
+        var nwClipboard = { get: function () { return clipboardText; }, set: function (t) { clipboardText = String(t || ''); }, clear: function () { clipboardText = ''; },
+            readAvailableTypes: function () { return ['text']; } };
         var nwGui = withQuiet({
             App: nwApp,
-            Window: withQuiet({ get: function () { return nwWindow; }, open: function () { return nwWindow; } }, 'nw.Window'),
+            Window: withQuiet({ get: function () { return nwWindow; }, open: function (u, o, cb) { if (typeof cb === 'function') setTimeout(function () { cb(nwWindow); }, 0); return nwWindow; },
+                getAll: function (cb) { if (typeof cb === 'function') cb([nwWindow]); } }, 'nw.Window'),
             Menu: NwMenu,
             MenuItem: NwMenuItem,
-            Shell: { openExternal: noop, openItem: noop, showItemInFolder: noop },
+            Shell: { openExternal: function (u) { tell('game opened a link ' + String(u).slice(0, 60)); }, openItem: noop, showItemInFolder: noop },
             Clipboard: { get: function () { return nwClipboard; } },
             Screen: withQuiet({ Init: noop, screens: [{ id: 1, bounds: { x: 0, y: 0, width: screen.width, height: screen.height },
                 work_area: { x: 0, y: 0, width: screen.width, height: screen.height }, scaleFactor: window.devicePixelRatio || 1 }],
                 on: noop, chooseDesktopMedia: noop }, 'nw.Screen'),
-            Shortcut: function (options) { this.key = options && options.key; this.active = noop; this.failed = noop; },
-            Tray: function () { this.remove = noop; this.on = noop; }
+            Shortcut: function (options) { this.key = options && options.key; this.active = noop; this.failed = noop; this.on = noop; },
+            Tray: function () { this.remove = noop; this.on = noop; },
+            process: proc,
+            require: null
         }, 'nw');
-        var os = {
-            platform: function () { return 'linux'; },
-            type: function () { return 'Linux'; },
-            homedir: function () { return '/'; },
-            tmpdir: function () { return '/'; },
-            EOL: '\n'
-        };
 
-        // 8.17.3: Greenworks (Steamworks for NW.js). Games that check it at startup (Orange Greenworks and games
-        // built on it) show "please restart Steam" and stop when it is missing. This stub says Steam is running,
-        // takes achievement calls and answers every other function with a no-op. Nothing is sent to Steam.
+        // 8.17.3: Greenworks (Steamworks for NW.js). Games that check it at startup show "please restart Steam" and
+        // stop when it is missing. This stub says Steam is running, takes achievement calls and answers every other
+        // function with a no-op. Nothing is sent to Steam.
         function gwDone(a) {
             var cb = a[a.length - 1];
             if (typeof cb === 'function') setTimeout(function () { cb(false); }, 0);
@@ -1107,7 +1936,7 @@ enum PageScripts {
             getSteamId: function () {
                 return { flags: {}, type: 1, accountId: 1, steamId: '76561197960265729', staticAccountId: '1', isValid: 1, level: 1, screenName: 'NexPlay' };
             },
-            isDLCInstalled: function () { return false; },
+            isDLCInstalled: function () { return true; },
             isGameOverlayEnabled: function () { return false; },
             getAchievementNames: function () { return []; },
             getNumberOfAchievements: function () { return 0; },
@@ -1126,19 +1955,154 @@ enum PageScripts {
             }
         });
 
-        var modules = { fs: fs, path: path, os: os, 'nw.gui': nwGui };
-
-        window.nw = nwGui;
-        window.require = function (name) {
-            var id = String(name).replace(/^node:/, '');
-            var found = modules[id];
-            if (found) return found;
-            if (/(^|\/)greenworks(\.js|\.node)?$/i.test(id)) return greenworks;
+        // MARK: require (Node's CommonJS loader over the game folder)
+        // Built-in modules NexPlay has a real version of; the rest of Node's core modules are quiet stand-ins (a
+        // game that only touches them at start keeps running; first use is in the game log).
+        var core = {
+            fs: fs, 'fs/promises': fs.promises, path: path, 'path/posix': path, 'path/win32': path, os: os,
+            events: EventEmitter, util: util, buffer: { Buffer: Buffer, constants: { MAX_LENGTH: 2147483647 }, kMaxLength: 2147483647 },
+            crypto: crypto, url: urlModule, querystring: querystring, string_decoder: { StringDecoder: StringDecoder },
+            assert: assert, 'assert/strict': assert, timers: timers, 'timers/promises': timers.promises,
+            process: proc, perf_hooks: { performance: window.performance }, 'nw.gui': nwGui
+        };
+        var standIns = ['child_process', 'zlib', 'http', 'https', 'http2', 'net', 'dgram', 'dns', 'tls', 'cluster', 'worker_threads',
+            'stream', 'stream/promises', 'readline', 'vm', 'v8', 'module', 'repl', 'tty', 'constants', 'punycode', 'domain',
+            'async_hooks', 'inspector', 'trace_events', 'wasi', 'diagnostics_channel', 'electron', 'original-fs'];
+        function standIn(name) {
+            tell("game loaded Node's " + name + ' module');
+            if (name === 'stream') {
+                // Stream classes are extended by game code: give real classes that do nothing.
+                var stream = function Stream() { EventEmitter.call(this); };
+                util.inherits(stream, EventEmitter);
+                ['Readable', 'Writable', 'Duplex', 'Transform', 'PassThrough'].forEach(function (k) {
+                    var C = function () { EventEmitter.call(this); };
+                    util.inherits(C, EventEmitter);
+                    C.prototype.pipe = function (d) { return d; };
+                    C.prototype.write = function () { return true; };
+                    C.prototype.end = noop; C.prototype.push = function () { return true; }; C.prototype.read = function () { return null; };
+                    C.prototype.destroy = noop; C.prototype.resume = function () { return this; }; C.prototype.pause = function () { return this; };
+                    stream[k] = C;
+                });
+                stream.Stream = stream;
+                stream.pipeline = function () { var cb = arguments[arguments.length - 1]; if (typeof cb === 'function') setTimeout(cb, 0); };
+                stream.finished = stream.pipeline;
+                return stream;
+            }
+            return quiet(name);
+        }
+        var moduleCache = {};
+        function moduleNotFound(name) {
             var error = new Error("Cannot find module '" + name + "'");
             error.code = 'MODULE_NOT_FOUND';
-            throw error;
-        };
+            return error;
+        }
+        function isFile(p) { var s = stat(p, { throwIfNoEntry: false }); return !!(s && s.isFile()); }
+        function isDirectory(p) { var s = stat(p, { throwIfNoEntry: false }); return !!(s && s.isDirectory()); }
+        function asFileOrFolder(p) {
+            if (isFile(p)) return p;
+            var exts = ['.js', '.json', '.node', '.mjs', '.cjs'];
+            for (var i = 0; i < exts.length; i++) if (isFile(p + exts[i])) return p + exts[i];
+            if (isDirectory(p)) {
+                var pkg = p + '/package.json';
+                if (isFile(pkg)) {
+                    try {
+                        var main = JSON.parse(stringFromBytes(readBytes(pkg), 'utf8')).main;
+                        if (main) { var m = asFileOrFolder(path.join(p, main)); if (m) return m; }
+                    } catch (e) {}
+                }
+                for (i = 0; i < 3; i++) if (isFile(p + '/index' + exts[i])) return p + '/index' + exts[i];
+            }
+            return null;
+        }
+        function resolveModule(name, fromDir) {
+            var id = String(name).replace(/^node:/, '');
+            if (core[id] || standIns.indexOf(id) >= 0) return id;
+            var v = toVirtual(id);
+            if (v.charAt(0) === '/' || v.slice(0, 2) === './' || v.slice(0, 3) === '../' || v === '.' || v === '..') {
+                var found = asFileOrFolder(path.resolve(fromDir, v));
+                // NW.js pages also find modules next to package.json (the app folder).
+                if (!found && fromDir !== '/') found = asFileOrFolder(path.resolve('/', v));
+                return found;
+            }
+            // A package: node_modules folders from here up to the game folder.
+            var dir = fromDir;
+            for (var i = 0; i < 32; i++) {
+                var hit = asFileOrFolder(path.join(dir, 'node_modules', v));
+                if (hit) return hit;
+                if (dir === '/') break;
+                dir = path.dirname(dir);
+            }
+            return null;
+        }
+        function loadModule(file, parent) {
+            if (core[file]) return core[file];
+            if (standIns.indexOf(file) >= 0) { core[file] = standIn(file); return core[file]; }
+            var cached = moduleCache[file];
+            if (cached) return cached.exports;
+            var module = { id: file, filename: file, path: path.dirname(file), loaded: false, children: [], parent: parent || null, exports: {},
+                paths: [], require: null };
+            moduleCache[file] = module;
+            if (parent && parent.children) parent.children.push(module);
+            var ext = path.extname(file).toLowerCase();
+            try {
+                if (ext === '.json') {
+                    module.exports = JSON.parse(stringFromBytes(readBytes(file), 'utf8'));
+                } else if (ext === '.node') {
+                    // Native add-ons can't run in a web page; Steam ones get the Greenworks stand-in.
+                    tell('game loaded the native add-on ' + path.basename(file));
+                    module.exports = /greenworks|steam/i.test(file) ? greenworks : quiet(path.basename(file));
+                } else {
+                    var source = stringFromBytes(readBytes(file), 'utf8').replace(/^#!.*/, '');
+                    var localRequire = makeRequire(path.dirname(file), module);
+                    module.require = localRequire;
+                    var wrapper = new Function('exports', 'require', 'module', '__filename', '__dirname',
+                        source + '\n//# sourceURL=' + origin + base + file.split('/').map(encodeURIComponent).join('/'));
+                    wrapper.call(module.exports, module.exports, localRequire, module, file, path.dirname(file));
+                }
+            } catch (error) {
+                delete moduleCache[file];
+                throw error;
+            }
+            module.loaded = true;
+            return module.exports;
+        }
+        function makeRequire(fromDir, parent) {
+            var req = function (name) {
+                var id = String(name).replace(/^node:/, '');
+                // Steam for NW.js: always the stand-in (its .js loads a native add-on).
+                if (/(^|\/)greenworks(\.js|\.node)?$/i.test(id) || /(^|\/)steamworks(\.js)?$/i.test(id)) return greenworks;
+                if (id === 'nw.gui') return nwGui;
+                var file = resolveModule(id, fromDir);
+                if (!file && /\.node$/i.test(id)) {
+                    // A native add-on that isn't there (or can't run anyway): a stand-in, as for ones that are.
+                    tell('game asked for the native add-on ' + path.basename(id));
+                    return /steam/i.test(id) ? greenworks : quiet(path.basename(id));
+                }
+                if (!file) throw moduleNotFound(name);
+                return loadModule(file, parent);
+            };
+            req.resolve = function (name) {
+                var file = resolveModule(name, fromDir);
+                if (!file) throw moduleNotFound(name);
+                return file;
+            };
+            req.resolve.paths = function () { return [path.join(fromDir, 'node_modules')]; };
+            req.cache = moduleCache;
+            req.main = proc.mainModule;
+            req.extensions = { '.js': noop, '.json': noop, '.node': noop };
+            return req;
+        }
+        // The page's require resolves relative paths from the page's folder first, then the app folder.
+        var pageRequire = makeRequire(path.dirname(proc.mainModule.filename), proc.mainModule);
+        nwGui.require = pageRequire;
+        proc.mainModule.require = pageRequire;
+
+        window.nw = nwGui;
+        window.require = pageRequire;
         window.process = proc;
+        window.Buffer = Buffer;
+        window.global = window;
+        if (typeof window.setImmediate !== 'function') { window.setImmediate = timers.setImmediate; window.clearImmediate = timers.clearImmediate; }
         window.chrome = Object.assign(window.chrome || {}, { runtime: { reload: function () { location.reload(); } } });
         window.close = exit;
     })();

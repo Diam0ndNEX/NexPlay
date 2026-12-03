@@ -122,13 +122,20 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
     private func resolve(_ urlPath: String) -> String? {
         let fm = FileManager.default
         var path = rootPath
-        for part in urlPath.split(separator: "/", omittingEmptySubsequences: true).map(String.init) {
+        // 9.2.0: Windows games also write "\" between folders, and names from ZIPs made on a Mac can be stored
+        // decomposed (NFD) while the game asks for them composed (NFC): both are matched like on a PC.
+        for part in urlPath.split(whereSeparator: { $0 == "/" || $0 == "\\" }).map(String.init) {
             if part == "." || part == ".." { return nil }
             var next = (path as NSString).appendingPathComponent(part)
             if !fm.fileExists(atPath: next),
-               let names = try? fm.contentsOfDirectory(atPath: path),
-               let match = names.first(where: { $0.caseInsensitiveCompare(part) == .orderedSame }) {
-                next = (path as NSString).appendingPathComponent(match)
+               let names = try? fm.contentsOfDirectory(atPath: path) {
+                let wanted = part.precomposedStringWithCanonicalMapping
+                if let match = names.first(where: { $0.caseInsensitiveCompare(part) == .orderedSame })
+                    ?? names.first(where: {
+                        $0.precomposedStringWithCanonicalMapping.caseInsensitiveCompare(wanted) == .orderedSame
+                    }) {
+                    next = (path as NSString).appendingPathComponent(match)
+                }
             }
             if fm.fileExists(atPath: next) {
                 guard let real = NexSchemeHandler.realPath(next),
