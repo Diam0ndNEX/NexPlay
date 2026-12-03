@@ -1893,7 +1893,10 @@ enum PageScripts {
         });
         // nw.App.manifest is the game's own package.json (games read their name and window size from it).
         var manifest = {};
-        try { manifest = JSON.parse(stringFromBytes(readBytes('/package.json'), 'utf8')) || {}; } catch (e) { manifest = {}; }
+        // Only on the game's own page (not on a blank page a frame starts with).
+        if (/^(nexplay|https?):$/.test(location.protocol)) {
+            try { manifest = JSON.parse(stringFromBytes(readBytes('/package.json'), 'utf8')) || {}; } catch (e) { manifest = {}; }
+        }
         var nwApp = withQuiet({ argv: [], fullArgv: [], filteredArgv: [], manifest: manifest, dataPath: '/', startPath: '/',
             quit: exit, closeAllWindows: exit, crashBrowser: noop, crashRenderer: noop,
             clearCache: noop, clearAppCache: noop, registerGlobalHotKey: noop, unregisterGlobalHotKey: noop,
@@ -2097,6 +2100,22 @@ enum PageScripts {
         nwGui.require = pageRequire;
         proc.mainModule.require = pageRequire;
 
+        // 9.4.0: TyranoScript v6 (TyranoStudio's PC export) takes "require exists" as "running on a PC" and then
+        // reads and writes files through TyranoStudio's desktop bridge, window.studio_api. Without it the game
+        // stopped on a black screen at "window.studio_api.ipcRenderer". This bridge answers with NexPlay's own fs.
+        if (!window.studio_api) {
+            var studioIpc = new EventEmitter();
+            studioIpc.sendSync = function (name) {
+                if (name === 'getAppPath' || name === 'getPath' || name === 'getUserDataPath') return '/';
+                if (name === 'getProcess') return proc;
+                if (name === 'getVersion') return String(manifest.version || '1.0.0');
+                tell('game asked TyranoStudio for ' + name);
+                return null;
+            };
+            studioIpc.send = function (name) { if (name === 'quit' || name === 'close') exit(); };
+            studioIpc.invoke = function (name) { return Promise.resolve(studioIpc.sendSync(name)); };
+            window.studio_api = withQuiet({ fs: fs, path: path, ipcRenderer: studioIpc, process: proc, os: os }, 'studio_api');
+        }
         window.nw = nwGui;
         window.require = pageRequire;
         window.process = proc;
