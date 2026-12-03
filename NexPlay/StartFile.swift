@@ -86,9 +86,22 @@ enum StartFile {
             let lower = relative.lowercased()
             if lower.contains("node_modules/") || lower.contains("__macosx/") { continue }
             var choice = StartFileChoice(path: relative, kind: kind, bytes: values?.fileSize ?? 0)
-            if kind == .page, let main = NWJSApp.mainPage(in: url.deletingLastPathComponent()),
-               main.standardizedFileURL.path == url.standardizedFileURL.path {
-                choice.isAppStart = true
+            if kind == .page {
+                // The page an NW.js package.json starts (it may sit in a subfolder such as www/), or an RPG Maker
+                // MV/MZ index.html: both are the game.
+                var dir = url.deletingLastPathComponent()
+                for _ in 0..<3 {
+                    if let main = NWJSApp.mainPage(in: dir),
+                       main.standardizedFileURL.path == url.standardizedFileURL.path {
+                        choice.isAppStart = true
+                        break
+                    }
+                    dir = dir.deletingLastPathComponent()
+                }
+                if GameScanner.rpgMakerEngine(forPage: url) != nil
+                    && url.lastPathComponent.lowercased() == "index.html" {
+                    choice.isAppStart = true
+                }
             }
             found.append(choice)
         }
@@ -135,7 +148,11 @@ enum StartFile {
         case .page:
             game.entry = choice.path
             game.runtime = .web
-            if game.engine == .windows || game.engine == .flash || game.engine == .godot {
+            // 9.1.1: an RPG Maker MV/MZ page becomes that engine again (saves, Play Assist, cheats...).
+            if let maker = GameScanner.rpgMakerEngine(forPage: folder.appendingPathComponent(choice.path)) {
+                game.engine = maker
+            } else if game.engine == .windows || game.engine == .flash || game.engine == .godot
+                        || game.engine.isRPGMaker {
                 game.engine = .web
             }
         case .flash:

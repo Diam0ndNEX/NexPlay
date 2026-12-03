@@ -148,7 +148,9 @@ enum GameScanner {
 
         func entry(_ page: URL) -> String { relativePath(of: page, in: root) }
 
-        for _ in 0...3 {
+        // 9.1.1: five folders deep (was three): "Archive/Game/data/www/index.html" is an RPG Maker MV game inside an
+        // NW.js wrapper folder of a release ZIP.
+        for _ in 0...5 {
             var next: [URL] = []
             for dir in level {
                 let pages = htmlFiles(in: dir)
@@ -163,6 +165,7 @@ enum GameScanner {
                 }
                 // 9.1.1: an NW.js app's package.json names its start page (credits/readme pages beside it lose).
                 if let main = NWJSApp.mainPage(in: dir) {
+                    if let maker = rpgMakerEngine(forPage: main) { return DetectedGame(engine: maker, entry: entry(main)) }
                     if isConstruct(main.deletingLastPathComponent()) { return DetectedGame(engine: .construct, entry: entry(main)) }
                     if isTyrano(main.deletingLastPathComponent()) { return DetectedGame(engine: .tyrano, entry: entry(main)) }
                     if isTwine(main) { return DetectedGame(engine: .twine, entry: entry(main)) }
@@ -191,6 +194,15 @@ enum GameScanner {
             level = next
         }
         if let plain { return DetectedGame(engine: .web, entry: entry(plain.page)) }
+        return nil
+    }
+
+    /// 9.1.1: RPG Maker MV/MZ when `page` sits beside js/rpg_core.js (MV) or js/rmmz_core.js (MZ).
+    static func rpgMakerEngine(forPage page: URL) -> GameEngine? {
+        let dir = page.deletingLastPathComponent()
+        let fm = FileManager.default
+        if fm.fileExists(atPath: dir.appendingPathComponent("js/rmmz_core.js").path) { return .rpgMZ }
+        if fm.fileExists(atPath: dir.appendingPathComponent("js/rpg_core.js").path) { return .rpgMV }
         return nil
     }
 
