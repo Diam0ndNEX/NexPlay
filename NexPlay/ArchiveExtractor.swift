@@ -57,7 +57,7 @@ enum ArchiveExtractor {
             // libarchive copies the names when opening, so they can go now.
             names.forEach { free($0) }
         }
-        guard opened == ok else { throw failure(reader, archiveName, password: password) }
+        guard opened == ok else { throw failure(reader, archiveName, url, password: password) }
 
         let fm = FileManager.default
         var archiveBytes: Int64 = 0
@@ -72,7 +72,7 @@ enum ArchiveExtractor {
             let result = archive_read_next_header(reader, &entry)
             if result == eof { break }
             if result == retry { continue }
-            if result < warn { throw failure(reader, archiveName, password: password) }
+            if result < warn { throw failure(reader, archiveName, url, password: password) }
             guard let entry else { continue }
             entryCount += 1
 
@@ -114,17 +114,23 @@ enum ArchiveExtractor {
             do {
                 try writeEntry(reader, to: target, archiveName: archiveName)
             } catch PipelineError.archiveFailed(_, _) {
-                throw failure(reader, archiveName, password: password)
+                throw failure(reader, archiveName, url, password: password)
             }
         }
         if fileCount == 0 { throw PipelineError.archiveFailed(archiveName, "no files inside") }
     }
 
     /// The error for a failed read: a password problem when libarchive says so, else the plain failure.
-    private static func failure(_ reader: OpaquePointer, _ name: String, password: String?) -> Error {
+    private static func failure(_ reader: OpaquePointer, _ name: String, _ url: URL, password: String?) -> Error {
         let text = errorText(reader)
         let lower = text.lowercased()
         let isRAR = name.lowercased().hasSuffix(".rar") || text.contains("RAR")
+        // 9.0.4: iOS's libarchive doesn't notice a RAR5 whose files (not names) are encrypted: it unpacks the
+        // encrypted bytes and fails with "Block checksum error", which read as a damaged archive. The headers say so.
+        if RAREncryption.isEncrypted(url) {
+            AppLog.log("import: \(name) has encrypted RAR entries (libarchive said: \(text))")
+            return PipelineError.encryptedRAR(name)
+        }
         if lower.contains("passphrase") || lower.contains("password") || lower.contains("encrypt") || lower.contains("decrypt") {
             // 9.0.1: iOS's libarchive can't decrypt RAR at all, so asking for the password only ever failed.
             if isRAR { return PipelineError.encryptedRAR(name) }
@@ -313,5 +319,154 @@ enum ArchiveParts {
         }
         if !found.contains(where: { $0.1.lastPathComponent == first.lastPathComponent }) { found.append((mine.index, first)) }
         return found.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+}
+
+/// 9.0.4: reads a RAR's block headers (RAR 4 and RAR 5, also inside a self-extracting .exe) to tell whether its
+/// headers or any file are encrypted. Reads only headers: data areas are skipped by seeking.
+enum RAREncryption {
+    private static let rar4: [UInt8] = [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00]
+    private static let rar5: [UInt8] = [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00]
+    /// Headers read at most (a game RAR has thousands of files; the first encrypted one is usually the first file).
+    private static let maxHeaders = 4000
+
+    static func isEncrypted(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        // The signature is at 0, or later in an SFX .exe: look through the first 4 MB.
+        guard let head = try? handle.read(upToCount: 4 << 20), !head.isEmpty else { return false }
+        let bytes = [UInt8](head)
+        if let start = find(rar5, in: bytes) {
+            return scanRAR5(handle, from: UInt64(start + rar5.count))
+        }
+        if let start = find(rar4, in: bytes) {
+            return scanRAR4(handle, from: UInt64(start + rar4.count))
+        }
+        return false
+    }
+
+    private static func find(_ needle: [UInt8], in hay: [UInt8]) -> Int? {
+        let last = hay.count - needle.count
+        if last < 0 { return nil }
+        var i = 0
+        while i <= last {
+            if hay[i] == needle[0] {
+                var match = true
+                var j = 1
+                while j < needle.count {
+                    if hay[i + j] != needle[j] { match = false; break }
+                    j += 1
+                }
+                if match { return i }
+            }
+            i += 1
+        }
+        return nil
+    }
+
+    private static func read(_ handle: FileHandle, at offset: UInt64, count: Int) -> [UInt8]? {
+        do {
+            try handle.seek(toOffset: offset)
+            guard let data = try handle.read(upToCount: count), data.count == count else { return nil }
+            return [UInt8](data)
+        } catch {
+            return nil
+        }
+    }
+
+    /// RAR 5 variable-length integer at `index`; moves `index` past it.
+    private static func vint(_ bytes: [UInt8], _ index: inout Int) -> UInt64? {
+        var value: UInt64 = 0
+        var shift: UInt64 = 0
+        while index < bytes.count && shift < 64 {
+            let byte = bytes[index]
+            index += 1
+            value |= UInt64(byte & 0x7F) << shift
+            if byte & 0x80 == 0 { return value }
+            shift += 7
+        }
+        return nil
+    }
+
+    private static func scanRAR5(_ handle: FileHandle, from start: UInt64) -> Bool {
+        var offset = start
+        var count = 0
+        while count < maxHeaders {
+            count += 1
+            // CRC32 (4) + header size (vint, at most 3 bytes for headers up to 2 MB).
+            guard let prefix = read(handle, at: offset, count: 7) else { return false }
+            var index = 4
+            guard let size = vint(prefix, &index), size > 0, size <= (2 << 20) else { return false }
+            let bodyStart = offset + UInt64(index)
+            guard let body = read(handle, at: bodyStart, count: Int(size)) else { return false }
+            var at = 0
+            guard let type = vint(body, &at), let flags = vint(body, &at) else { return false }
+            var extraSize: UInt64 = 0
+            var dataSize: UInt64 = 0
+            if flags & 0x01 != 0 { guard let value = vint(body, &at) else { return false }; extraSize = value }
+            if flags & 0x02 != 0 { guard let value = vint(body, &at) else { return false }; dataSize = value }
+            // A damaged size must not overflow the offset math (that would stop the app).
+            if dataSize > (1 << 56) { return false }
+            switch type {
+            case 4:
+                return true // archive encryption header: every header after it is encrypted
+            case 5:
+                return false // end of archive
+            case 2, 3:
+                // File or service header: the extra area is the last `extraSize` bytes of the header.
+                if extraSize > 0 && extraSize <= size {
+                    var record = Int(size - extraSize)
+                    while record < body.count {
+                        guard let recordSize = vint(body, &record), recordSize > 0,
+                              recordSize <= UInt64(body.count) else { break }
+                        let recordEnd = record + Int(recordSize)
+                        var typeAt = record
+                        if let recordType = vint(body, &typeAt), recordType == 0x01, type == 2 { return true }
+                        record = recordEnd
+                    }
+                }
+            default:
+                break
+            }
+            offset = bodyStart + size + dataSize
+        }
+        return false
+    }
+
+    private static func scanRAR4(_ handle: FileHandle, from start: UInt64) -> Bool {
+        var offset = start
+        var count = 0
+        while count < maxHeaders {
+            count += 1
+            guard let base = read(handle, at: offset, count: 7) else { return false }
+            let type = base[2]
+            let flags = UInt16(base[3]) | (UInt16(base[4]) << 8)
+            let headSize = UInt64(UInt16(base[5]) | (UInt16(base[6]) << 8))
+            if headSize < 7 { return false }
+            switch type {
+            case 0x73:
+                if flags & 0x0080 != 0 { return true } // main header: block headers encrypted
+            case 0x7B:
+                return false // end of archive
+            default:
+                break
+            }
+            var dataSize: UInt64 = 0
+            if type == 0x74 || type == 0x7A {
+                if type == 0x74 && flags & 0x0004 != 0 { return true } // file header: this file is encrypted
+                guard let fields = read(handle, at: offset + 7, count: 4) else { return false }
+                dataSize = UInt64(fields[0]) | UInt64(fields[1]) << 8 | UInt64(fields[2]) << 16 | UInt64(fields[3]) << 24
+                if flags & 0x0100 != 0, let high = read(handle, at: offset + 32, count: 4) {
+                    let highSize = UInt64(high[0]) | UInt64(high[1]) << 8 | UInt64(high[2]) << 16 | UInt64(high[3]) << 24
+                    dataSize |= highSize << 32
+                }
+            } else if flags & 0x8000 != 0 {
+                guard let add = read(handle, at: offset + 7, count: 4) else { return false }
+                dataSize = UInt64(add[0]) | UInt64(add[1]) << 8 | UInt64(add[2]) << 16 | UInt64(add[3]) << 24
+            }
+            if dataSize > (1 << 56) { return false }
+            offset += headSize + dataSize
+        }
+        return false
     }
 }
