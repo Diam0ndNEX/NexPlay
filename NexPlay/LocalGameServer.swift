@@ -198,12 +198,16 @@ final class LocalGameServer {
     static func resolve(_ urlPath: String, in rootPath: String) -> String? {
         let fm = FileManager.default
         var path = rootPath
-        for part in urlPath.split(separator: "/", omittingEmptySubsequences: true).map(String.init) {
+        // 9.3.0: "\\" between folders and Unicode-normalisation differences match too, as in NexSchemeHandler.
+        for part in urlPath.split(whereSeparator: { $0 == "/" || $0 == "\\" }).map(String.init) {
             if part == "." || part == ".." { return nil }
             var next = (path as NSString).appendingPathComponent(part)
             if !fm.fileExists(atPath: next),
                let names = try? fm.contentsOfDirectory(atPath: path),
-               let match = names.first(where: { $0.caseInsensitiveCompare(part) == .orderedSame }) {
+               let match = names.first(where: { $0.caseInsensitiveCompare(part) == .orderedSame })
+                ?? names.first(where: {
+                    $0.precomposedStringWithCanonicalMapping.caseInsensitiveCompare(part.precomposedStringWithCanonicalMapping) == .orderedSame
+                }) {
                 next = (path as NSString).appendingPathComponent(match)
             }
             if fm.fileExists(atPath: next) {

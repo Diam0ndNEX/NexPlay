@@ -109,6 +109,10 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
     /// The runtime this session runs on (Godot, Ren'Py), for the Runtime menu and the retry offer.
     private var activeRuntime: String?
     private var offeredRuntimeSwitch = false
+    /// 9.3.0: runtimes that already failed to start this game in this session, and the runtime the owner had chosen
+    /// before NexPlay started trying others (nil = Automatic).
+    private var failedRuntimes: Set<String> = []
+    private var runtimeBeforeFallback: String??
     /// Files games save through download links (Twine and Ren'Py save exports), waiting for the share sheet.
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
 
@@ -800,6 +804,35 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
         prepareAndLoad()
     }
 
+    /// 9.3.0: after a failed start, restarts the game on the next bundled runtime it hasn't tried yet. Returns false
+    /// when there is none left (the original choice is put back and the error card is shown).
+    private func tryNextRuntime(after line: String) -> Bool {
+        guard game.engine.hasRuntimeChoice else { return false }
+        // One failed start often prints several error lines: only the first one moves on to the next runtime.
+        if let active = activeRuntime {
+            if failedRuntimes.contains(active) { return true }
+            failedRuntimes.insert(active)
+        } else if !failedRuntimes.isEmpty {
+            return true // a restart on the next runtime is already under way
+        }
+        let left = runtimeChoices().filter { !failedRuntimes.contains($0) }
+        guard let next = left.first else {
+            if let original = runtimeBeforeFallback {
+                update { $0.runtimeVersion = original }
+                runtimeBeforeFallback = nil
+            }
+            gameLog.add("runtime fallback: no bundled runtime could start this game (tried \(failedRuntimes.sorted().joined(separator: ", ")))")
+            return false
+        }
+        if runtimeBeforeFallback == nil { runtimeBeforeFallback = .some(game.runtimeVersion) }
+        let engine = game.engine == .renpy ? "Ren'Py" : "Godot"
+        gameLog.add("runtime fallback: \(activeRuntime ?? "runtime") failed (\(String(line.prefix(120)))); trying \(engine) \(next)")
+        showLoading("Trying \(engine) \(next)…")
+        loading?.resetToLoading("Trying \(engine) \(next)…")
+        switchRuntime(to: next)
+        return true
+    }
+
     /// Runtimes this game can use, newest first (Godot: same major and a newer minor; Ren'Py: every bundled one).
     private func runtimeChoices() -> [String] {
         EngineRuntimes.choices(for: game)
@@ -903,9 +936,12 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
         gameLog.add(line)
         let failure = line.contains("Godot could not start") || line.contains("The game aborted unexpectedly")
             || line.contains("The game exited unexpectedly") || line.contains("Could not load game.zip")
+            || line.contains("Flash could not start")
         loading?.appendLog(line)
         if failure {
-            showFailure(line)
+            // 9.3.0: like a PC that just has the right engine, NexPlay first tries the other bundled runtimes on its
+            // own, keeps the one that works for this game, and only shows the error card when none can start it.
+            if !tryNextRuntime(after: line) { showFailure(line) }
         }
         guard let start = loadStart, Date().timeIntervalSince(start) < 30 else { return }
         let lower = line.lowercased()
