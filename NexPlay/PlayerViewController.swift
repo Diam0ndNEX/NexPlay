@@ -169,7 +169,8 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
         }
         if game.usesNWMode {
             let folder = (game.entry as NSString).deletingLastPathComponent
-            let appFolder = NWJSApp.appFolder(entryFolder: folder, root: Paths.folder(for: game))
+            let appFolder = NWJSApp.appFolder(entryFolder: folder, root: Paths.folder(for: game),
+                                              pageName: (game.entry as NSString).lastPathComponent)
             if appFolder != folder { gameLog.add("NW.js app folder: \(appFolder.isEmpty ? "game folder" : appFolder)") }
             content.addUserScript(WKUserScript(source: PageScripts.nwShim(entryFolder: folder, appFolder: appFolder,
                                                                           pageName: (game.entry as NSString).lastPathComponent),

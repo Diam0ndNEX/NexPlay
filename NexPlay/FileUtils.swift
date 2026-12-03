@@ -356,18 +356,33 @@ enum NWJSApp {
         return false
     }
 
-    /// 9.1.3: the NW.js app folder of a page, relative to the game folder: the nearest folder from the page's folder
-    /// up that holds a package.json (NW.js's working folder), else the page's folder.
-    static func appFolder(entryFolder: String, root: URL) -> String {
+    /// 9.1.3: the NW.js app folder of a page, relative to the game folder (NW.js's working folder).
+    /// 9.3.1: RPG Maker MV builds carry two package.json files: the project's own one copied into www/ ("main":
+    /// "index.html") and the real one beside the .exe ("main": "www/index.html"). NW.js uses the one beside the .exe,
+    /// so the highest folder whose package.json starts this page wins; with no such file, the nearest package.json
+    /// from the page's folder up; with none at all, the page's folder.
+    static func appFolder(entryFolder: String, root: URL, pageName: String = "index.html") -> String {
         let fm = FileManager.default
+        let page = entryFolder.isEmpty ? pageName : entryFolder + "/" + pageName
+        let pageURL = root.appendingPathComponent(page).standardizedFileURL
         var parts = entryFolder.split(separator: "/").map(String.init)
+        var nearest: String?
+        var starting: String?
         while true {
             var dir = root
             for part in parts { dir.appendPathComponent(part) }
-            if fm.fileExists(atPath: dir.appendingPathComponent("package.json").path) { return parts.joined(separator: "/") }
-            if parts.isEmpty { return entryFolder }
+            if fm.fileExists(atPath: dir.appendingPathComponent("package.json").path) {
+                let here = parts.joined(separator: "/")
+                if nearest == nil { nearest = here }
+                if let main = mainPage(in: dir),
+                   main.standardizedFileURL.path.lowercased() == pageURL.path.lowercased() {
+                    starting = here // keep walking up: the highest one that starts the page wins
+                }
+            }
+            if parts.isEmpty { break }
             parts.removeLast()
         }
+        return starting ?? nearest ?? entryFolder
     }
 
     /// Unpacks every package.nw (a ZIP, up to 5 folders deep) into its own folder when that folder has no
