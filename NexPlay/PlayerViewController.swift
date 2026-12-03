@@ -146,7 +146,9 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
         let config = WKWebViewConfiguration()
         let handler = NexSchemeHandler(rootDirectory: Paths.folder(for: game),
                                        protectedDirectories: [Paths.entryDirectory(for: game)])
-        handler.fileOverride = PlayerFeatures.fileOverride(for: game)
+        handler.fileOverride = PlayerFeatures.fileOverride(for: game, note: { [weak self] text in
+            Task { @MainActor in self?.gameLog.add(text) }
+        })
         handler.overlay = ModStore.overlay(for: game)
         config.setURLSchemeHandler(handler, forURLScheme: NexSchemeHandler.scheme)
         config.websiteDataStore = DataStores.store(for: game)

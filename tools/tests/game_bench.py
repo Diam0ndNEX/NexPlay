@@ -344,6 +344,119 @@ PLACEHOLDER = __import__('base64').b64decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')
 
 
+def twine_playable(data):
+    """Twin of TwineArchive.playablePage: (page bytes, note) or None."""
+    html = data.decode('utf-8', errors='replace')
+    low = html.lower()
+    i = low.find('<tw-storydata')
+    j = low.find('</tw-storydata>', i + 1) if i >= 0 else -1
+    if i < 0 or j < 0:
+        return None
+    j += len('</tw-storydata>')
+    if '<script' in (low[:i] + low[j:]):
+        return None
+    tag = html[i:html.index('>', i) + 1]
+    def attr(name):
+        m = re.search(r'\s' + re.escape(name) + r'\s*=\s*"([^"]*)"', tag, re.I)
+        return m.group(1) if m else None
+    fmt, ver = attr('format') or '', attr('format-version') or ''
+    folder = os.path.join(SRC, 'TwineFormats')
+    have = [n[:-5] for n in os.listdir(folder) if n.startswith('twine-format-') and n.endswith('.html')]
+    want = re.sub(r'[^a-z0-9]', '', fmt.lower()) or 'harlowe'
+    major = ver.split('.')[0]
+    name = 'twine-format-%s-%s' % (want, major)
+    if name not in have:
+        same = [n for n in have if n.startswith('twine-format-%s-' % want)]
+        if not same:
+            return None
+        name = max(same, key=lambda n: int(n.rsplit('-', 1)[1] or 0))
+    source = open(os.path.join(folder, name + '.html'), encoding='utf-8').read()
+    data = html[i:j]
+    if not (attr('startnode') or '').strip():
+        # Twin of TwineArchive.withStartPassage.
+        special = {'storyinit', 'storymenu', 'storycaption', 'storybanner', 'storysubtitle', 'storyauthor',
+                   'storytitle', 'storyshare', 'storysettings', 'storyinterface', 'storydata', 'storyincludes',
+                   'passageready', 'passagedone', 'passageheader', 'passagefooter', 'storyreadme', 'startup',
+                   'header', 'footer'}
+        skip = {'script', 'stylesheet', 'widget', 'startup', 'header', 'footer', 'debug-startup'}
+        named = None
+        ordinary, linked = [], set()
+        def unesc(t):
+            return (t.replace('&lt;', '<').replace('&gt;', '>').replace('&quot;', '"').replace('&#39;', "'")
+                    .replace('&apos;', "'").replace('&amp;', '&'))
+        def target(inner):
+            inner = inner.split('][')[0]
+            if '|' in inner: return inner.rsplit('|', 1)[1].strip()
+            if '->' in inner: return inner.rsplit('->', 1)[1].strip()
+            if '<-' in inner: return inner.split('<-', 1)[0].strip()
+            return inner.strip()
+        for head, body in re.findall(r'<tw-passagedata\b([^>]*)>(.*?)</tw-passagedata>', data, re.I | re.S):
+            g = lambda n: (re.search(r'\s' + n + r'\s*=\s*"([^"]*)"', ' ' + head, re.I) or [None, None])[1]
+            pid, pname, tags = g('pid'), unesc(g('name') or ''), set((g('tags') or '').lower().split())
+            if pid is None:
+                continue
+            if pname.lower() == 'start' and named is None:
+                named = pid
+            if pname.lower() not in special and not (tags & skip):
+                ordinary.append((pid, pname))
+            for inner in re.findall(r'\[\[(.*?)\]\]', unesc(body), re.S):
+                linked.add(target(inner).lower())
+        first = next((p for p, n in ordinary if n.lower() not in linked), ordinary[0][0] if ordinary else None)
+        pick = named or first
+        if pick and re.search(r'\sstartnode\s*=\s*"[^"]*"', tag, re.I):
+            data = re.sub(r'\sstartnode\s*=\s*"[^"]*"', ' startnode="%s"' % pick, tag, count=1, flags=re.I) + data[len(tag):]
+    page = source.replace('{{STORY_NAME}}', attr('name') or 'Story').replace('{{STORY_DATA}}', data)
+    return page.encode(), 'Twine archive (%s %s): played with %s' % (fmt, ver, name)
+
+
+RENPY_BUNDLED = ['7.8.7', '8.3.7', '8.5.3']  # tools/renpy/runtimes.txt
+
+
+def renpy_game_version(base):
+    """Twin of RenPyRuntime.gameVersion: (major, minor) or None."""
+    pats = [r"version\s*=\s*u?[\"'](\d+)\.(\d+)\.(\d+)", r"version_tuple\s*=\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)"]
+    for f in ('vc_version.py', '__init__.py'):
+        try:
+            text = open(os.path.join(base, 'renpy', f), encoding='utf-8', errors='replace').read()
+        except OSError:
+            continue
+        for pat in pats:
+            m = re.search(pat, text)
+            if m and 5 <= int(m.group(1)) <= 9:
+                return int(m.group(1)), int(m.group(2))
+    lib = os.listdir(os.path.join(base, 'lib')) if os.path.isdir(os.path.join(base, 'lib')) else []
+    if any(n.startswith(('py3-', 'python3')) for n in lib):
+        return 8, 0
+    if any(n.startswith(('py2-', 'python2', 'windows-', 'linux-', 'darwin-')) for n in lib):
+        return 7, 0
+    cache = os.path.join(base, 'game', 'cache')
+    for n in (os.listdir(cache) if os.path.isdir(cache) else []):
+        if n.startswith('bytecode'):
+            digits = ''.join(c for c in n[len('bytecode'):] if c.isdigit())
+            if not digits:
+                return 7, 0
+            py = int(digits)
+            return (8, 4) if py >= 312 else (8, 0) if py >= 30 else (7, 0)
+    return None
+
+
+def renpy_runtime(base):
+    """Twin of RenPyRuntime.runtime(for:override:)."""
+    have = [tuple(int(x) for x in v.split('.')) for v in RENPY_BUNDLED]
+    sevens = [v for v in have if v[0] <= 7]
+    eights = [v for v in have if v[0] >= 8]
+    gv = renpy_game_version(base)
+    if gv is None:
+        pick = max([v for v in eights if v[1] <= 3] or eights or sevens)
+    elif gv[0] <= 7:
+        pick = max(sevens) if sevens else min(eights)
+    elif gv[1] <= 3:
+        pick = max([v for v in eights if v[1] <= 3] or [min(eights)])
+    else:
+        pick = max(eights)
+    return '.'.join(str(x) for x in pick)
+
+
 def renpy_package(game_dir, engine_zip, out_zip):
     """Python twin of RenPyRuntime.package/placement (RenPyRuntime.swift): builds game.zip like the app."""
     import zipfile
@@ -386,6 +499,7 @@ def renpy_package(game_dir, engine_zip, out_zip):
         if not f.lower().startswith('saves'):
             z.writestr(zipfile.ZipInfo('game/' + f + '/'), b'')
     z.writestr('game/renpyweb_remote_files.txt', remote)
+    z.writestr('game/00nexplay_web.rpy', swift_raw('RenPyRuntime.swift', 'webCompat'))
     engine = zipfile.ZipFile(engine_zip)
     for info in engine.infolist():
         if not info.is_dir():
@@ -428,10 +542,18 @@ async def run_game(pw, browser_name, game, seconds):
         extra = {'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp',
                  'Cross-Origin-Resource-Policy': 'same-origin'}
         game = dict(game, entry='__nexplay/godot.html')
+    if game['engine'] == 'twine':
+        # Twin of TwineArchive.fileOverride: an archive page is served inside its bundled story format.
+        made = twine_playable(open(os.path.join(root, game['entry']), 'rb').read())
+        if made:
+            print('      ' + made[1])
+            pages['/' + urllib.parse.quote(game['entry'])] = made[0]
+            pages['/' + game['entry']] = made[0]
     if game['engine'] == 'renpy':
         # Ren'Py: RenPyWeb from the local server, like PlayerViewController (__renpy/, __renpy/game/, game.zip).
         import zipfile
-        v = game['runtime']
+        v = game.get('runtime') or renpy_runtime(root)
+        print('      ren\'py runtime: ' + v)
         web_dir = '/tmp/bench/renpy/web-' + v
         if not os.path.isdir(web_dir):
             zipfile.ZipFile('/tmp/bench/renpy/renpy-%s-web.zip' % v).extractall(web_dir)
@@ -461,6 +583,11 @@ async def run_game(pw, browser_name, game, seconds):
     page = await context.new_page()
     errors, missing, console_lines = [], [], []
     page.on('pageerror', lambda e: errors.append(str(e).split('\n')[0][:300]))
+    # alert()/confirm() in a game is how SugarCube and others report a failed start.
+    async def on_dialog(d):
+        errors.append('dialog: ' + d.message[:300])
+        await d.dismiss()
+    page.on('dialog', on_dialog)
     page.on('console', lambda m: console_lines.append((m.type, m.text[:300])))
     page.on('response', lambda r: missing.append('%d %s' % (r.status, urllib.parse.unquote(r.url.split(str(port), 1)[-1])))
             if r.status >= 400 else None)
@@ -520,8 +647,18 @@ async def run_game(pw, browser_name, game, seconds):
         pass
     await browser.close()
     server.shutdown()
-    if game['engine'] == 'godot' and not any('bench: ready' in t for _, t in console_lines):
-        errors.append('Godot did not run the game (no "bench: ready")')
+    # Every Godot game must show it ran: the bench packs log "bench: ready",
+    # real games set "ready" in games.json to a line they always print.
+    # Engines that catch their own errors and show them on screen: count those as failures too.
+    for marker in ('Full traceback', 'The game exited unexpectedly', 'An exception has occurred',
+                   'Error loading the game', 'Godot could not start'):
+        hit = next((t for _, t in console_lines if marker in t), None)
+        if hit:
+            errors.append('engine error: ' + hit[:200])
+            break
+    ready = game.get('ready', 'bench: ready' if game['engine'] == 'godot' else None)
+    if ready and not any(ready in t for _, t in console_lines):
+        errors.append('the game did not log %r' % ready)
     nex_log = [m for k, m in probe.get('messages', []) if k in ('nexLog',)]
     return {'name': game['name'], 'engine': game['engine'], 'errors': errors, 'missing': missing,
             'scene': probe.get('scene'), 'canvases': probe.get('canvases'), 'drawn': drawn,

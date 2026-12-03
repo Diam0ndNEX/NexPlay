@@ -27,7 +27,7 @@ struct RenPyLaunch {
 
 enum RenPyRuntime {
     /// Bump when the package layout changes, so old game.zip files are rebuilt.
-    private static let packageFormat = 2
+    private static let packageFormat = 3
 
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "webp", "avif", "bmp", "gif"]
     static let audioExtensions: Set<String> = ["wav", "mp2", "mp3", "ogg", "opus", "flac", "m4a", "oga"]
@@ -130,6 +130,16 @@ enum RenPyRuntime {
         if lib.contains(where: { $0.hasPrefix("py3-") || $0.hasPrefix("python3") }) { return RuntimeVersion(major: 8, minor: 0, patch: 0) }
         if lib.contains(where: { $0.hasPrefix("py2-") || $0.hasPrefix("python2") }) { return RuntimeVersion(major: 7, minor: 0, patch: 0) }
         if lib.contains(where: { $0.hasPrefix("windows-") || $0.hasPrefix("linux-") || $0.hasPrefix("darwin-") }) {
+            return RuntimeVersion(major: 7, minor: 0, patch: 0)
+        }
+        // Games shared without renpy/ (only game/): the compiled cache names the Python that built it.
+        // bytecode-312.rpyb and newer = Ren'Py 8.4+, other bytecode-3*.rpyb = 8.0-8.3, bytecode-2*/bytecode.rpyb = 7.
+        let gameCache = base.appendingPathComponent("game/cache")
+        for name in (try? fm.contentsOfDirectory(atPath: gameCache.path)) ?? [] where name.hasPrefix("bytecode") {
+            let digits = name.dropFirst("bytecode".count).filter { $0.isNumber }
+            guard let python = Int(String(digits)) else { return RuntimeVersion(major: 7, minor: 0, patch: 0) }
+            if python >= 312 { return RuntimeVersion(major: 8, minor: 4, patch: 0) }
+            if python >= 30 { return RuntimeVersion(major: 8, minor: 0, patch: 0) }
             return RuntimeVersion(major: 7, minor: 0, patch: 0)
         }
         return nil
@@ -348,6 +358,32 @@ enum RenPyRuntime {
         return (width, height)
     }
 
+    /// Put into every game.zip as game/00nexplay_web.rpy (unless the game has a file of that name).
+    /// RenPyWeb has no threads: a game that starts one (Discord status, update checks, debug servers) stops
+    /// with "can't start new thread", while on a PC it just runs. Only when start() fails, the thread is skipped
+    /// and logged, and join() on it returns, so the game goes on as it would without that helper.
+    static let webCompat = #"""
+    python early:
+        import threading as _nex_threading
+        _nex_thread_start = _nex_threading.Thread.start
+        _nex_thread_join = _nex_threading.Thread.join
+
+        def _nex_start(self, *args, **kwargs):
+            try:
+                return _nex_thread_start(self, *args, **kwargs)
+            except RuntimeError as error:
+                self._nexplay_skipped = True
+                print("NexPlay: background thread %s skipped on the web (%s)" % (getattr(self, "name", "?"), error))
+
+        def _nex_join(self, *args, **kwargs):
+            if getattr(self, "_nexplay_skipped", False):
+                return None
+            return _nex_thread_join(self, *args, **kwargs)
+
+        _nex_threading.Thread.start = _nex_start
+        _nex_threading.Thread.join = _nex_join
+    """#
+
     /// A 1x1 transparent PNG: the stand-in Ren'Py scales to the image's size until the real file arrives.
     private static let placeholderPNG = Data(base64Encoded:
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==") ?? Data()
@@ -408,6 +444,9 @@ enum RenPyRuntime {
             try writer.addDirectory(name: "game/" + folder)
         }
         try writer.add(name: "game/renpyweb_remote_files.txt", data: Data(remote.utf8))
+        if !files.contains(where: { $0.relative.lowercased() == "00nexplay_web.rpy" }) {
+            try writer.add(name: "game/00nexplay_web.rpy", data: Data(webCompat.utf8))
+        }
 
         // Then the engine of the runtime (main.py and renpy/).
         progress("Adding the Ren'Py \(runtime) engine…")

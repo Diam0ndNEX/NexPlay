@@ -1059,6 +1059,7 @@ struct CreditsView: View {
                 Text("Godot Engine web runtimes (official export templates), Copyright (c) 2014-present Godot Engine contributors, https://godotengine.org/license (MIT): run desktop Godot games.")
                 Text("Ren'Py and RenPyWeb, Copyright 2004-present Tom Rothamel and contributors, https://www.renpy.org (MIT; RenPyWeb by Sylvain Beucler and Teyut): the web runtimes and engine files that run Ren'Py games. The .rpa reader follows renpy/loader.py.")
                 Text("Ruffle, Copyright (c) the Ruffle LLC contributors, https://ruffle.rs (MIT or Apache-2.0): runs Flash games.")
+                Text("Twine story formats for Twine archives: SugarCube, Copyright (c) Thomas Michael Edwards (BSD-2-Clause); Harlowe, Copyright (c) Leon Arnott (zlib); Snowman and Chapbook, Copyright (c) Chris Klimas (MIT).")
                 Text("Departure Mono, Copyright 2022–2024 Helena Zhang, https://departuremono.com (SIL Open Font License 1.1): the pixel font.")
             }
             Section("RPG Maker XP/VX/Ace core (only in builds with the mkxp core)") {

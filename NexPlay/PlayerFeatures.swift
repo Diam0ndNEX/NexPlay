@@ -96,8 +96,9 @@ enum PlayerFeatures {
 
     /// Replacement file contents the scheme handler serves for a game (relative path, lowercased), or nil.
     /// Called on the file queue.
-    static func fileOverride(for game: Game) -> ((String) -> Data?)? {
-        let providers = [PluginManager.fileOverride(for: game), TranslationStore.fileOverride(for: game)].compactMap { $0 }
+    static func fileOverride(for game: Game, note: ((String) -> Void)? = nil) -> ((String) -> Data?)? {
+        let providers = [PluginManager.fileOverride(for: game), TranslationStore.fileOverride(for: game),
+                         TwineArchive.fileOverride(for: game, note: note)].compactMap { $0 }
         guard !providers.isEmpty else { return nil }
         return { path in
             for provider in providers {
