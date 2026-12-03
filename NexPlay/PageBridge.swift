@@ -787,7 +787,9 @@ enum PageScripts {
             once: noop,
             nextTick: function (fn) { setTimeout(fn, 0); },
             // MZ's main.js stops when this starts with /private/var, so it stays relative to the game folder.
-            mainModule: { filename: '/index.html' }
+            // 9.1.3: "/" is the NW.js app folder (package.json), so the page may sit lower (/www/index.html):
+            // dirname(mainModule.filename) + save/ stays the page's save/ folder, as in NW.js.
+            mainModule: { filename: String(window.__nexMain || '/index.html') }
         };
 
         // MARK: path
@@ -1143,9 +1145,15 @@ enum PageScripts {
     """#
 
     /// `entryFolder` is the folder of the entry page relative to the game folder ("" or "www").
-    static func nwShim(entryFolder: String) -> String {
-        let base = entryFolder.isEmpty ? "" : "/" + entryFolder
-        return "window.__nexBase = \(jsString(base));\n" + nwShimBody
+    /// 9.1.3: `appFolder` is the NW.js app folder (where package.json is; NW.js's working folder), "/" in the shim.
+    /// It is the entry folder or one above it; relative fs paths ("lng.txt") resolve there, as in NW.js.
+    static func nwShim(entryFolder: String, appFolder: String? = nil, pageName: String = "index.html") -> String {
+        var app = appFolder ?? entryFolder
+        if !(entryFolder == app || app.isEmpty || entryFolder.hasPrefix(app + "/")) { app = entryFolder }
+        let base = app.isEmpty ? "" : "/" + app
+        let inside = entryFolder == app ? "" : String(entryFolder.dropFirst(app.isEmpty ? 0 : app.count + 1))
+        let main = "/" + (inside.isEmpty ? "" : inside + "/") + pageName
+        return "window.__nexBase = \(jsString(base));\nwindow.__nexMain = \(jsString(main));\n" + nwShimBody
     }
 }
 

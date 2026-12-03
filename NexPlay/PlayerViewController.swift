@@ -165,7 +165,10 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
         }
         if game.usesNWMode {
             let folder = (game.entry as NSString).deletingLastPathComponent
-            content.addUserScript(WKUserScript(source: PageScripts.nwShim(entryFolder: folder),
+            let appFolder = NWJSApp.appFolder(entryFolder: folder, root: Paths.folder(for: game))
+            if appFolder != folder { gameLog.add("NW.js app folder: \(appFolder.isEmpty ? "game folder" : appFolder)") }
+            content.addUserScript(WKUserScript(source: PageScripts.nwShim(entryFolder: folder, appFolder: appFolder,
+                                                                          pageName: (game.entry as NSString).lastPathComponent),
                                                injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         if game.engine.isRPGMaker || game.engine.isWebGame {

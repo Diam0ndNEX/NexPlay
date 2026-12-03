@@ -356,6 +356,20 @@ enum NWJSApp {
         return false
     }
 
+    /// 9.1.3: the NW.js app folder of a page, relative to the game folder: the nearest folder from the page's folder
+    /// up that holds a package.json (NW.js's working folder), else the page's folder.
+    static func appFolder(entryFolder: String, root: URL) -> String {
+        let fm = FileManager.default
+        var parts = entryFolder.split(separator: "/").map(String.init)
+        while true {
+            var dir = root
+            for part in parts { dir.appendPathComponent(part) }
+            if fm.fileExists(atPath: dir.appendingPathComponent("package.json").path) { return parts.joined(separator: "/") }
+            if parts.isEmpty { return entryFolder }
+            parts.removeLast()
+        }
+    }
+
     /// Unpacks every package.nw (a ZIP, up to 5 folders deep) into its own folder when that folder has no
     /// package.json yet, so the game's files become loose files NexPlay can serve. The .nw file is removed after.
     static func unpackPackages(in root: URL, cancel: ImportCancel) throws {
