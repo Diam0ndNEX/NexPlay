@@ -584,7 +584,37 @@ enum ImportPipeline {
         if web == nil, let windows = WindowsGameFiles.detect(in: root) {
             return windows
         }
+        // 9.1.0: a plain page (no engine found) loses to a Windows program that sits as high or higher in the folder
+        // tree: "Game/Game.exe" + "Game/data/credits.html" is a PC game with a readme page, not an HTML5 game.
+        if let web, web.engine == .web, let windows = WindowsGameFiles.detect(in: root),
+           plainPageIsExtra(page: web.entry, program: windows.entry, root: root) {
+            AppLog.log("import: \(web.entry) looks like a page that ships with \(windows.entry); importing the Windows program")
+            return windows
+        }
         return web
+    }
+
+    /// 9.1.0: true when a plain page is only an extra of a Windows game (credits, manual, readme). Kept as the game:
+    /// an index.html beside the program or with a package.json (NW.js/Electron builds of HTML5 games, which run
+    /// better in the web view), and pages in Electron's resources/app. Otherwise the program wins when its folder
+    /// is as high as the page's folder or higher.
+    static func plainPageIsExtra(page: String, program: String, root: URL) -> Bool {
+        let pageParts = page.split(separator: "/").map(String.init)
+        let programParts = program.split(separator: "/").map(String.init)
+        let pageDir = pageParts.dropLast()
+        let programDir = programParts.dropLast()
+        let pageName = (pageParts.last ?? "").lowercased()
+        let lowerPage = page.lowercased()
+        if lowerPage.contains("resources/app/") || lowerPage.contains("resources/app.asar") { return false }
+        if pageName == "index.html" || pageName == "index.htm" {
+            if Array(pageDir) == Array(programDir) { return false }
+            var folder = root
+            for part in pageDir { folder.appendPathComponent(part) }
+            if FileManager.default.fileExists(atPath: folder.appendingPathComponent("package.json").path) { return false }
+        }
+        if programDir.count > pageDir.count { return false }
+        // The program's folder must contain the page's folder (same branch of the tree).
+        return Array(pageDir.prefix(programDir.count)) == Array(programDir)
     }
 
     private static func children(_ dir: URL) -> [URL] {

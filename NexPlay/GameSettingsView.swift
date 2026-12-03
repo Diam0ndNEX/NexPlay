@@ -30,6 +30,8 @@ struct GameSettingsView: View {
     @State private var message: String?
     /// 8.19.0: the game folder's programs, read once (the Form redraws on every keystroke in the name field).
     @State private var windowsPrograms: [String]?
+    /// 9.1.0: Starts With sheet.
+    @State private var choosingStartFile = false
 
     private var game: Game? { store.game(id: gameID) }
 
@@ -77,6 +79,16 @@ struct GameSettingsView: View {
                 GameFolderCoverPicker(game: game) { Task { await loadCover() } }
             }
         }
+        .sheet(isPresented: $choosingStartFile) {
+            if let game {
+                StartFilePicker(game: game) { choice in
+                    let folder = Paths.folder(for: game)
+                    store.mutate(gameID) { StartFile.apply(choice, to: &$0, folder: folder) }
+                    WindowsGameFiles.forget(game)
+                    AppLog.log("start file: \(game.name) now starts with \(choice.path)")
+                }
+            }
+        }
         .sheet(isPresented: $showPlugins) {
             if let game { PluginListView(game: game) }
         }
@@ -98,6 +110,7 @@ struct GameSettingsView: View {
         let caps = GameRuntimes.capabilities(for: game)
         return NexForm {
             detailsSection(game)
+            startsWithSection(game)
             coverSection(game)
             progressSection(game)
             organizationSection(game)
@@ -139,6 +152,36 @@ struct GameSettingsView: View {
         }
     }
 
+    /// 9.1.0: which file the game starts with (.exe, page, .swf, .pck), for every game.
+    private func startsWithSection(_ game: Game) -> some View {
+        let current = StartFile.current(for: game)
+        let kind = StartFileKind.of(current)
+        return Section {
+            Button { choosingStartFile = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: kind?.symbol ?? "doc")
+                        .foregroundStyle(NexColor.accent)
+                        .frame(width: 26)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text((current as NSString).lastPathComponent)
+                            .font(.headline)
+                            .foregroundStyle(NexColor.text)
+                            .lineLimit(1)
+                        Text(kind?.runsOn ?? game.engine.badge)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Text("Change").font(.subheadline.weight(.semibold)).foregroundStyle(NexColor.accent)
+                }
+            }
+        } header: {
+            SettingsHeader(title: "Starts With", symbol: "play.rectangle.fill", color: .green)
+        } footer: {
+            Text("The file NexPlay opens for this game: a Windows .exe, a web page, a Flash .swf or a Godot .pck. Change it if import guessed wrong.")
+        }
+    }
+
     private func coverSection(_ game: Game) -> some View {
         Section {
             HStack(spacing: 14) {
@@ -161,7 +204,7 @@ struct GameSettingsView: View {
                 ImportPicker.pickCopy(types: [.image]) { urls in if let url = urls.first { setCover(fromFile: url) } }
             } label: { Label("From Files", systemImage: "folder.fill.badge.plus") }
             Button { pickingPhoto = true } label: { Label("From Photos", systemImage: "photo.on.rectangle") }
-            Button { pickingFromGame = true } label: { Label("From Game Folder", systemImage: "shippingbox.fill") }
+            Button { pickingFromGame = true } label: { Label("Browse Game Folder", systemImage: "shippingbox.fill") }
             if CoverStore.hasCustomCover(game) {
                 Button(role: .destructive) {
                     CoverStore.resetCover(for: game)
@@ -171,7 +214,7 @@ struct GameSettingsView: View {
         } header: {
             SettingsHeader(title: "Cover", symbol: "photo.fill", color: .pink)
         } footer: {
-            Text("Choose a cover from your files, your photo library, or an image inside the game, without leaving the app.")
+            Text("Browse Game Folder shows the pictures inside this game (the Files app can't see NexPlay's game folders). From Files and From Photos pick an image from elsewhere.")
         }
     }
 
@@ -494,56 +537,6 @@ struct GameSettingsView: View {
             LayoutStore.delete(for: target.id)
             ExtrasStore.delete(target.id)
         }
-    }
-}
-
-// MARK: - Cover from the game folder
-
-struct GameFolderCoverPicker: View {
-    @Environment(\.dismiss) private var dismiss
-    let game: Game
-    let onPicked: () -> Void
-
-    @State private var urls: [URL] = []
-    @State private var loading = true
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                if loading {
-                    ProgressView().padding(40)
-                } else if urls.isEmpty {
-                    Text("No readable images in this game. RPG Maker games with encrypted images (.rpgmvp, .png_) can't offer covers.")
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.secondary)
-                        .padding(30)
-                } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 10)], spacing: 10) {
-                        ForEach(urls, id: \.self) { url in
-                            Button { pick(url) } label: { Thumbnail(url: url) }
-                                .buttonStyle(PressScaleStyle())
-                        }
-                    }
-                    .padding(14)
-                }
-            }
-            .background(AppBackground().ignoresSafeArea())
-            .navigationTitle("From Game Folder")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-        }
-        .task {
-            let target = game
-            urls = await Task.detached(priority: .userInitiated) { CoverStore.candidates(in: target) }.value
-            loading = false
-        }
-    }
-
-    private func pick(_ url: URL) {
-        guard let image = UIImage(contentsOfFile: url.path) else { return }
-        CoverStore.setCover(image, for: game)
-        onPicked()
-        dismiss()
     }
 }
 
