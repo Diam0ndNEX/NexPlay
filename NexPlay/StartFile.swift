@@ -49,6 +49,8 @@ struct StartFileChoice: Identifiable, Hashable, Sendable {
     let path: String
     let kind: StartFileKind
     let bytes: Int
+    /// 9.1.1: the page an NW.js app's package.json starts (the real game when the .exe is only NW.js).
+    var isAppStart = false
     var id: String { path }
     var name: String { (path as NSString).lastPathComponent }
     var folder: String { (path as NSString).deletingLastPathComponent }
@@ -83,13 +85,19 @@ enum StartFile {
             // Skip what can't be a game's start: pages inside node_modules, __MACOSX copies.
             let lower = relative.lowercased()
             if lower.contains("node_modules/") || lower.contains("__macosx/") { continue }
-            found.append(StartFileChoice(path: relative, kind: kind, bytes: values?.fileSize ?? 0))
+            var choice = StartFileChoice(path: relative, kind: kind, bytes: values?.fileSize ?? 0)
+            if kind == .page, let main = NWJSApp.mainPage(in: url.deletingLastPathComponent()),
+               main.standardizedFileURL.path == url.standardizedFileURL.path {
+                choice.isAppStart = true
+            }
+            found.append(choice)
         }
         return found.sorted { lhs, rhs in
             if lhs.kind != rhs.kind {
                 let order = StartFileKind.allCases
                 return order.firstIndex(of: lhs.kind)! < order.firstIndex(of: rhs.kind)!
             }
+            if lhs.isAppStart != rhs.isAppStart { return lhs.isAppStart }
             let lhsHelper = isHelper(lhs.name)
             let rhsHelper = isHelper(rhs.name)
             if lhsHelper != rhsHelper { return !lhsHelper }
@@ -209,6 +217,9 @@ struct StartFilePicker: View {
         if pending.kind == .program && game.engine != .web && game.engine != .windows {
             text += " The game stays \(game.engine.badge) but runs on Windows; pick a web page here to go back."
         }
+        if pending.isAppStart {
+            text += " This is the game's own start page (it ships as an NW.js app), so it runs in the web player instead of Windows."
+        }
         if pending.kind == .program && StartFile.isHelper(pending.name) {
             text += " This looks like an installer or helper, not the game itself."
         }
@@ -304,6 +315,14 @@ struct StartFilePicker: View {
                             .font(NexType.body)
                             .foregroundStyle(NexColor.text)
                             .lineLimit(1)
+                        if choice.isAppStart {
+                            Text("Game Page")
+                                .font(NexType.captionStrong)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(NexColor.success.opacity(0.2), in: Capsule())
+                                .foregroundStyle(NexColor.success)
+                        }
                         if StartFile.isHelper(choice.name) {
                             Text("Helper")
                                 .font(NexType.captionStrong)

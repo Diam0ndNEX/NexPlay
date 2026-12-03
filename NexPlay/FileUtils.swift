@@ -161,6 +161,13 @@ enum GameScanner {
                         return DetectedGame(engine: .rpgMV, entry: entry(index))
                     }
                 }
+                // 9.1.1: an NW.js app's package.json names its start page (credits/readme pages beside it lose).
+                if let main = NWJSApp.mainPage(in: dir) {
+                    if isConstruct(main.deletingLastPathComponent()) { return DetectedGame(engine: .construct, entry: entry(main)) }
+                    if isTyrano(main.deletingLastPathComponent()) { return DetectedGame(engine: .tyrano, entry: entry(main)) }
+                    if isTwine(main) { return DetectedGame(engine: .twine, entry: entry(main)) }
+                    return DetectedGame(engine: .web, entry: entry(main))
+                }
                 if !pages.isEmpty {
                     if let godot = godotPage(in: dir, pages: pages) {
                         return DetectedGame(engine: .godot, entry: entry(godot))
@@ -296,5 +303,82 @@ enum GameScanner {
             total += Int64((try? url.resourceValues(forKeys: Set(keys)).fileSize) ?? 0)
         }
         return total
+    }
+}
+
+// MARK: - NW.js apps (9.1.1)
+
+/// 9.1.1: HTML5 games shipped as NW.js desktop apps: an .exe with nw.dll beside it and the game as loose files with a
+/// package.json (or packed in package.nw, a ZIP). The page named by package.json's "main" is the game; it runs in the
+/// web player with NexPlay's NW.js shim, which is far lighter than running Chromium inside Wine.
+enum NWJSApp {
+    /// The page package.json in `dir` starts (its "main", when that is an existing .html/.htm), or nil.
+    static func mainPage(in dir: URL) -> URL? {
+        let manifest = dir.appendingPathComponent("package.json")
+        guard let data = try? Data(contentsOf: manifest),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              var main = object["main"] as? String else { return nil }
+        for prefix in ["app://./", "app://", "chrome-extension://", "file://", "./"] where main.hasPrefix(prefix) {
+            main = String(main.dropFirst(prefix.count))
+        }
+        if let cut = main.firstIndex(where: { $0 == "?" || $0 == "#" }) { main = String(main[..<cut]) }
+        main = main.removingPercentEncoding ?? main
+        while main.hasPrefix("/") { main.removeFirst() }
+        let ext = (main as NSString).pathExtension.lowercased()
+        guard ext == "html" || ext == "htm", !main.contains("..") else { return nil }
+        let page = dir.appendingPathComponent(main)
+        return FileManager.default.fileExists(atPath: page.path) ? page : nil
+    }
+
+    /// True when the folder of `page` (or one above it, up to the game folder) holds a package.json: the page belongs
+    /// to an NW.js app and needs the NW.js shim (require, nw.*, process).
+    static func pageNeedsShim(_ page: URL, root: URL) -> Bool {
+        let fm = FileManager.default
+        let stop = root.resolvingSymlinksInPath().standardizedFileURL.path
+        var dir = page.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+        for _ in 0..<6 {
+            if fm.fileExists(atPath: dir.appendingPathComponent("package.json").path) { return true }
+            if dir.path == stop || dir.path.count <= stop.count { break }
+            dir = dir.deletingLastPathComponent()
+        }
+        return false
+    }
+
+    /// Unpacks every package.nw (a ZIP, up to 5 folders deep) into its own folder when that folder has no
+    /// package.json yet, so the game's files become loose files NexPlay can serve. The .nw file is removed after.
+    static func unpackPackages(in root: URL, cancel: ImportCancel) throws {
+        let fm = FileManager.default
+        var level = [root]
+        var found: [URL] = []
+        for _ in 0...4 {
+            var next: [URL] = []
+            for dir in level {
+                let kids = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey],
+                                                        options: [.skipsHiddenFiles])) ?? []
+                for kid in kids {
+                    let isDir = (try? kid.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+                    if isDir {
+                        next.append(kid)
+                    } else if kid.lastPathComponent.lowercased() == "package.nw" {
+                        found.append(kid)
+                    }
+                }
+            }
+            level = next
+        }
+        for package in found {
+            try cancel.check()
+            let dir = package.deletingLastPathComponent()
+            if fm.fileExists(atPath: dir.appendingPathComponent("package.json").path) { continue }
+            do {
+                _ = try ImportPipeline.extractZip(package, to: dir, cancel: cancel)
+                try? fm.removeItem(at: package)
+                AppLog.log("import: unpacked NW.js package \(package.lastPathComponent) in \(dir.lastPathComponent)")
+            } catch PipelineError.cancelled {
+                throw PipelineError.cancelled
+            } catch {
+                AppLog.log("import: couldn't unpack \(package.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
     }
 }

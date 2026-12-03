@@ -205,8 +205,14 @@ struct Game: Identifiable, Codable, Hashable {
 
     /// RPG Maker games run with the NW.js shim and keep saves as files in save/ when this is true.
     var usesNWMode: Bool {
-        guard engine.isRPGMaker else { return false }
-        return nwMode ?? UserDefaults.standard.bool(forKey: SettingsKey.nwMode)
+        if engine.isRPGMaker { return nwMode ?? UserDefaults.standard.bool(forKey: SettingsKey.nwMode) }
+        // 9.1.1: pages of NW.js apps (package.json beside or above the page) get the NW.js shim too.
+        if engine == .web || engine == .construct || engine == .twine || engine == .tyrano {
+            if let nwMode { return nwMode }
+            let root = Paths.folder(for: self)
+            return NWJSApp.pageNeedsShim(root.appendingPathComponent(entry), root: root)
+        }
+        return false
     }
 }
 

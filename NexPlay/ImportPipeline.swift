@@ -296,6 +296,8 @@ enum ImportPipeline {
             GameScanner.tidy(folder)
             // Godot games that ship as one .exe carry their .pck inside it.
             try GodotRuntime.extractEmbeddedPacks(in: folder, cancel: cancel)
+            // 9.1.1: NW.js desktop builds of HTML5 games keep their files in package.nw (a ZIP).
+            try NWJSApp.unpackPackages(in: folder, cancel: cancel)
             guard let found = detect(in: folder) else {
                 if GameScanner.isDesktopGodot(folder) { throw PipelineError.desktopGodot }
                 if let reason = UnsupportedEngine.identify(folder) { throw PipelineError.unsupportedEngine(reason) }
@@ -606,12 +608,12 @@ enum ImportPipeline {
         let pageName = (pageParts.last ?? "").lowercased()
         let lowerPage = page.lowercased()
         if lowerPage.contains("resources/app/") || lowerPage.contains("resources/app.asar") { return false }
-        if pageName == "index.html" || pageName == "index.htm" {
-            if Array(pageDir) == Array(programDir) { return false }
-            var folder = root
-            for part in pageDir { folder.appendPathComponent(part) }
-            if FileManager.default.fileExists(atPath: folder.appendingPathComponent("package.json").path) { return false }
-        }
+        if (pageName == "index.html" || pageName == "index.htm") && Array(pageDir) == Array(programDir) { return false }
+        // 9.1.1: the page an NW.js app's package.json starts is the game: the .exe is only NW.js.
+        var folder = root
+        for part in pageDir { folder.appendPathComponent(part) }
+        if let main = NWJSApp.mainPage(in: folder),
+           main.lastPathComponent.lowercased() == pageName { return false }
         if programDir.count > pageDir.count { return false }
         // The program's folder must contain the page's folder (same branch of the tree).
         return Array(pageDir.prefix(programDir.count)) == Array(programDir)
