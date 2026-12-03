@@ -27,7 +27,7 @@ struct RenPyLaunch {
 
 enum RenPyRuntime {
     /// Bump when the package layout changes, so old game.zip files are rebuilt.
-    private static let packageFormat = 3
+    private static let packageFormat = 4
 
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "webp", "avif", "bmp", "gif"]
     static let audioExtensions: Set<String> = ["wav", "mp2", "mp3", "ogg", "opus", "flac", "m4a", "oga"]
@@ -359,6 +359,7 @@ enum RenPyRuntime {
     }
 
     /// Put into every game.zip as game/00nexplay_web.rpy (unless the game has a file of that name).
+    /// 9.6.0: also the `_nexplay_run` screen the Game Panel uses for Ren'Py actions (WebToolsFeature.runRenPyAction).
     /// RenPyWeb has no threads: a game that starts one (Discord status, update checks, debug servers) stops
     /// with "can't start new thread", while on a PC it just runs. Only when start() fails, the thread is skipped
     /// and logged, and join() on it returns, so the game goes on as it would without that helper.
@@ -382,6 +383,12 @@ enum RenPyRuntime {
 
         _nex_threading.Thread.start = _nex_start
         _nex_threading.Thread.join = _nex_join
+
+    # NexPlay's Game Panel runs Ren'Py actions (Quick Load, Load, History, Rollback...) through this screen: an
+    # action that loads or jumps has to run inside an interaction, as if a button had been pressed.
+    screen _nexplay_run(act):
+        zorder 10000
+        timer 0.01 action [Hide("_nexplay_run"), act]
     """#
 
     /// A 1x1 transparent PNG: the stand-in Ren'Py scales to the image's size until the real file arrives.

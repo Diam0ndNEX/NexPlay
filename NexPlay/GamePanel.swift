@@ -53,19 +53,56 @@ final class GamePanelFeature: PlayerFeature {
                 self?.openPanel()
             },
         ]
-        if PlayAssist.supports(game) {
-            let hasQuick = SaveStateStore.list(for: game.id).contains { $0.kind == .quick }
+        if PlayAssist.supports(game) || WebToolsFeature.hasEngineQuickSlot(game) {
+            let hasQuick = !PlayAssist.supports(game) || SaveStateStore.list(for: game.id).contains { $0.kind == .quick }
             items.append(UIMenu(title: "", options: .displayInline, children: [
                 UIAction(title: "Quick Save", image: UIImage(systemName: "bolt.circle")) { [weak self] _ in
-                    self?.assist.quickSave()
+                    self?.quickSave()
                 },
                 UIAction(title: "Quick Load", image: UIImage(systemName: "bolt.horizontal.circle"),
                          attributes: hasQuick ? [] : [.disabled]) { [weak self] _ in
-                    self?.assist.quickLoad()
+                    self?.quickLoad()
                 },
             ]))
         }
         return items
+    }
+
+    /// 9.6.0: Quick Save from anywhere (game menu, on-screen button, controller, ⌘S): NexPlay's save state where
+    /// it has them (RPG Maker, Twine), else the engine's own quick slot (Ren'Py, TyranoScript).
+    /// Returns false when the game has neither.
+    @discardableResult
+    func quickSave() -> Bool {
+        let game = context.game()
+        if PlayAssist.supports(game) {
+            assist.quickSave()
+            return true
+        }
+        guard WebToolsFeature.hasEngineQuickSlot(game) else { return false }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await self.tools.engineQuick(save: true)
+            if result.ok { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            self.context.toast(result.text)
+        }
+        return true
+    }
+
+    @discardableResult
+    func quickLoad() -> Bool {
+        let game = context.game()
+        if PlayAssist.supports(game) {
+            assist.quickLoad()
+            return true
+        }
+        guard WebToolsFeature.hasEngineQuickSlot(game) else { return false }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await self.tools.engineQuick(save: false)
+            if result.ok { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            self.context.toast(result.text)
+        }
+        return true
     }
 
     /// 8.3.0: a panel over the dimmed game (BCD's in-game menu layout), not a sheet.
@@ -207,6 +244,13 @@ final class GamePanelModel: ObservableObject {
     var supportsStates: Bool { PlayAssist.supports(game) }
     var isRPG: Bool { game.engine.isRPGMaker }
     var isWeb: Bool { game.engine.isWebGame }
+    /// 9.6.0: Ren'Py and TyranoScript use their own quick slot for Quick Save / Quick Load.
+    var engineQuick: Bool { !supportsStates && WebToolsFeature.hasEngineQuickSlot(game) }
+    var canQuickSave: Bool { supportsStates || engineQuick }
+    var canQuickLoad: Bool { supportsStates ? hasQuick : engineQuick }
+    /// 9.6.0: Pause and Game Speed for every web-view game; RPG Maker MV/MZ through their own runtime.
+    var hasPlayback: Bool { isWeb || isRPG }
+    var speedChoices: [Double] { isRPG ? [1, 2, 3, 4, 6, 9] : [0.5, 1, 2, 3, 4] }
 
     func refresh() async {
         guard let panel else { return }
@@ -233,6 +277,10 @@ final class GamePanelModel: ObservableObject {
     // MARK: States
 
     func quickSave() {
+        if engineQuick {
+            engineQuickSlot(save: true)
+            return
+        }
         guard let assist = panel?.assist else { return }
         Task { @MainActor in
             working = true
@@ -273,6 +321,10 @@ final class GamePanelModel: ObservableObject {
     }
 
     func quickLoad() {
+        if engineQuick {
+            engineQuickSlot(save: false)
+            return
+        }
         guard let assist = panel?.assist else { return }
         guard let quick = SaveStateStore.list(for: game.id).first(where: { $0.kind == .quick }) else {
             say("No quick save yet")
@@ -293,6 +345,44 @@ final class GamePanelModel: ObservableObject {
 
     func openStates() {
         panel?.assist.openStates()
+    }
+
+    private func engineQuickSlot(save: Bool) {
+        guard let tools = panel?.tools else { return }
+        Task { @MainActor in
+            working = true
+            let result = await tools.engineQuick(save: save)
+            working = false
+            say(result.text)
+            if result.ok {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                if !save { shouldClose = true }
+            }
+        }
+    }
+
+    /// A Ren'Py action (screen or step) run like a button press; screens close the panel so they can be seen.
+    func renpyAction(_ action: String, done: String, closes: Bool) {
+        guard let tools = panel?.tools else { return }
+        Task { @MainActor in
+            working = true
+            let text = await tools.runRenPyAction(action, done: done)
+            working = false
+            say(text)
+            if closes && text == done { shouldClose = true }
+        }
+    }
+
+    /// TyranoScript's own menu (save/load screens, backlog).
+    func tyrano(_ call: String, done: String, closes: Bool) {
+        guard let tools = panel?.tools else { return }
+        Task { @MainActor in
+            working = true
+            let text = await tools.runTyrano(call, done: done)
+            working = false
+            say(text)
+            if closes && text == done { shouldClose = true }
+        }
     }
 
     func openLog() {
@@ -565,6 +655,40 @@ struct GamePanelView: View {
                 }
             }
         }
+        if model.engineQuick {
+            NexMenuSection("Saves") {
+                NexMenuRow(title: "Quick Save", detail: model.game.engine == .renpy ? "Ren'Py's quick slot (Load screen, page Q)" : "The game's quick save",
+                           symbol: "bolt.circle", enabled: !model.working) { model.quickSave() }
+                NexMenuRow(title: "Quick Load", symbol: "bolt.horizontal.circle", enabled: !model.working) { model.quickLoad() }
+                if model.game.engine == .renpy {
+                    NexMenuRow(title: "Save Screen", symbol: "square.and.arrow.down", accessory: .chevron, enabled: !model.working) {
+                        model.renpyAction("renpy.store.ShowMenu(\"save\")", done: "Save screen", closes: true)
+                    }
+                    NexMenuRow(title: "Load Screen", symbol: "folder", accessory: .chevron, enabled: !model.working) {
+                        model.renpyAction("renpy.store.ShowMenu(\"load\")", done: "Load screen", closes: true)
+                    }
+                    NexMenuRow(title: "History", detail: "What was said so far", symbol: "text.bubble", accessory: .chevron,
+                               enabled: !model.working) {
+                        model.renpyAction("renpy.store.ShowMenu(\"history\")", done: "History", closes: true)
+                    }
+                    NexMenuRow(title: "Step Back", detail: "Ren'Py's rollback", symbol: "arrow.uturn.backward", enabled: !model.working) {
+                        model.renpyAction("renpy.store.Rollback()", done: "Stepped back", closes: false)
+                    }
+                } else {
+                    NexMenuRow(title: "Save Screen", symbol: "square.and.arrow.down", accessory: .chevron, enabled: !model.working) {
+                        model.tyrano("TYRANO.kag.menu.displaySave()", done: "Save screen", closes: true)
+                    }
+                    NexMenuRow(title: "Load Screen", symbol: "folder", accessory: .chevron, enabled: !model.working) {
+                        model.tyrano("TYRANO.kag.menu.displayLoad()", done: "Load screen", closes: true)
+                    }
+                    NexMenuRow(title: "Backlog", detail: "What was said so far", symbol: "text.bubble", accessory: .chevron,
+                               enabled: !model.working) {
+                        model.tyrano("TYRANO.kag.menu.displayLog()", done: "Backlog", closes: true)
+                    }
+                }
+                NexMenuNote(text: "These use the game's own saves, the same ones its menus show.")
+            }
+        }
         if model.isRPG && !model.rewind.isEmpty {
             NexMenuSection("Rewind") {
                 NexMenuCustomRow {
@@ -587,13 +711,15 @@ struct GamePanelView: View {
                 NexMenuNote(text: "A snapshot every 15 seconds on the map, for the last 5 minutes.")
             }
         }
-        if model.isWeb {
+        if model.hasPlayback {
             NexMenuSection("Playback") {
                 NexMenuToggleRow(title: "Pause Game", symbol: "pause.fill", isOn: model.paused) { _ in model.togglePause() }
                 NexMenuChipsRow(title: "Game Speed", symbol: "speedometer",
-                                choices: [0.5, 1, 2, 3, 4].map { NexMenuChoice(value: $0, title: WebToolsFeature.speedText($0)) },
+                                choices: model.speedChoices.map { NexMenuChoice(value: $0, title: WebToolsFeature.speedText($0)) },
                                 selected: model.speed) { model.setSpeed($0) }
-                NexMenuNote(text: "Works for games that time themselves with the browser clock. Sound keeps its normal speed.")
+                NexMenuNote(text: model.isRPG
+                            ? "Speeds the whole game up, like the control bar's fast-forward. The pause stays until you resume here."
+                            : "Works for games that time themselves with the browser clock. Sound keeps its normal speed.")
             }
         }
         NexMenuSection("Sound") {
@@ -631,11 +757,11 @@ struct GamePanelView: View {
     /// 7.7.0 (SPEC-7.0-review D5): the four most used actions as big buttons.
     private var quickRow: some View {
         HStack(spacing: 10) {
-            QuickButton(title: "Save", symbol: "bolt.circle.fill", tint: .orange, enabled: model.supportsStates) {
+            QuickButton(title: "Save", symbol: "bolt.circle.fill", tint: .orange, enabled: model.canQuickSave) {
                 model.quickSave()
             }
             QuickButton(title: "Load", symbol: "bolt.horizontal.circle.fill", tint: .teal,
-                        enabled: model.supportsStates && model.hasQuick) {
+                        enabled: model.canQuickLoad) {
                 model.quickLoad()
             }
             QuickButton(title: model.powerProfile.shortTitle, symbol: model.powerProfile.symbol, tint: .yellow, enabled: true) {
@@ -830,9 +956,6 @@ struct GamePanelView: View {
             NexMenuSection("Ren'Py") {
                 NexMenuRow(title: "Cheat Engine", detail: "Variables, saved flags, unlocks, jump to a label, Python console",
                            symbol: "wand.and.stars", accessory: .chevron) { model.openRenPyCheats() }
-                NexMenuRow(title: "Quick Save", detail: "Load screen, page Q", symbol: "bolt.circle") {
-                    model.renpy("renpy.run(renpy.store.QuickSave())", done: "Quick saved (Load screen, page Q)")
-                }
                 renpyChips("Auto-Forward", [
                     ("On", "p = renpy.game.preferences\np.afm_enable = True\nif not p.afm_time:\n    p.afm_time = 15", "Auto-forward on"),
                     ("Off", "renpy.game.preferences.afm_enable = False", "Auto-forward off"),

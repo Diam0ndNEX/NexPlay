@@ -387,14 +387,14 @@ final class WebToolsFeature: PlayerFeature {
 
     func setPaused(_ on: Bool, quiet: Bool = false) {
         paused = on
-        context.evaluate("window.__nexWeb && window.__nexWeb.userPause && window.__nexWeb.userPause(\(on))")
+        context.evaluate("(window.__nexWeb && window.__nexWeb.userPause) ? window.__nexWeb.userPause(\(on)) : (window.__nex && window.__nex.userPause && window.__nex.userPause(\(on)))")
         context.gameLog.add(on ? "game paused" : "game resumed")
         if !quiet { context.toast(on ? "Paused" : "Resumed") }
     }
 
     func setSpeed(_ value: Double, quiet: Bool = false) {
         speed = value
-        context.evaluate("window.__nexWeb && window.__nexWeb.setSpeed && window.__nexWeb.setSpeed(\(value))")
+        context.evaluate("(window.__nexWeb && window.__nexWeb.setSpeed) ? window.__nexWeb.setSpeed(\(value)) : (window.__nex && window.__nex.setSpeed && window.__nex.setSpeed(\(value)))")
         context.gameLog.add("game speed \(WebToolsFeature.speedText(value))")
         if !quiet { context.toast(value == 1 ? "Normal speed" : "Speed \(WebToolsFeature.speedText(value))") }
     }
@@ -422,6 +422,53 @@ final class WebToolsFeature: PlayerFeature {
     }
 
     /// Runs Ren'Py Python; returns `done` when it worked, else Ren'Py's error text.
+    // MARK: Engine quick slots (9.6.0)
+
+    /// Engines with a quick slot of their own, used for Quick Save / Quick Load where NexPlay has no save states:
+    /// Ren'Py (QuickSave / QuickLoad, page Q of its Load screen) and TyranoScript (its quick save).
+    static func hasEngineQuickSlot(_ game: Game) -> Bool {
+        game.engine == .renpy || game.engine == .tyrano
+    }
+
+    /// Saves or loads the engine's quick slot. `ok` is false with the reason when it didn't work.
+    func engineQuick(save: Bool) async -> (ok: Bool, text: String) {
+        switch context.game().engine {
+        case .renpy:
+            if save {
+                let text = await runRenPy("renpy.run(renpy.store.QuickSave())", done: "Quick saved")
+                return (text == "Quick saved", text)
+            }
+            let text = await runRenPyAction("renpy.store.QuickLoad(confirm=False)", done: "Quick loaded")
+            return (text == "Quick loaded", text)
+        case .tyrano:
+            let text = await runTyrano(save ? "TYRANO.kag.menu.setQuickSave()" : "TYRANO.kag.menu.loadQuickSave()",
+                                       done: save ? "Quick saved" : "Quick loaded")
+            return (text == (save ? "Quick saved" : "Quick loaded"), text)
+        default:
+            return (false, "This game has no quick save.")
+        }
+    }
+
+    /// Runs a Ren'Py action (QuickLoad, ShowMenu("load"), Rollback()...) the way a button press would: through
+    /// the `_nexplay_run` screen of game/00nexplay_web.rpy, so actions that load or jump work too.
+    func runRenPyAction(_ action: String, done: String) async -> String {
+        await runRenPy("renpy.show_screen(\"_nexplay_run\", \(action))", done: done)
+    }
+
+    /// Calls TyranoScript's own menu (quick save/load, save and load screens, backlog). A `false` answer means
+    /// there was nothing to do (no quick save yet).
+    func runTyrano(_ call: String, done: String) async -> String {
+        let script = "(function () { if (typeof TYRANO === 'undefined' || !TYRANO.kag || !TYRANO.kag.menu) { return 'TyranoScript is not running yet.'; } "
+            + "try { var r = \(call); return r === false ? 'Nothing saved there yet.' : 'ok'; } catch (e) { return 'TyranoScript: ' + e; } })()"
+        let text = await context.evaluateString(script) ?? "TyranoScript didn't answer."
+        if text == "ok" {
+            context.gameLog.add("tyrano: \(done)")
+            return done
+        }
+        context.gameLog.add("tyrano tools: \(text)")
+        return text
+    }
+
     func runRenPy(_ body: String, done: String) async -> String {
         guard let webView = context.webView else { return "The game isn't running." }
         let python = WebTools.renpyPython(body)

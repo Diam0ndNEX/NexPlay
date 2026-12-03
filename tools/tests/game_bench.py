@@ -457,6 +457,12 @@ def renpy_runtime(base):
     return '.'.join(str(x) for x in pick)
 
 
+def renpy_python(body):
+    """Twin of WebTools.renpyPython."""
+    indented = '\n'.join('    ' + line for line in body.split('\n'))
+    return "try:\n" + indented + "\n    renpy.restart_interaction()\n    result = 'ok'\nexcept Exception as e:\n    result = \"Ren'Py: \" + str(e)\n"
+
+
 def renpy_package(game_dir, engine_zip, out_zip):
     """Python twin of RenPyRuntime.package/placement (RenPyRuntime.swift): builds game.zip like the app."""
     import zipfile
@@ -632,6 +638,26 @@ async def run_game(pw, browser_name, game, seconds):
                 errors.append('save: %s, save folder: %s' % (saved, files))
         except Exception as e:
             errors.append('new game: ' + str(e)[:200])
+    # Steps: what the Game Panel does, run in the page like the app does (games.json "steps").
+    for step in game.get('steps', []):
+        try:
+            if 'renpy' in step or 'renpy_value' in step:
+                body = step.get('renpy')
+                code = renpy_python(body) if body is not None else step['renpy_value']
+                value = await page.evaluate('''async (code) => {
+                    if (typeof renpy_exec !== 'function') return "Ren'Py is not running yet.";
+                    return String(await renpy_exec(code));
+                }''', code)
+            else:
+                value = await page.evaluate(step['js'])
+        except Exception as error:
+            value = 'exception: %s' % error
+        value = str(value)
+        label = step.get('name', step.get('js', step.get('renpy', step.get('renpy_value', ''))))[:60]
+        print('      step %s -> %s' % (label, value[:120]))
+        if 'expect' in step and step['expect'] not in value:
+            errors.append('step %r gave %r, expected %r' % (label, value[:200], step['expect']))
+        await page.wait_for_timeout(step.get('wait', 1000))
     probe = {}
     try:
         probe = await page.evaluate(PROBE)

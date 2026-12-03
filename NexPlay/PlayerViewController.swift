@@ -1018,11 +1018,8 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
             sendMouse(down ? "down" : "up", at: point, action == .mouseLeft ? 0 : 2)
         case .quickSave, .quickLoad:
             guard down, let panel = gamePanel else { return }
-            guard PlayAssist.supports(game) else {
-                context.toast("Save states aren't available for this game")
-                return
-            }
-            if action == .quickSave { panel.assist.quickSave() } else { panel.assist.quickLoad() }
+            let handled = action == .quickSave ? panel.quickSave() : panel.quickLoad()
+            if !handled { context.toast("This game has no quick save") }
         case .gamePanel:
             guard down else { return }
             gamePanel?.openPanel()

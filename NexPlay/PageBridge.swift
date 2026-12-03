@@ -619,19 +619,30 @@ enum PageScripts {
         window.cancelAnimationFrame = function (id) { waiting.delete(id); };
 
         var playingMedia = [];
+        // 9.6.0: the Game Panel's Pause Game. A user pause stays while the app goes to the background and back,
+        // or a sheet opens and closes (those pause and resume too); only userPause(false) ends it.
+        var userPaused = false;
         function audioContext() { return typeof WebAudio !== 'undefined' ? WebAudio._context : null; }
 
         window.__nex = {
             pause: function () {
+                var wasPaused = paused;
                 paused = true;
                 var context = audioContext();
                 // MZ stops the game on any unhandled rejection, and WebKit rejects a pending suspend() or play()
                 // with AbortError when resume() or pause() follows too soon.
                 if (context && context.state === 'running') context.suspend().catch(function () {});
+                // A second pause must not forget what the first one stopped.
+                if (wasPaused) return;
                 playingMedia = Array.from(document.querySelectorAll('video, audio')).filter(function (m) { return !m.paused; });
                 playingMedia.forEach(function (m) { m.pause(); });
             },
+            userPause: function (on) {
+                userPaused = !!on;
+                if (userPaused) window.__nex.pause(); else window.__nex.resume();
+            },
             resume: function () {
+                if (userPaused) return;
                 paused = false;
                 var context = audioContext();
                 if (context && context.state === 'suspended') context.resume().catch(function () {});
