@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.7.4: first autotest run: 7 games imported (TyranoScript now named from Config.tjs), NexPlay never crashed, but no game started: simctl play links wait at the system "Open in NexPlay?" prompt. Simulator builds now take `-NexAutoPlay <game uuid>` at launch (SimTestGames.autoPlayID → AppState.pendingPlay); autotest.sh uses it. Not compiled here.**
+
 **9.7.3: Simulator test (sim3): all five generated test games imported at launch; Flash (Ruffle) starts and draws after ~45 s on the CI Mac. MobAI sessions closed twice after a few minutes while a game ran, so `tools/sim/autotest.sh` now plays every test game on the CI Mac itself and prints results + screenshots into the run log. Import no longer says "No index.html" for Twine stories (one .html by design). Not compiled here.**
 
 **9.7.2: Simulator test games also get a Flash movie (Ruffle's blend_modes/multiply test, tools/sim/assets). No app change.**
