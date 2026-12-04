@@ -18,5 +18,11 @@ enum SimTestGames {
         AppLog.log("simulator: importing the test games in Documents/NexPlayTestGames")
         await store.importFolderOfGames(folder)
     }
+
+    /// 9.7.4: `-NexAutoPlay <game uuid>` (launch argument, tools/sim/autotest.sh) starts that game at launch. Play links
+    /// opened with simctl stop at the system's "Open in NexPlay?" prompt, which nothing in the run can answer.
+    static var autoPlayID: UUID? {
+        UserDefaults.standard.string(forKey: "NexAutoPlay").flatMap { UUID(uuidString: $0) }
+    }
 }
 #endif

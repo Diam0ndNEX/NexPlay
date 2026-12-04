@@ -158,6 +158,11 @@ struct NexPlayApp: App {
                     #if targetEnvironment(simulator)
                     // 9.7.1: Simulator builds import the test games build_sim.sh put in Documents/NexPlayTestGames.
                     await SimTestGames.importPending(into: store)
+                    if let id = SimTestGames.autoPlayID {
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        AppLog.log("simulator: auto-play \(id.uuidString)")
+                        appState.pendingPlay = id
+                    }
                     #endif
                     // 6.3.0: Settings > JIT & Performance > Enable JIT at App Launch.
                     if UserDefaults.standard.bool(forKey: SettingsKey.jitAtLaunch) {

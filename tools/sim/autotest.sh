@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # NexPlay 9.7.3: plays every game in the simulator's library for a while and prints what happened, so a Simulator run
 # tests every engine on its own (no MobAI needed). Run by build_sim.sh after it copied the test games in.
-# Per game: start it with a play link (nexplayapp://play/<id>), wait, take a screenshot, print the game log lines it
+# Per game: start NexPlay with -NexAutoPlay <id>, wait, take a screenshot, print the game log lines it
 # wrote, whether NexPlay is still running and any CRASH line, then restart NexPlay for the next game.
 # Screenshots are printed as small JPEGs in base64 between "NEXSHOT <name>" and "NEXSHOT END" lines, so they can be
 # read back from the build log (Claude decodes them).
@@ -20,10 +20,14 @@ GAMELOG="$DATA/Library/Caches/NexPlay-game.log"
 APPLOG="$DATA/Library/Caches/NexPlay-app.log"
 
 running() { xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q "UIKitApplication:$BUNDLE"; }
-restart() {
+restart() { # [game id to start]
   xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1
   sleep 1
-  xcrun simctl launch "$UDID" "$BUNDLE" >/dev/null || log "launch failed"
+  if [ -n "${1:-}" ]; then
+    xcrun simctl launch "$UDID" "$BUNDLE" -NexAutoPlay "$1" >/dev/null || log "launch failed"
+  else
+    xcrun simctl launch "$UDID" "$BUNDLE" >/dev/null || log "launch failed"
+  fi
   sleep 6
 }
 size_of() { [ -f "$1" ] && wc -c < "$1" | tr -d ' ' || echo 0; }
@@ -53,8 +57,9 @@ PASS=0; FAIL=0
 while IFS=$'\t' read -r ID ENGINE NAME; do
   [ -n "$ID" ] || continue
   log "=== $NAME ($ENGINE)"
+  # Started by a launch argument (SimTestGames.autoPlayID): simctl openurl stops at "Open in NexPlay?".
+  restart "$ID"
   A0="$(size_of "$APPLOG")"
-  xcrun simctl openurl "$UDID" "nexplayapp://play/$ID" || log "play link refused"
   sleep "$SECONDS_PER_GAME"
   SHOT="$WORK/shot.png"
   if xcrun simctl io "$UDID" screenshot "$SHOT" >/dev/null 2>&1; then
@@ -73,7 +78,6 @@ while IFS=$'\t' read -r ID ENGINE NAME; do
   NEWAPP="$(tail -c +"$((A0 + 1))" "$APPLOG" 2>/dev/null)"
   echo "$NEWAPP" | grep -E "CRASH|error|failed|launch guard" | tail -n 15 | sed 's/^/    app: /'
   if [ "$STATE" = ok ] && ! echo "$NEWAPP" | grep -q "CRASH"; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); fi
-  restart
 done < "$WORK/games.tsv"
 log "done: $PASS still running, $FAIL crashed or closed"
 xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1
