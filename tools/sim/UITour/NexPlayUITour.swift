@@ -17,7 +17,8 @@ final class NexPlayUITour: XCTestCase {
         outDir = URL(fileURLWithPath: dir, isDirectory: true)
         try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
         app = XCUIApplication()
-        app.launchArguments += ["-onboarding7Seen", "YES"]
+        // No endless background animation: XCUITest waits for an idle app before every query (9.7.8's tour hung).
+        app.launchArguments += ["-onboarding7Seen", "YES", "-animatedBackground", "NO"]
         if let seen = ProcessInfo.processInfo.environment["NEXPLAY_WHATSNEW"] {
             app.launchArguments += ["-whatsNewSeen", seen]
         }

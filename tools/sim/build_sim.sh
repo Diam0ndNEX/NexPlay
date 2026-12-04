@@ -157,8 +157,9 @@ run_tour() {
   TEST_RUNNER_NEXPLAY_TOUR_DIR="$dir" TEST_RUNNER_NEXPLAY_WHATSNEW="$seen" \
   xcodebuild test -project NexPlay.xcodeproj -scheme NexPlay -configuration Debug \
     -destination "id=$MOBAI_SIM_UDID" -derivedDataPath "$DD" -quiet \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 1200 \
     ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
-    "${EXTRA[@]}" 2>&1 | grep -E "\[tour\]|error:|failed|passed|Test Case" | tail -n 200
+    "${EXTRA[@]}" 2>&1 | grep --line-buffered -E "\[tour\]|error:|failed|passed|Test Case"
   cat "$dir/tour.txt" 2>/dev/null | sed 's/^/[tour] /'
   for f in "$dir"/*.png; do
     [ -f "$f" ] || continue

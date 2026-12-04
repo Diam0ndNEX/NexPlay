@@ -60,6 +60,7 @@ while IFS=$'\t' read -r ID ENGINE NAME; do
   [ -n "$ID" ] || continue
   log "=== $NAME ($ENGINE)"
   # Started by a launch argument (SimTestGames.autoPlayID): simctl openurl stops at "Open in NexPlay?".
+  touch "$WORK/start-$ID"
   restart "$ID"
   A0="$(size_of "$APPLOG")"
   sleep "$SECONDS_PER_GAME"
@@ -88,8 +89,11 @@ while IFS=$'\t' read -r ID ENGINE NAME; do
     tail -c +"$((A0 + 1))" "$APPLOG" 2>/dev/null | tail -n 12 | sed 's/^/    app: /'
   fi
   log "game log:"
-  # Each game session starts a new game log (GameLog.init moves the old one aside).
-  tail -n 40 "$GAMELOG" 2>/dev/null | sed 's/^/    /'
+  # Each web game session starts a new game log (GameLog.init moves the old one aside); XP/VX/Ace and EasyRPG
+  # don't write one, so only a log newer than this game's start counts.
+  if [ -f "$GAMELOG" ] && [ "$GAMELOG" -nt "$WORK/start-$ID" ]; then
+    tail -n 40 "$GAMELOG" 2>/dev/null | sed 's/^/    /'
+  fi
   NEWAPP="$(tail -c +"$((A0 + 1))" "$APPLOG" 2>/dev/null)"
   echo "$NEWAPP" | grep -iE "CRASH|error|failed|launch guard|mkxp|ruby|bench:" | tail -n 15 | sed 's/^/    app: /'
   if [ "$STATE" = ok ] && ! echo "$NEWAPP" | grep -q "CRASH"; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); fi

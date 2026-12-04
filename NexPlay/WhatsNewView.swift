@@ -11,7 +11,7 @@ struct WhatsNewView: View {
     let standalone: Bool
     @Environment(\.dismiss) private var dismiss
 
-    static let version = "9.0"
+    static let version = "9.8"
 
     private struct Item: Identifiable {
         let symbol: String
@@ -21,8 +21,19 @@ struct WhatsNewView: View {
         var id: String { title }
     }
 
-    // 9.0.0: iPad and hardware keyboards first; the NexPlay 8 items follow.
+    // 9.8.0: the 9.1-9.8 items first, then 9.0's iPad and keyboard items and the NexPlay 8 items.
     private let items: [Item] = [
+        Item(symbol: "bolt.fill", color: .yellow, title: "One Quick Save Everywhere",
+             text: "Quick Save and Quick Load work the same from the Game Panel, buttons, controllers and ⌘S/⌘L: save states in RPG Maker and Twine, the game's own quick slot in Ren'Py and TyranoScript."),
+        Item(symbol: "pause.circle.fill", color: .orange, title: "Pause and Speed for RPG Maker",
+             text: "The Game Panel's Pause and Game Speed now work in MV and MZ games too, and a pause stays paused when you leave the app and come back."),
+        Item(symbol: "book.fill", color: .mint, title: "Twine Archives Play",
+             text: "Story archives that are blank in a browser now start inside the right story format (SugarCube, Harlowe, Snowman or Chapbook)."),
+        Item(symbol: "shippingbox.fill", color: .blue, title: "Desktop HTML5 Builds",
+             text: "NW.js games made for Windows import as web games with a fuller Node environment, and Game Settings › Starts With picks the program or page a game starts with."),
+        Item(symbol: "speaker.wave.2.fill", color: .pink, title: "Better Engine Support",
+             text: "MZ music that Safari can't decode plays through MZ's own decoder, TyranoScript games show their real titles, Godot's loading text clears once the game runs, and RPG Maker XP games start again."),
+
         Item(symbol: "ipad.landscape", color: .indigo, title: "Made for iPad",
              text: "A sidebar for the library's filters, engines and collections, bigger Home cards, Settings with its pages beside the list, and the library turns with your iPad."),
         Item(symbol: "keyboard.fill", color: .gray, title: "Hardware Keyboards",

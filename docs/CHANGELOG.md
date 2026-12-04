@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.8.0: UI tour + autotest (tour1): RPG Maker XP games stopped before the first frame with "mkxp-compat.rb line 1411: SyntaxError": NexPlay's compatibility script used a block-parameter default (`|lo, hi = nil|` in Comparable#clamp), which Ruby 1.8 (XP's core) can't parse; now `|*args|`. VX Ace was fine (Ruby 1.9+). What's New lists the 9.1-9.8 features. Simulator tooling: the UI tour hung 50 min (XCUITest waits for an idle app; the animated background never idles): the tour turns it off (`-animatedBackground NO`), has test time limits and unbuffered output; autotest no longer prints the previous web game's log for XP/VX/Ace games.**
+
 **9.7.8: UI tour (XCUITest in Simulator builds only) that screenshots every main screen and in-game tool; test games for XP, VX Ace, Harlowe, Construct 3 and a melonJS game. No app change.**
 
 **9.7.7: autotest (sim7) with RPG Maker MZ (community_lights MZ demo): reached Scene_Title, then MZ's "Failed to load audio/bgm/Town2.ogg". The Simulator's WebKit says it can play Ogg (canPlayType), so MZ skips its own Vorbis decoder and decodeAudioData fails. New in rpgSpeedups: the first failed .ogg decode switches that sound and every later one to MZ's VorbisDecoder. Bench: with Ogg decoding forced to fail, Town2 plays through the decoder; MV and MZ unchanged otherwise. Godot 3 closed once more in the simulator without a crash report (Godot 4 the run before); not reproducible in the bench.**

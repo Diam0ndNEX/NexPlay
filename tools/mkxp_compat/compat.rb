@@ -1399,7 +1399,11 @@ class Struct
 end
 
 module Comparable
-  NexBackport.define(self, :clamp) do |lo, hi = nil|
+  # 9.8.0: no block-parameter default (|lo, hi = nil|): Ruby 1.8 (RPG Maker XP's core) can't parse it, and the
+  # whole file failed with "SyntaxError" before every XP game.
+  NexBackport.define(self, :clamp) do |*args|
+    lo = args[0]
+    hi = args[1]
     if lo.is_a?(Range)
       hi = lo.end
       lo = lo.begin
