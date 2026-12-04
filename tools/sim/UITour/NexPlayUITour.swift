@@ -17,10 +17,12 @@ final class NexPlayUITour: XCTestCase {
         outDir = URL(fileURLWithPath: dir, isDirectory: true)
         try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
         app = XCUIApplication()
+        // Bool values as property lists: "NO" arrives as a string, and `as? Bool` reads (AppStorage, ControlPrefs)
+        // then fall back to their defaults.
         // No endless background animation: XCUITest waits for an idle app before every query (9.7.8's tour hung).
-        app.launchArguments += ["-onboarding7Seen", "YES", "-animatedBackground", "NO",
+        app.launchArguments += ["-onboarding7Seen", "<true/>", "-animatedBackground", "<false/>",
                                // The Simulator reports a gamepad and a hardware keyboard: keep the bar and pad visible.
-                               "-barWithController", "YES", "-hidePadWithController", "NO", "-hidePadWithKeyboard", "NO"]
+                               "-barWithController", "<true/>", "-hidePadWithController", "<false/>", "-hidePadWithKeyboard", "<false/>"]
         if let seen = ProcessInfo.processInfo.environment["NEXPLAY_WHATSNEW"] {
             app.launchArguments += ["-whatsNewSeen", seen]
         }
@@ -98,6 +100,8 @@ final class NexPlayUITour: XCTestCase {
         wait(1)
         let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", name)).firstMatch
         guard title.waitForExistence(timeout: 5) else { note("no game \(name)"); return false }
+        if !title.isHittable { app.swipeUp(); wait(0.8) }
+        guard title.isHittable else { note("game \(name) not on screen"); return false }
         title.tap()
         wait(2)
         return true
@@ -151,6 +155,11 @@ final class NexPlayUITour: XCTestCase {
             if tap("Play") {
                 wait(18)
                 shot("in-game")
+                // The bar fades after 5 s; a tap on the game wakes it.
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                wait(1)
+                let labels = app.buttons.allElementsBoundByIndex.prefix(40).map { $0.label }
+                note("in-game buttons: " + labels.joined(separator: " | "))
                 if tap("Game controls") {
                     wait(1); shot("control-bar")
                     if tap("Game Panel") {
