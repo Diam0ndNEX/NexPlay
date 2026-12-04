@@ -8,7 +8,8 @@
 # into vendor/empo (same layout as Empo, so its scripts run unchanged), then runs Empo's framework build with
 # NexPlay's deployment target. The release itself is checked against its sha256 by Empo's fetch.sh.
 #
-# Output: vendor/empo/ios/Dependencies/build-iphoneos-arm64/MkxpCore.framework
+# Output: vendor/empo/ios/Dependencies/build-<sdk>-arm64/MkxpCore.framework
+# 9.7.0: MKXP_SDK=iphonesimulator builds the Simulator framework (tools/sim/build_sim.sh); default iphoneos.
 # The workflow copies it (and the ANGLE frameworks next to it) into NexPlay.app/Frameworks.
 set -euo pipefail
 
@@ -44,8 +45,9 @@ grep -E '^MKXP_CORE_(VERSION|SHA256|ASSET)=' "$ROOT/tools/mkxp/core.version" > "
 
 # 9.0.2: 18.0 = the app's target (16.0 gave ~1500 "built for newer iOS (17.0)" linker warnings).
 export IPHONEOS_DEPLOYMENT_TARGET="${MKXP_MIN_OS:-18.0}"
-"$VENDOR/cores/mkxp/build-framework-ios.sh" --sdk iphoneos
+SDK="${MKXP_SDK:-iphoneos}"
+"$VENDOR/cores/mkxp/build-framework-ios.sh" --sdk "$SDK"
 
-FW="$VENDOR/ios/Dependencies/build-iphoneos-arm64/MkxpCore.framework"
+FW="$VENDOR/ios/Dependencies/build-$SDK-arm64/MkxpCore.framework"
 test -f "$FW/MkxpCore"
 echo "==> built $FW"

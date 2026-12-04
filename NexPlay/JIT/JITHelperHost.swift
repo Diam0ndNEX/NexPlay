@@ -39,6 +39,10 @@ enum JITHelperHost {
 
     /// Why built-in JIT can't run here, or nil.
     static var unavailableReason: String? {
+        #if targetEnvironment(simulator)
+        // 9.7.0: Simulator builds (MobAI sessions) leave the helper and StikJIT out.
+        return "The iOS Simulator has no JIT. Test JIT on an iPhone or iPad."
+        #else
         guard #available(iOS 17.4, *) else { return "Built-in JIT needs iOS 17.4 or later." }
         if getenv("LC_HOME_PATH") != nil {
             return "Built-in JIT can't run inside LiveContainer. Use StikDebug instead."
@@ -47,6 +51,7 @@ enum JITHelperHost {
             return "This copy of NexPlay has no JIT helper. Install it again and keep its app extensions when signing."
         }
         return nil
+        #endif
     }
 
     /// Call on the main thread. `started` and `completion` run on the main thread; `completion` runs once.

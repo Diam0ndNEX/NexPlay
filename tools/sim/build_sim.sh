@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# NexPlay 9.7.0: builds NexPlay for the iOS Simulator, for MobAI's simulator sessions
+# (.github/workflows/ios-share.yml, `builder ios share`). The .app path goes to stdout, everything else to stderr,
+# so the MobAI app can run this same script again to rebuild newer code on the live simulator.
+#
+# In the Simulator build: the app, every web engine (MV/MZ, HTML5, Godot, Ren'Py, Flash, Construct, Twine, Tyrano)
+# and the XP/VX/Ace core (Empo's mkxp release has Simulator libraries).
+# Left out: the Windows engine (its engine, JIT and Metal shader converter exist only for iPhones), the JIT helper
+# (StikJIT ships only for iPhones) and EasyRPG (libretro has no Simulator core).
+#
+# Env: MOBAI_SIM_UDID (build for that simulator), NEXPLAY_MKXP=0 (skip the XP/VX/Ace core).
+set -euo pipefail
+exec 3>&1 1>&2
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT"
+DD="$ROOT/DerivedData"
+
+echo "==> NexPlay Simulator build"
+
+# App icon (same as build.yml).
+ICON=NexPlay/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+if [ ! -f "$ICON" ]; then
+  python3 tools/make_icon.py "$ICON" || echo "::warning::The app icon could not be drawn"
+fi
+
+# XP/VX/Ace core for the Simulator. A failure only drops XP/VX/Ace from this build.
+MKXP="${NEXPLAY_MKXP:-1}"
+MKXP_FW="vendor/empo/ios/Dependencies/build-iphonesimulator-arm64/MkxpCore.framework"
+if [ "$MKXP" = "1" ] && [ ! -f "$MKXP_FW/MkxpCore" ]; then
+  if ! MKXP_SDK=iphonesimulator bash tools/fetch_mkxp_core.sh; then
+    echo "::warning::The XP/VX/Ace core could not be built for the Simulator; this build has no XP/VX/Ace support"
+    MKXP=0
+  fi
+fi
+
+# project.yml without the JIT helper and StikJIT (iPhone-only), written as NexPlaySim.yml (not committed).
+python3 - <<'PY'
+import re
+s = open("project.yml").read()
+def cut(old):
+    global s
+    assert old in s, "project.yml changed, update tools/sim/build_sim.sh: " + old.splitlines()[0]
+    s = s.replace(old, "", 1)
+cut("      - target: NexPlayJITHelper\n")
+cut("      - framework: vendor/StikJIT/StikJIT.xcframework\n        embed: true\n        link: false\n")
+start = s.index("\n  NexPlayJITHelper:\n")
+end = s.index("\n  NexPlayMemoryHost:\n")
+# Keep the comment lines that belong to the next target.
+end = s.rindex("\n\n", start, end) if "\n\n" in s[start:end] else end
+s = s[:start] + s[end:]
+assert "StikJIT.xcframework" not in s and "NexPlayJITHelper:" not in s
+open("NexPlaySim.yml", "w").write(s)
+PY
+
+command -v xcodegen >/dev/null 2>&1 || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+xcodegen generate --spec NexPlaySim.yml
+
+if [ -n "${MOBAI_SIM_UDID:-}" ]; then
+  DEST="id=$MOBAI_SIM_UDID"
+else
+  DEST="generic/platform=iOS Simulator"
+fi
+EXTRA=()
+if [ "$MKXP" = "1" ]; then
+  EXTRA+=("SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG NEXPLAY_MKXP" "GCC_PREPROCESSOR_DEFINITIONS=DEBUG=1 NEXPLAY_MKXP=1")
+fi
+
+xcodebuild -project NexPlay.xcodeproj -scheme NexPlay \
+  -configuration Debug \
+  -destination "$DEST" \
+  -derivedDataPath "$DD" \
+  -quiet \
+  ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+  CODE_SIGNING_ALLOWED=NO \
+  COMPILER_INDEX_STORE_ENABLE=NO \
+  "${EXTRA[@]}" \
+  build
+
+APP="$DD/Build/Products/Debug-iphonesimulator/NexPlay.app"
+test -d "$APP" || { echo "::error::The build produced no NexPlay.app"; exit 1; }
+
+if [ "$MKXP" = "1" ]; then
+  mkdir -p "$APP/Frameworks"
+  rm -rf "$APP/Frameworks/MkxpCore.framework"
+  cp -R "$MKXP_FW" "$APP/Frameworks/"
+  ANGLE="vendor/empo/ios/Dependencies/ANGLE/iphonesimulator"
+  if [ -d "$ANGLE" ]; then
+    find "$ANGLE" -maxdepth 2 -name '*.framework' -exec cp -R {} "$APP/Frameworks/" \;
+  fi
+  echo "==> XP/VX/Ace core added"
+fi
+
+echo "==> Built $APP"
+echo "$APP" >&3

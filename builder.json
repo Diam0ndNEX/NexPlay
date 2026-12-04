@@ -1,0 +1,12 @@
+{
+  "project": "NexPlay",
+  "platform": "ios",
+  "github": {
+    "owner": "Diam0ndNEX",
+    "repo": "NexPlay"
+  },
+  "ios": {
+    "path": ".",
+    "scheme": "NexPlay"
+  }
+}

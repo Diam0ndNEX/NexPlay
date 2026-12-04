@@ -10,3 +10,5 @@ Payload/
 NexPlay/Assets.xcassets/AppIcon.appiconset/icon-1024.png
 # downloaded in CI (tools/fetch_stikjit.sh, tools/fetch_mkxp_core.sh)
 vendor/
+# written by tools/sim/build_sim.sh
+NexPlaySim.yml
