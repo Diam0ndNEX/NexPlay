@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.7.3: Simulator test (sim3): all five generated test games imported at launch; Flash (Ruffle) starts and draws after ~45 s on the CI Mac. MobAI sessions closed twice after a few minutes while a game ran, so `tools/sim/autotest.sh` now plays every test game on the CI Mac itself and prints results + screenshots into the run log. Import no longer says "No index.html" for Twine stories (one .html by design). Not compiled here.**
+
 **9.7.2: Simulator test games also get a Flash movie (Ruffle's blend_modes/multiply test, tools/sim/assets). No app change.**
 
 **9.7.1: first Simulator test through MobAI: MV (ABT Dragon) imports from a link, reaches the map, Quick Save works; 2048 and TyranoScript import. Fixed: TyranoScript games were named "Loading TyranoScript" (their page title); the title now comes from data/system/Config.tjs `System.title`, and any page title starting with "Loading" falls back to the folder name. Simulator builds now get generated test games for Godot 4/3, Twine and Ren'Py (`tools/sim/make_test_games.sh`, `SimTestGames.swift`). Not compiled here.**

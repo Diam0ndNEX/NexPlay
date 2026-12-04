@@ -111,9 +111,18 @@ put_test_games() {
   mkdir -p "$data/Documents"
   cp -R "$ROOT/build/sim-testgames" "$data/Documents/NexPlayTestGames" || return 1
   echo "==> test games copied into the simulator"
+  FRESH_TEST_GAMES=1
 }
+FRESH_TEST_GAMES=0
 if [ -n "${MOBAI_SIM_UDID:-}" ] && [ "${NEXPLAY_SIM_TESTGAMES:-1}" = "1" ]; then
   put_test_games || echo "::warning::The test games could not be put into the simulator"
+fi
+# 9.7.3: play every test game once and print the results (first build of a session only, not MobAI rebuilds).
+if [ "$FRESH_TEST_GAMES" = "1" ] && [ "${NEXPLAY_SIM_AUTOTEST:-1}" = "1" ]; then
+  echo "::group::Autotest (every test game)"
+  NEXPLAY_AUTOTEST_MIN_GAMES="$(find "$ROOT/build/sim-testgames" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')" \
+    bash tools/sim/autotest.sh "$MOBAI_SIM_UDID" "${NEXPLAY_AUTOTEST_SECONDS:-45}" || echo "::warning::The autotest stopped early"
+  echo "::endgroup::"
 fi
 
 echo "$APP" >&3

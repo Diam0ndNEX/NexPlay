@@ -53,5 +53,20 @@ RPY
 mkdir -p "$OUT/Bench Flash"
 cp "$ROOT/tools/sim/assets/bench-flash.swf" "$OUT/Bench Flash/Bench Flash.swf"
 
+# Free web games from GitHub (same ones as the game bench); a failed download only skips that game.
+fetch_zip() { # name url
+  local tmp; tmp="$(mktemp -d)"
+  if curl -fsSL --retry 2 --max-time 120 -o "$tmp/g.zip" "$2" && unzip -q "$tmp/g.zip" -d "$tmp/x"; then
+    mkdir -p "$OUT/$1" && cp -R "$tmp"/x/*/. "$OUT/$1/" && echo "==> $1 downloaded" >&2
+  else
+    echo "::warning::$1 could not be downloaded" >&2
+  fi
+  rm -rf "$tmp"
+}
+if [ "${NEXPLAY_TESTGAMES_DOWNLOADS:-1}" = "1" ]; then
+  fetch_zip "Bench HTML5 2048" https://github.com/gabrielecirulli/2048/archive/HEAD.zip
+  fetch_zip "Bench Tyrano" https://github.com/ShikemokuMK/tyranoscript/archive/HEAD.zip
+fi
+
 echo "==> test games in $OUT:" >&2
 ls "$OUT" >&2

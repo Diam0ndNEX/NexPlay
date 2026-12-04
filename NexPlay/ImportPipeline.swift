@@ -703,10 +703,13 @@ enum ImportPipeline {
         let dir = root.appendingPathComponent(found.entry).deletingLastPathComponent()
         let names = children(dir).map { $0.lastPathComponent.lowercased() }
         switch found.engine {
-        case .web, .construct, .twine, .tyrano:
+        case .web, .construct, .tyrano:
             if !found.entry.lowercased().hasSuffix("index.html") {
                 notes.append("No index.html: the game starts from \(found.entry).")
             }
+        case .twine:
+            // 9.7.3: a Twine story is one .html file by design; no note.
+            break
         case .godot where found.entry.lowercased().hasSuffix(".pck"):
             let pack = root.appendingPathComponent(found.entry)
             if let head = GodotRuntime.header(pack) {
