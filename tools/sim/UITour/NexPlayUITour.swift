@@ -18,7 +18,9 @@ final class NexPlayUITour: XCTestCase {
         try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
         app = XCUIApplication()
         // No endless background animation: XCUITest waits for an idle app before every query (9.7.8's tour hung).
-        app.launchArguments += ["-onboarding7Seen", "YES", "-animatedBackground", "NO"]
+        app.launchArguments += ["-onboarding7Seen", "YES", "-animatedBackground", "NO",
+                               // The Simulator reports a gamepad and a hardware keyboard: keep the bar and pad visible.
+                               "-barWithController", "YES", "-hidePadWithController", "NO", "-hidePadWithKeyboard", "NO"]
         if let seen = ProcessInfo.processInfo.environment["NEXPLAY_WHATSNEW"] {
             app.launchArguments += ["-whatsNewSeen", seen]
         }
@@ -50,8 +52,11 @@ final class NexPlayUITour: XCTestCase {
             // match, else tap the first one's centre.
             let all = q.matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).allElementsBoundByIndex
             if let hit = all.first(where: { $0.isHittable }) { hit.tap(); return true }
-            element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            return true
+            let frame = element.frame
+            if frame.width > 0, frame.height > 0, frame.minX.isFinite, frame.minY.isFinite {
+                element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                return true
+            }
         }
         // A label that starts the same way ("Game Panel (hold for the game menu)").
         let partial = q.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch

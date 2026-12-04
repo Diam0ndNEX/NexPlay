@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.8.4: tour5 walked every Settings page and the game page panels with no NexPlay crash. The one autotest close (Godot 4) was the CI simulator's Metal host dying (SimMetalHost XPC lost on RenderBox), not NexPlay: noted in CLAUDE.md. Saves page names RPG Maker files in words (MZ file0 = Autosave, fileN = Save N, global = Save List, config = Options; the file name stays in the info line). Tour: the Simulator reports a gamepad and keyboard, which hid the control bar ("missing: Game controls"): launch arguments keep it; no coordinate tap on an off-screen element (crashed the test).**
+
 **9.8.3: UI tour (tour4) now walks Home, Library, menus and Settings pages, but NexPlay closed in the Simulator between Gameplay & Performance and JIT & Performance (no report printed yet): the tour now prints the crash report and app log, and starts NexPlay again to cover the rest. Copy: JIT page no longer says "Windows games (7.0)"; HUD notes are shorter and plain.**
 
 **9.8.2: build fix: 9.8.1 called shortPaths on MkxpRunner; it lives in MkxpViewController.**

@@ -58,6 +58,20 @@ struct SaveFileItem: Identifiable, Hashable {
     var id: String { relative }
     var name: String { (relative as NSString).deletingPathExtension }
 
+    /// 9.8.4: RPG Maker's file names in words ("file0" was shown as is): MZ's file0 is the autosave.
+    var title: String {
+        let base = (name as NSString).lastPathComponent
+        let lower = base.lowercased()
+        let ext = (relative as NSString).pathExtension.lowercased()
+        if lower == "global" { return "Save List" }
+        if lower == "config" { return "Options" }
+        if lower.hasPrefix("file"), let number = Int(lower.dropFirst(4)) {
+            if number == 0 && ext == "rmmzsave" { return "Autosave" }
+            return "Save \(number)"
+        }
+        return name
+    }
+
     var symbol: String {
         let lower = relative.lowercased()
         if lower.hasPrefix("global") { return "globe" }
@@ -219,7 +233,7 @@ struct GameSavesView: View {
                         .background(NexStyle.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
-                            Text(file.name).font(.system(size: 19, weight: .medium, design: .rounded)).foregroundStyle(.white).lineLimit(1)
+                            Text(file.title).font(.system(size: 19, weight: .medium, design: .rounded)).foregroundStyle(.white).lineLimit(1)
                             if file.id == newestID {
                                 Text("Newest").font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(.white)
                                     .padding(.horizontal, 8).padding(.vertical, 3)
@@ -229,6 +243,7 @@ struct GameSavesView: View {
                         HStack(spacing: 14) {
                             Label(file.date.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
                             Label(ByteCountFormatter.string(fromByteCount: file.bytes, countStyle: .file), systemImage: "internaldrive")
+                            if file.title != file.name { Text(file.name).lineLimit(1) }
                         }
                         .font(.system(size: 12, weight: .medium, design: .rounded))
                         .foregroundStyle(.white.opacity(0.6))
