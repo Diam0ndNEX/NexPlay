@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.7.8: UI tour (XCUITest in Simulator builds only) that screenshots every main screen and in-game tool; test games for XP, VX Ace, Harlowe, Construct 3 and a melonJS game. No app change.**
+
 **9.7.7: autotest (sim7) with RPG Maker MZ (community_lights MZ demo): reached Scene_Title, then MZ's "Failed to load audio/bgm/Town2.ogg". The Simulator's WebKit says it can play Ogg (canPlayType), so MZ skips its own Vorbis decoder and decodeAudioData fails. New in rpgSpeedups: the first failed .ogg decode switches that sound and every later one to MZ's VorbisDecoder. Bench: with Ogg decoding forced to fail, Town2 plays through the decoder; MV and MZ unchanged otherwise. Godot 3 closed once more in the simulator without a crash report (Godot 4 the run before); not reproducible in the bench.**
 
 **9.7.6: autotest (sim6): Godot 3/4 now log "startGame finished"; Flash loads its movie; 2048, Ren'Py, Twine and TyranoScript draw. WebGL output (Godot, Ruffle) doesn't show in the CI simulator's screenshots; the same pages draw correctly in the WebKit bench, so it's the simulator. The autotest's running check gave false alarms (launchctl): now pgrep; last app-log lines printed when NexPlay is gone; RPG Maker MZ added to the test games. No app change.**

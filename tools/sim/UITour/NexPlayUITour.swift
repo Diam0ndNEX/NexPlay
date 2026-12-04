@@ -1,0 +1,167 @@
+// NexPlay 9.8.0: a UI test that walks every main screen of NexPlay in the Simulator and saves a screenshot of each.
+// Built only into Simulator builds (tools/sim/build_sim.sh adds the target to NexPlaySim.yml); never part of the app.
+// Screenshots go to $NEXPLAY_TOUR_DIR (a folder on the Mac; simulator processes can write there), named
+// NN-<screen>.png; tools/sim/autotest.sh prints them into the run log. Every step is optional: a missing button
+// is noted in tour.txt and the tour goes on.
+import XCTest
+
+final class NexPlayUITour: XCTestCase {
+    private var app: XCUIApplication!
+    private var outDir: URL!
+    private var count = 0
+    private var notes: [String] = []
+
+    override func setUp() {
+        continueAfterFailure = true
+        let dir = ProcessInfo.processInfo.environment["NEXPLAY_TOUR_DIR"] ?? NSTemporaryDirectory() + "nexplay-tour"
+        outDir = URL(fileURLWithPath: dir, isDirectory: true)
+        try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+        app = XCUIApplication()
+        app.launchArguments += ["-onboarding7Seen", "YES"]
+        if let seen = ProcessInfo.processInfo.environment["NEXPLAY_WHATSNEW"] {
+            app.launchArguments += ["-whatsNewSeen", seen]
+        }
+    }
+
+    override func tearDown() {
+        let text = notes.joined(separator: "\n") + "\n"
+        try? text.write(to: outDir.appendingPathComponent("tour.txt"), atomically: true, encoding: .utf8)
+    }
+
+    // MARK: helpers
+
+    private func note(_ text: String) { notes.append(text); print("[tour] " + text) }
+
+    private func shot(_ name: String) {
+        count += 1
+        let data = XCUIScreen.main.screenshot().pngRepresentation
+        let file = outDir.appendingPathComponent(String(format: "%02d-%@.png", count, name))
+        try? data.write(to: file)
+        note("shot \(file.lastPathComponent)")
+    }
+
+    @discardableResult
+    private func tap(_ label: String, in query: XCUIElementQuery? = nil, timeout: TimeInterval = 4) -> Bool {
+        let q = query ?? app.buttons
+        let element = q[label].firstMatch
+        if element.waitForExistence(timeout: timeout), element.isHittable {
+            element.tap()
+            return true
+        }
+        // A label that starts the same way ("Game Panel (hold for the game menu)").
+        let partial = q.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+        if partial.exists, partial.isHittable {
+            partial.tap()
+            return true
+        }
+        note("missing: \(label)")
+        return false
+    }
+
+    private func wait(_ seconds: TimeInterval) { Thread.sleep(forTimeInterval: seconds) }
+
+    private func back() {
+        for label in ["Back", "Close", "Done", "Back to the game"] {
+            let b = app.buttons[label].firstMatch
+            if b.exists, b.isHittable { b.tap(); wait(0.8); return }
+        }
+        let nav = app.navigationBars.buttons.element(boundBy: 0)
+        if nav.exists, nav.isHittable { nav.tap(); wait(0.8); return }
+        app.swipeDown()
+        wait(0.8)
+    }
+
+    /// The first library game whose title contains `name`.
+    private func openGame(_ name: String) -> Bool {
+        tap("Library")
+        wait(1)
+        let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", name)).firstMatch
+        guard title.waitForExistence(timeout: 5) else { note("no game \(name)"); return false }
+        title.tap()
+        wait(2)
+        return true
+    }
+
+    // MARK: the tour
+
+    func testTour() {
+        app.launch()
+        wait(10) // test games are imported at the first launch
+        let ok = app.alerts.buttons["OK"].firstMatch
+        if ok.exists { shot("import-notes"); ok.tap(); wait(1) }
+
+        // Library
+        tap("Home"); wait(1.5); shot("home")
+        tap("Library"); wait(1.5); shot("library")
+        tap("Sort and view"); wait(1); shot("library-sort-menu"); app.tap(); wait(0.5)
+        tap("Add games"); wait(1); shot("add-menu"); app.tap(); wait(0.8)
+
+        // Settings home and every page
+        tap("Settings"); wait(1.5); shot("settings")
+        let pages = ["Setup Center", "Appearance", "Controls", "Gameplay & Performance", "JIT & Performance",
+                     "Windows Games", "Translation", "Privacy", "Import & Backup", "Advanced", "Diagnostics"]
+        for page in pages {
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", page)).firstMatch
+            let cell = row.exists ? row : app.staticTexts[page].firstMatch
+            if !cell.waitForExistence(timeout: 3) { app.swipeUp(); wait(0.6) }
+            if cell.exists {
+                cell.tap(); wait(1.5)
+                shot("settings-" + page.lowercased().replacingOccurrences(of: " ", with: "-")
+                    .replacingOccurrences(of: "&", with: "and"))
+                app.swipeUp(); wait(0.6)
+                shot("settings-" + page.lowercased().replacingOccurrences(of: " ", with: "-")
+                    .replacingOccurrences(of: "&", with: "and") + "-more")
+                back()
+            } else {
+                note("missing settings page: \(page)")
+            }
+        }
+
+        // Game page and its panels (an MV/MZ game has every section)
+        let rpg = ProcessInfo.processInfo.environment["NEXPLAY_TOUR_GAME"] ?? "CommunityLighting"
+        if openGame(rpg) {
+            shot("game-page")
+            for panel in ["Options", "Saves", "Media", "Mods"] {
+                if tap(panel) { wait(1.5); shot("game-page-" + panel.lowercased()); back() }
+            }
+            // In game
+            if tap("Play") {
+                wait(18)
+                shot("in-game")
+                if tap("Game controls") {
+                    wait(1); shot("control-bar")
+                    if tap("Game Panel") {
+                        wait(1.5); shot("game-panel-game")
+                        for tab in ["Display", "Controls", "Tools"] {
+                            if tap(tab) { wait(1); shot("game-panel-" + tab.lowercased()) }
+                        }
+                        tap("Game"); wait(0.5)
+                        if tap("Quick Save") { wait(2); shot("game-panel-quick-saved") }
+                        back()
+                    }
+                    if tap("Game controls") { wait(0.8) }
+                    if tap("Show or hide on-screen controls") { wait(1); shot("on-screen-controls") }
+                    if tap("Game controls") { wait(0.8) }
+                    if tap("Edit controls") { wait(1.5); shot("edit-controls"); back() }
+                    if tap("Game controls") { wait(0.8) }
+                    if tap("Cheat engine") { wait(1.5); shot("cheat-engine"); back() }
+                    if tap("Game controls") { wait(0.8) }
+                    if tap("Keyboard") { wait(1.5); shot("pc-keyboard"); back() }
+                    if tap("Game controls") { wait(0.8) }
+                    if tap("Exit game") {
+                        wait(1); shot("exit-confirm")
+                        let exit = app.buttons.matching(NSPredicate(format: "label == 'Exit'")).allElementsBoundByIndex.last
+                        exit?.tap()
+                        wait(2)
+                    }
+                }
+                shot("after-exit")
+            }
+        }
+
+        // Other engines' game pages
+        for name in ["Godot", "RenPy", "Twine", "Flash", "2048"] {
+            if openGame(name) { shot("game-page-" + name.lowercased()); back() }
+        }
+    }
+}

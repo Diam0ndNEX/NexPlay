@@ -91,7 +91,7 @@ while IFS=$'\t' read -r ID ENGINE NAME; do
   # Each game session starts a new game log (GameLog.init moves the old one aside).
   tail -n 40 "$GAMELOG" 2>/dev/null | sed 's/^/    /'
   NEWAPP="$(tail -c +"$((A0 + 1))" "$APPLOG" 2>/dev/null)"
-  echo "$NEWAPP" | grep -E "CRASH|error|failed|launch guard" | tail -n 15 | sed 's/^/    app: /'
+  echo "$NEWAPP" | grep -iE "CRASH|error|failed|launch guard|mkxp|ruby|bench:" | tail -n 15 | sed 's/^/    app: /'
   if [ "$STATE" = ok ] && ! echo "$NEWAPP" | grep -q "CRASH"; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); fi
 done < "$WORK/games.tsv"
 log "done: $PASS still running, $FAIL crashed or closed"

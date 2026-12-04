@@ -53,6 +53,38 @@ RPY
 mkdir -p "$OUT/Bench Flash"
 cp "$ROOT/tools/sim/assets/bench-flash.swf" "$OUT/Bench Flash/Bench Flash.swf"
 
+# 9.8.0: RPG Maker XP and VX Ace, generated (a coloured screen and "bench: ready", no RTP needed).
+if command -v ruby >/dev/null 2>&1; then
+  ruby "$ROOT/tools/sim/make_rgss_game.rb" "$OUT/Bench VX Ace" vxace "Bench VX Ace" >&2 || echo "::warning::VX Ace test game failed" >&2
+  ruby "$ROOT/tools/sim/make_rgss_game.rb" "$OUT/Bench XP" xp "Bench XP" >&2 || echo "::warning::XP test game failed" >&2
+fi
+
+# 9.8.0: a Harlowe story (Twine's default format), as an archive like the SugarCube one.
+mkdir -p "$OUT/Bench Harlowe"
+cat > "$OUT/Bench Harlowe/Bench Harlowe.html" <<'HTML'
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Bench Harlowe</title></head><body>
+<tw-storydata name="Bench Harlowe" startnode="1" creator="Twine" creator-version="2.10.0" ifid="1B2C3D4E-5F60-4718-9A2B-3C4D5E6F7A8B" zoom="1" format="Harlowe" format-version="3.3.9" options="" hidden>
+<tw-passagedata pid="1" name="Start" tags="" position="100,100" size="100,100">Bench Harlowe is running. (set: $count to 1)
+
+[[Next->Second]]</tw-passagedata>
+<tw-passagedata pid="2" name="Second" tags="" position="250,100" size="100,100">Second passage, count is $count.</tw-passagedata>
+</tw-storydata>
+</body></html>
+HTML
+
+# One folder out of a big repository (sparse git checkout); a failure only skips that game.
+fetch_dir() { # name repo path
+  local tmp; tmp="$(mktemp -d)"
+  if git clone -q --depth 1 --filter=blob:none --sparse "https://github.com/$2.git" "$tmp/r" >/dev/null 2>&1 \
+     && git -C "$tmp/r" sparse-checkout set --no-cone "/$3/" >/dev/null 2>&1 && [ -d "$tmp/r/$3" ]; then
+    mkdir -p "$OUT/$1" && cp -R "$tmp/r/$3/." "$OUT/$1/" && echo "==> $1 downloaded" >&2
+  else
+    echo "::warning::$1 could not be downloaded" >&2
+  fi
+  rm -rf "$tmp"
+}
+
 # Free web games from GitHub (same ones as the game bench); a failed download only skips that game.
 fetch_zip() { # name url [folder inside the repository]
   local tmp; tmp="$(mktemp -d)"
@@ -68,6 +100,9 @@ if [ "${NEXPLAY_TESTGAMES_DOWNLOADS:-1}" = "1" ]; then
   fetch_zip "Bench Tyrano" https://github.com/ShikemokuMK/tyranoscript/archive/HEAD.zip
   # 9.7.5: RPG Maker MZ (and its MV twin is in the same repository).
   fetch_zip "Bench MZ" https://github.com/ImaginaryVillain/community_lights/archive/HEAD.zip CommunityLightingMZDemo
+  # 9.8.0: Construct 3 (Plonky) and a melonJS canvas game.
+  fetch_dir "Bench Construct" Meowv/meowv.com blog/source/games/plonky
+  fetch_zip "Bench Clumsy Bird" https://github.com/ellisonleao/clumsy-bird/archive/HEAD.zip
 fi
 
 echo "==> test games in $OUT:" >&2

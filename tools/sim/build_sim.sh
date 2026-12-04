@@ -50,6 +50,37 @@ end = s.index("\n  NexPlayMemoryHost:\n")
 end = s.rindex("\n\n", start, end) if "\n\n" in s[start:end] else end
 s = s[:start] + s[end:]
 assert "StikJIT.xcframework" not in s and "NexPlayJITHelper:" not in s
+# 9.8.0: the UI tour test (tools/sim/UITour), Simulator builds only. targets: is project.yml's last key.
+assert s.rstrip().splitlines()[-1].startswith("        ") and "\nschemes:" not in s
+s = s.rstrip() + """
+
+  NexPlayUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: tools/sim/UITour
+    dependencies:
+      - target: NexPlay
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.nexplay.uitour
+        TEST_TARGET_NAME: NexPlay
+        SWIFT_VERSION: "5.0"
+
+schemes:
+  NexPlay:
+    build:
+      targets:
+        NexPlay: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - NexPlayUITests
+"""
 open("NexPlaySim.yml", "w").write(s)
 PY
 
@@ -117,12 +148,39 @@ FRESH_TEST_GAMES=0
 if [ -n "${MOBAI_SIM_UDID:-}" ] && [ "${NEXPLAY_SIM_TESTGAMES:-1}" = "1" ]; then
   put_test_games || echo "::warning::The test games could not be put into the simulator"
 fi
+# 9.8.0: the UI tour (tools/sim/UITour): a screenshot of every main screen, printed like the autotest's.
+run_tour() {
+  local dir="$ROOT/build/tour"
+  rm -rf "$dir"; mkdir -p "$dir"
+  local seen
+  seen="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' NexPlay/WhatsNewView.swift | head -1)"
+  TEST_RUNNER_NEXPLAY_TOUR_DIR="$dir" TEST_RUNNER_NEXPLAY_WHATSNEW="$seen" \
+  xcodebuild test -project NexPlay.xcodeproj -scheme NexPlay -configuration Debug \
+    -destination "id=$MOBAI_SIM_UDID" -derivedDataPath "$DD" -quiet \
+    ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+    "${EXTRA[@]}" 2>&1 | grep -E "\[tour\]|error:|failed|passed|Test Case" | tail -n 200
+  cat "$dir/tour.txt" 2>/dev/null | sed 's/^/[tour] /'
+  for f in "$dir"/*.png; do
+    [ -f "$f" ] || continue
+    sips -Z 560 -s format jpeg -s formatOptions 50 "$f" --out "$f.jpg" >/dev/null 2>&1 || continue
+    echo "NEXSHOT tour-$(basename "$f" .png)"
+    base64 -i "$f.jpg" | tr -d '\n' | fold -w 4000
+    echo
+    echo "NEXSHOT END"
+  done
+}
+
 # 9.7.3: play every test game once and print the results (first build of a session only, not MobAI rebuilds).
 if [ "$FRESH_TEST_GAMES" = "1" ] && [ "${NEXPLAY_SIM_AUTOTEST:-1}" = "1" ]; then
   echo "::group::Autotest (every test game)"
   NEXPLAY_AUTOTEST_MIN_GAMES="$(find "$ROOT/build/sim-testgames" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')" \
     bash tools/sim/autotest.sh "$MOBAI_SIM_UDID" "${NEXPLAY_AUTOTEST_SECONDS:-45}" || echo "::warning::The autotest stopped early"
   echo "::endgroup::"
+  if [ "${NEXPLAY_SIM_TOUR:-1}" = "1" ]; then
+    echo "::group::UI tour"
+    run_tour || echo "::warning::The UI tour stopped early"
+    echo "::endgroup::"
+  fi
 fi
 
 echo "$APP" >&3
