@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.8.1: autotest (tour2): all 13 test games ran, XP now starts. Construct games showed a red "failed to load .../index.html" banner: an empty audio/video src (Construct's probes) resolves to the page itself; the page script now ignores a failed load of the page's own URL (bench: Plonky's three lines gone). XP/VX/Ace error cards show paths as game/... and NexPlay/... instead of full container paths (Copy keeps them). Tour: tab bar taps failed ("missing: Home") because the first match wasn't hittable: tap any hittable match or the element's centre; back() tries Close before Back; xcodebuild test output is shown.**
+
 **9.8.0: UI tour + autotest (tour1): RPG Maker XP games stopped before the first frame with "mkxp-compat.rb line 1411: SyntaxError": NexPlay's compatibility script used a block-parameter default (`|lo, hi = nil|` in Comparable#clamp), which Ruby 1.8 (XP's core) can't parse; now `|*args|`. VX Ace was fine (Ruby 1.9+). What's New lists the 9.1-9.8 features. Simulator tooling: the UI tour hung 50 min (XCUITest waits for an idle app; the animated background never idles): the tour turns it off (`-animatedBackground NO`), has test time limits and unbuffered output; autotest no longer prints the previous web game's log for XP/VX/Ace games.**
 
 **9.7.8: UI tour (XCUITest in Simulator builds only) that screenshots every main screen and in-game tool; test games for XP, VX Ace, Harlowe, Construct 3 and a melonJS game. No app change.**

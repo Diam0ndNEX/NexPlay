@@ -446,6 +446,17 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
 
     // MARK: - Messages from the core
 
+    /// Replaces the game folder with "game/" and NexPlay's support folder with "NexPlay/" in a core message.
+    static func shortPaths(in text: String, gameFolder: String) -> String {
+        var out = text
+        var games = [gameFolder]
+        if gameFolder.hasPrefix("/private/") { games.append(String(gameFolder.dropFirst(8))) } else { games.append("/private" + gameFolder) }
+        for g in games where !g.isEmpty { out = out.replacingOccurrences(of: g.hasSuffix("/") ? g : g + "/", with: "game/") }
+        let support = Paths.support.path
+        for p in [support, "/private" + support] { out = out.replacingOccurrences(of: p + "/", with: "NexPlay/") }
+        return out
+    }
+
     /// The core can wait for the person to close the alert, so OK must always call the signal.
     fileprivate func coreMessage(_ text: String, isError: Bool) {
         AppLog.log("mkxp core \(isError ? "error" : "info"): \(text)")
@@ -459,7 +470,10 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
             let names = missingRTP.map { MkxpRTP.title($0) }.joined(separator: ", ")
             body += "\n\nThis game asks for \(names), which NexPlay doesn't have. Import it in Settings > Setup Center."
         }
-        let alert = UIAlertController(title: isError ? "Game Error" : game.name, message: body, preferredStyle: .alert)
+        // 9.8.0: the card shows paths relative to the game or NexPlay's folder (full container paths hid the
+        // actual error); Copy keeps the full text.
+        let shown = MkxpRunner.shortPaths(in: body, gameFolder: Paths.entryDirectory(for: game).path)
+        let alert = UIAlertController(title: isError ? "Game Error" : game.name, message: shown, preferredStyle: .alert)
         if isError {
             alert.addAction(UIAlertAction(title: "Copy", style: .default) { [weak self] _ in
                 UIPasteboard.general.string = body

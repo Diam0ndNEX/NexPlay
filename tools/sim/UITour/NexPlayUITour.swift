@@ -45,8 +45,12 @@ final class NexPlayUITour: XCTestCase {
     private func tap(_ label: String, in query: XCUIElementQuery? = nil, timeout: TimeInterval = 4) -> Bool {
         let q = query ?? app.buttons
         let element = q[label].firstMatch
-        if element.waitForExistence(timeout: timeout), element.isHittable {
-            element.tap()
+        if element.waitForExistence(timeout: timeout) {
+            // 9.8.1: the first match can be a hidden twin (tab bar labels were "missing" in 9.8.0): take any hittable
+            // match, else tap the first one's centre.
+            let all = q.matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).allElementsBoundByIndex
+            if let hit = all.first(where: { $0.isHittable }) { hit.tap(); return true }
+            element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             return true
         }
         // A label that starts the same way ("Game Panel (hold for the game menu)").
@@ -62,7 +66,8 @@ final class NexPlayUITour: XCTestCase {
     private func wait(_ seconds: TimeInterval) { Thread.sleep(forTimeInterval: seconds) }
 
     private func back() {
-        for label in ["Back", "Close", "Done", "Back to the game"] {
+        // Close first: a game page panel has Close and the page behind it has Back.
+        for label in ["Close", "Done", "Back to the game", "Back"] {
             let b = app.buttons[label].firstMatch
             if b.exists, b.isHittable { b.tap(); wait(0.8); return }
         }

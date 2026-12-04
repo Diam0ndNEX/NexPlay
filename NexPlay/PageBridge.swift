@@ -256,7 +256,12 @@ enum PageScripts {
         window.addEventListener('error', function (e) {
             if (!allowed()) return;
             var t = e.target;
-            if (t && t !== window && (t.src || t.href)) { send('failed to load: ' + (t.src || t.href)); return; }
+            if (t && t !== window && (t.src || t.href)) {
+                // 9.8.1: an empty src (Construct's audio/video probes) resolves to the page itself; not a missing file.
+                var url = String(t.src || t.href).split('#')[0];
+                if (url === String(location.href).split('#')[0]) return;
+                send('failed to load: ' + url); return;
+            }
             send('error: ' + e.message + ' at ' + e.filename + ':' + e.lineno);
         }, true);
         window.addEventListener('unhandledrejection', function (e) {
