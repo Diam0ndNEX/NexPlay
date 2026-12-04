@@ -472,7 +472,7 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
         }
         // 9.8.0: the card shows paths relative to the game or NexPlay's folder (full container paths hid the
         // actual error); Copy keeps the full text.
-        let shown = MkxpRunner.shortPaths(in: body, gameFolder: Paths.entryDirectory(for: game).path)
+        let shown = MkxpViewController.shortPaths(in: body, gameFolder: Paths.entryDirectory(for: game).path)
         let alert = UIAlertController(title: isError ? "Game Error" : game.name, message: shown, preferredStyle: .alert)
         if isError {
             alert.addAction(UIAlertAction(title: "Copy", style: .default) { [weak self] _ in
