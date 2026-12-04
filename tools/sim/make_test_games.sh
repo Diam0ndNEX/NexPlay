@@ -49,5 +49,9 @@ label start:
     return
 RPY
 
+# Flash: a small Ruffle test movie (tools/sim/assets/README.txt).
+mkdir -p "$OUT/Bench Flash"
+cp "$ROOT/tools/sim/assets/bench-flash.swf" "$OUT/Bench Flash/Bench Flash.swf"
+
 echo "==> test games in $OUT:" >&2
 ls "$OUT" >&2

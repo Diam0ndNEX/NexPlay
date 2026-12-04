@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.7.2: Simulator test games also get a Flash movie (Ruffle's blend_modes/multiply test, tools/sim/assets). No app change.**
+
 **9.7.1: first Simulator test through MobAI: MV (ABT Dragon) imports from a link, reaches the map, Quick Save works; 2048 and TyranoScript import. Fixed: TyranoScript games were named "Loading TyranoScript" (their page title); the title now comes from data/system/Config.tjs `System.title`, and any page title starting with "Loading" falls back to the folder name. Simulator builds now get generated test games for Godot 4/3, Twine and Ren'Py (`tools/sim/make_test_games.sh`, `SimTestGames.swift`). Not compiled here.**
 
 **9.7.0: owner wants Claude to test NexPlay from the Windows PC with MobAI's simulator sessions (`builder ios share`), for every engine but Windows. New `tools/sim/build_sim.sh` (Simulator build: app + all web engines + XP/VX/Ace core from Empo's iphonesimulator libraries; JIT helper/StikJIT, Windows engine and EasyRPG left out, they exist only for iPhones), `docs/workflow-ios-share.yml` (ios-share.yml, based on ios-builder's), `builder.json`. `fetch_mkxp_core.sh` takes `MKXP_SDK`. JIT says "no JIT in the Simulator" there. The device build is unchanged. Not compiled here.**
