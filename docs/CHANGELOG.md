@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.7.6: autotest (sim6): Godot 3/4 now log "startGame finished"; Flash loads its movie; 2048, Ren'Py, Twine and TyranoScript draw. WebGL output (Godot, Ruffle) doesn't show in the CI simulator's screenshots; the same pages draw correctly in the WebKit bench, so it's the simulator. The autotest's running check gave false alarms (launchctl): now pgrep; last app-log lines printed when NexPlay is gone; RPG Maker MZ added to the test games. No app change.**
+
 **9.7.5: autotest (sim5) played every game: Godot 3/4 run ("bench: ready") but NexPlay's launcher kept "Loading…" over them (startGame() never settled in the app; it does in the bench): the launcher now hides its loading screen as soon as Godot prints anything, and logs "godot: startGame finished". Ren'Py, Twine, 2048 and TyranoScript run. Flash: NexPlay closed after "Loading SWF file"; the autotest now prints the crash report to find out why. Not compiled here.**
 
 **9.7.4: first autotest run: 7 games imported (TyranoScript now named from Config.tjs), NexPlay never crashed, but no game started: simctl play links wait at the system "Open in NexPlay?" prompt. Simulator builds now take `-NexAutoPlay <game uuid>` at launch (SimTestGames.autoPlayID → AppState.pendingPlay); autotest.sh uses it. Not compiled here.**

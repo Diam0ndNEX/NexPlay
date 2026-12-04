@@ -19,7 +19,9 @@ LIB="$DATA/Library/Application Support/NexPlay/library.json"
 GAMELOG="$DATA/Library/Caches/NexPlay-game.log"
 APPLOG="$DATA/Library/Caches/NexPlay-app.log"
 
-running() { xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q "UIKitApplication:$BUNDLE"; }
+# 9.7.6: simulator apps are processes of the Mac, so look for NexPlay's binary inside this simulator's folder
+# (launchctl inside the simulator gave false "not running" results).
+running() { pgrep -f "$UDID.*/NexPlay.app/NexPlay" >/dev/null 2>&1; }
 restart() { # [game id to start]
   xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1
   sleep 1
@@ -82,6 +84,8 @@ while IFS=$'\t' read -r ID ENGINE NAME; do
     else
       log "no new crash report (closed by the system, or the screenshot came after a clean exit)"
     fi
+    log "last app log lines:"
+    tail -c +"$((A0 + 1))" "$APPLOG" 2>/dev/null | tail -n 12 | sed 's/^/    app: /'
   fi
   log "game log:"
   # Each game session starts a new game log (GameLog.init moves the old one aside).

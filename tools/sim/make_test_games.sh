@@ -54,10 +54,10 @@ mkdir -p "$OUT/Bench Flash"
 cp "$ROOT/tools/sim/assets/bench-flash.swf" "$OUT/Bench Flash/Bench Flash.swf"
 
 # Free web games from GitHub (same ones as the game bench); a failed download only skips that game.
-fetch_zip() { # name url
+fetch_zip() { # name url [folder inside the repository]
   local tmp; tmp="$(mktemp -d)"
-  if curl -fsSL --retry 2 --max-time 120 -o "$tmp/g.zip" "$2" && unzip -q "$tmp/g.zip" -d "$tmp/x"; then
-    mkdir -p "$OUT/$1" && cp -R "$tmp"/x/*/. "$OUT/$1/" && echo "==> $1 downloaded" >&2
+  if curl -fsSL --retry 2 --max-time 180 -o "$tmp/g.zip" "$2" && unzip -q "$tmp/g.zip" -d "$tmp/x"; then
+    mkdir -p "$OUT/$1" && cp -R "$tmp"/x/*/"${3:-.}"/. "$OUT/$1/" && echo "==> $1 downloaded" >&2
   else
     echo "::warning::$1 could not be downloaded" >&2
   fi
@@ -66,6 +66,8 @@ fetch_zip() { # name url
 if [ "${NEXPLAY_TESTGAMES_DOWNLOADS:-1}" = "1" ]; then
   fetch_zip "Bench HTML5 2048" https://github.com/gabrielecirulli/2048/archive/HEAD.zip
   fetch_zip "Bench Tyrano" https://github.com/ShikemokuMK/tyranoscript/archive/HEAD.zip
+  # 9.7.5: RPG Maker MZ (and its MV twin is in the same repository).
+  fetch_zip "Bench MZ" https://github.com/ImaginaryVillain/community_lights/archive/HEAD.zip CommunityLightingMZDemo
 fi
 
 echo "==> test games in $OUT:" >&2
