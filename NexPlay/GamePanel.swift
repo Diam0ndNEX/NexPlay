@@ -794,7 +794,7 @@ struct GamePanelView: View {
                             selected: hudLayout) { hudLayout = $0 }
             NexMenuChipsRow(title: "Place", choices: HUDPlace.allCases.map { NexMenuChoice(value: $0.rawValue, title: $0.title) },
                             selected: hudCorner) { hudCorner = $0 }
-            NexMenuNote(text: "Layout and place apply to every game (Windows games use BCD's HUD in the same layout). CPU and memory are NexPlay's own process; the game's page runs in WebKit's process.")
+            NexMenuNote(text: "Layout and place apply to every game. In web games, CPU and memory count NexPlay itself, not the game's page.")
         }
         pictureSection
     }

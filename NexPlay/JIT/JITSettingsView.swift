@@ -39,7 +39,7 @@ struct JITSettingsView: View {
             } header: {
                 SettingsHeader(title: "JIT", symbol: "cpu", color: .orange)
             } footer: {
-                Text("Connect LocalDevVPN first (Wi-Fi or mobile data). JIT lasts until NexPlay closes. Web, Godot, Ren'Py, Flash and mkxp games don't need it; Windows games (7.0) do.")
+                Text("Connect LocalDevVPN first (Wi-Fi or mobile data). JIT lasts until NexPlay closes. Only Windows games need it: web, Godot, Ren'Py, Flash and RPG Maker XP/VX/Ace games run without it.")
             }
 
             Section {
@@ -63,7 +63,7 @@ struct JITSettingsView: View {
 
             Section {
                 Toggle(isOn: $autoForGames) {
-                    SettingLabel("Enable JIT When a Game Needs It", "Windows games (7.0) turn JIT on before they start.")
+                    SettingLabel("Enable JIT When a Game Needs It", "Windows games turn JIT on before they start.")
                 }
                 Toggle(isOn: $atLaunch) {
                     SettingLabel("Enable JIT at App Launch", "Turns JIT on each time NexPlay opens. LocalDevVPN must be connected.")

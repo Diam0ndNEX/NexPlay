@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.8.3: UI tour (tour4) now walks Home, Library, menus and Settings pages, but NexPlay closed in the Simulator between Gameplay & Performance and JIT & Performance (no report printed yet): the tour now prints the crash report and app log, and starts NexPlay again to cover the rest. Copy: JIT page no longer says "Windows games (7.0)"; HUD notes are shorter and plain.**
+
 **9.8.2: build fix: 9.8.1 called shortPaths on MkxpRunner; it lives in MkxpViewController.**
 
 **9.8.1: autotest (tour2): all 13 test games ran, XP now starts. Construct games showed a red "failed to load .../index.html" banner: an empty audio/video src (Construct's probes) resolves to the page itself; the page script now ignores a failed load of the page's own URL (bench: Plonky's three lines gone). XP/VX/Ace error cards show paths as game/... and NexPlay/... instead of full container paths (Copy keeps them). Tour: tab bar taps failed ("missing: Home") because the first match wasn't hittable: tap any hittable match or the element's centre; back() tries Close before Back; xcodebuild test output is shown.**

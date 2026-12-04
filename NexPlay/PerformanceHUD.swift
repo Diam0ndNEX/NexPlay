@@ -336,7 +336,7 @@ struct HUDSettingsSection: View {
         } header: {
             SettingsHeader(title: "Performance HUD", symbol: "speedometer", color: .green)
         } footer: {
-            Text("Turn it on per game with Show Stats (Game Panel > Display, the game menu or Game Settings). The layouts are BCD's. Windows games use BCD's own HUD in the same layout, with the engine's real frame times; in web games CPU and memory are NexPlay's own process (the page runs in WebKit's process).")
+            Text("Turn it on in a game with Show Stats (Game Panel › Display). Layout and place apply to every game. In web games, CPU and memory count NexPlay itself, not the game's page.")
         }
     }
 }

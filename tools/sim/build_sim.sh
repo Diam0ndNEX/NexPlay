@@ -160,7 +160,15 @@ run_tour() {
     -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 1200 \
     ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
     "${EXTRA[@]}" 2>&1 | grep --line-buffered -E "\[tour\]|error:|failed|passed|Test Case|Assertion|crash|timed out|TEST (SUCCEEDED|FAILED)"
-  cat "$dir/tour.txt" 2>/dev/null | sed 's/^/[tour] /'
+  # 9.8.3: when NexPlay stopped during the tour, its crash report and the end of the app log.
+  local report data
+  report="$(ls -t "$HOME"/Library/Logs/DiagnosticReports/NexPlay*.ips 2>/dev/null | head -1)"
+  if [ -n "$report" ] && [ "$report" -nt "$dir" ]; then
+    echo "[tour] crash report $(basename "$report"):"
+    python3 tools/sim/crash_summary.py "$report" 2>&1 | sed 's/^/[tour]   /'
+  fi
+  data="$(xcrun simctl get_app_container "$MOBAI_SIM_UDID" com.nexplay.app data 2>/dev/null)"
+  [ -n "$data" ] && tail -n 25 "$data/Library/Caches/NexPlay-app.log" 2>/dev/null | sed 's/^/[tour] app: /'
   for f in "$dir"/*.png; do
     [ -f "$f" ] || continue
     sips -Z 560 -s format jpeg -s formatOptions 50 "$f" --out "$f.jpg" >/dev/null 2>&1 || continue

@@ -65,6 +65,16 @@ final class NexPlayUITour: XCTestCase {
 
     private func wait(_ seconds: TimeInterval) { Thread.sleep(forTimeInterval: seconds) }
 
+    /// 9.8.3: NexPlay closed (crash): note it, start it again and go back to `tab`, so the tour covers the rest.
+    private func relaunchIfClosed(then tab: String) {
+        guard app.state != .runningForeground else { return }
+        note("NexPlay closed (state \(app.state.rawValue)); starting it again")
+        app.launch()
+        wait(4)
+        tap(tab)
+        wait(1.5)
+    }
+
     private func back() {
         // Close first: a game page panel has Close and the page behind it has Back.
         for label in ["Close", "Done", "Back to the game", "Back"] {
@@ -107,6 +117,7 @@ final class NexPlayUITour: XCTestCase {
         let pages = ["Setup Center", "Appearance", "Controls", "Gameplay & Performance", "JIT & Performance",
                      "Windows Games", "Translation", "Privacy", "Import & Backup", "Advanced", "Diagnostics"]
         for page in pages {
+            relaunchIfClosed(then: "Settings")
             let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", page)).firstMatch
             let cell = row.exists ? row : app.staticTexts[page].firstMatch
             if !cell.waitForExistence(timeout: 3) { app.swipeUp(); wait(0.6) }
@@ -125,6 +136,7 @@ final class NexPlayUITour: XCTestCase {
 
         // Game page and its panels (an MV/MZ game has every section)
         let rpg = ProcessInfo.processInfo.environment["NEXPLAY_TOUR_GAME"] ?? "CommunityLighting"
+        relaunchIfClosed(then: "Library")
         if openGame(rpg) {
             shot("game-page")
             for panel in ["Options", "Saves", "Media", "Mods"] {
@@ -166,7 +178,8 @@ final class NexPlayUITour: XCTestCase {
         }
 
         // Other engines' game pages
-        for name in ["Godot", "RenPy", "Twine", "Flash", "2048"] {
+        for name in ["Godot", "RenPy", "Twine", "Flash", "2048", "XP"] {
+            relaunchIfClosed(then: "Library")
             if openGame(name) { shot("game-page-" + name.lowercased()); back() }
         }
     }
