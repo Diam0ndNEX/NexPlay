@@ -371,6 +371,43 @@ enum PageScripts {
         })();
 
         // MARK: cheaper menu background blur
+        // 9.7.7 MZ: Ogg sounds the browser can't decode. MZ hands .ogg to decodeAudioData whenever
+        // canPlayType('audio/ogg') says yes, and uses its own Vorbis decoder (js/libs/vorbisdecoder.js) only otherwise.
+        // Some WebKits (the iOS Simulator) say yes and then fail to decode, and the game stops with
+        // "Failed to load audio/...". The first failed .ogg decode switches that sound, and every later one, to MZ's
+        // decoder.
+        (function hookMZOgg(tries) {
+            if (typeof WebAudio === 'undefined' || typeof Utils === 'undefined' || !WebAudio.prototype._decodeAudioData ||
+                !WebAudio.prototype._createDecoder) {
+                if ((tries || 0) < 400) setTimeout(function () { hookMZOgg((tries || 0) + 1); }, 50);
+                return;
+            }
+            var nativeOgg = null;
+            var canPlayOgg = Utils.canPlayOgg;
+            Utils.canPlayOgg = function () { return nativeOgg === false ? false : canPlayOgg.apply(this, arguments); };
+            var decode = WebAudio.prototype._decodeAudioData;
+            WebAudio.prototype._decodeAudioData = function (arrayBuffer) {
+                var self = this;
+                if (typeof VorbisDecoder !== 'function' || this._shouldUseDecoder() || nativeOgg === true ||
+                    !/\.ogg_?(\?|$)/i.test(String(this._url || ''))) {
+                    return decode.call(this, arrayBuffer);
+                }
+                WebAudio._context.decodeAudioData(arrayBuffer.slice()).then(function (buffer) {
+                    nativeOgg = true;
+                    self._onDecode(buffer);
+                }, function () {
+                    if (nativeOgg === true) { self._onError(); return; }
+                    if (nativeOgg !== false) note('this browser can\'t decode Ogg Vorbis: using RPG Maker MZ\'s own decoder');
+                    nativeOgg = false;
+                    try {
+                        self._destroyDecoder();
+                        self._createDecoder();
+                        if (self._data) self._decoder.send(self._readableBuffer(), self._isLoaded);
+                    } catch (e) { self._onError(); }
+                });
+            };
+        })();
+
         (function hookBlur(tries) {
             if (typeof Bitmap === 'undefined') { if ((tries || 0) < 400) setTimeout(function () { hookBlur((tries || 0) + 1); }, 50); return; }
             if (Bitmap.prototype.__nexBlur || !Bitmap.prototype.blur) return;
