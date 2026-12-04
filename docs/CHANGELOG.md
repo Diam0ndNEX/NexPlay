@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.7.5: autotest (sim5) played every game: Godot 3/4 run ("bench: ready") but NexPlay's launcher kept "Loading…" over them (startGame() never settled in the app; it does in the bench): the launcher now hides its loading screen as soon as Godot prints anything, and logs "godot: startGame finished". Ren'Py, Twine, 2048 and TyranoScript run. Flash: NexPlay closed after "Loading SWF file"; the autotest now prints the crash report to find out why. Not compiled here.**
+
 **9.7.4: first autotest run: 7 games imported (TyranoScript now named from Config.tjs), NexPlay never crashed, but no game started: simctl play links wait at the system "Open in NexPlay?" prompt. Simulator builds now take `-NexAutoPlay <game uuid>` at launch (SimTestGames.autoPlayID → AppState.pendingPlay); autotest.sh uses it. Not compiled here.**
 
 **9.7.3: Simulator test (sim3): all five generated test games imported at launch; Flash (Ruffle) starts and draws after ~45 s on the CI Mac. MobAI sessions closed twice after a few minutes while a game ran, so `tools/sim/autotest.sh` now plays every test game on the CI Mac itself and prints results + screenshots into the run log. Import no longer says "No index.html" for Twine stories (one .html by design). Not compiled here.**

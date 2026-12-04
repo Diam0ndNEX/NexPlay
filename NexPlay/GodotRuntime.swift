@@ -784,6 +784,12 @@ enum GodotRuntime {
             var status = document.getElementById('status');
             var text = document.getElementById('text');
             var fill = document.getElementById('fill');
+            var started = false;
+            function hideStatus() {
+                if (started) { return; }
+                started = true;
+                status.style.display = 'none';
+            }
             function fail(err) {
                 var message = err && err.message ? err.message : String(err);
                 console.error('Godot could not start: ' + message);
@@ -810,7 +816,9 @@ enum GodotRuntime {
                     experimentalVK: false,
                     gdextensionLibs: [],
                     fileSizes: {},
-                    onPrint: function () { console.log('godot: ' + Array.prototype.join.call(arguments, ' ')); },
+                    // 9.7.5: Godot printing means the engine runs: hide the loading screen then too. In the iOS
+                    // Simulator startGame() never settled although the game ran, and "Loading…" stayed over it.
+                    onPrint: function () { hideStatus(); console.log('godot: ' + Array.prototype.join.call(arguments, ' ')); },
                     onPrintError: function () { console.error('godot: ' + Array.prototype.join.call(arguments, ' ')); }
                 });
                 if (typeof Engine.getMissingFeatures === 'function') {
@@ -838,7 +846,8 @@ enum GodotRuntime {
                         }
                     });
                 }).then(function () {
-                    status.style.display = 'none';
+                    console.log('godot: startGame finished');
+                    hideStatus();
                     canvas.focus();
                 }, fail);
             } catch (err) {

@@ -72,6 +72,17 @@ while IFS=$'\t' read -r ID ENGINE NAME; do
   STATE=ok
   if ! running; then STATE="NOT RUNNING (crashed or closed)"; fi
   log "state: $STATE"
+  if [ "$STATE" != ok ]; then
+    # 9.7.5: the newest crash report of NexPlay (simulator crashes land in the Mac's DiagnosticReports).
+    REPORT="$(ls -t "$HOME"/Library/Logs/DiagnosticReports/NexPlay*.ips 2>/dev/null | head -1)"
+    if [ -n "$REPORT" ] && [ "$REPORT" -nt "$WORK/games.tsv" ] && [ "$REPORT" != "${LAST_REPORT:-}" ]; then
+      LAST_REPORT="$REPORT"
+      log "crash report $(basename "$REPORT"):"
+      python3 "$(dirname "$0")/crash_summary.py" "$REPORT" 2>&1 | sed 's/^/    /'
+    else
+      log "no new crash report (closed by the system, or the screenshot came after a clean exit)"
+    fi
+  fi
   log "game log:"
   # Each game session starts a new game log (GameLog.init moves the old one aside).
   tail -n 40 "$GAMELOG" 2>/dev/null | sed 's/^/    /'
