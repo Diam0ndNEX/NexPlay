@@ -61,6 +61,12 @@ while IFS=$'\t' read -r ID ENGINE NAME; do
   log "=== $NAME ($ENGINE)"
   # Started by a launch argument (SimTestGames.autoPlayID): simctl openurl stops at "Open in NexPlay?".
   touch "$WORK/start-$ID"
+  # 9.8.6: the CI simulator itself sometimes shuts down (tour7: every game after Plonky "launch failed: Shutdown").
+  if xcrun simctl list devices | grep "$UDID" | grep -q Shutdown; then
+    log "simulator was shut down; booting it again"
+    xcrun simctl boot "$UDID" 2>&1 | tail -1
+    xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || sleep 20
+  fi
   restart "$ID"
   A0="$(size_of "$APPLOG")"
   sleep "$SECONDS_PER_GAME"

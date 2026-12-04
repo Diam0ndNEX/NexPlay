@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.8.6: tour7 passed (43 screens): every Settings page, game page panels, in-game control bar, all four Game Panel tabs, Quick Save (title screen: "Go back to the map first"), on-screen controls, cheat engine, PC keyboard. The CI simulator shut down during the autotest (every later game "launch failed: Shutdown"): autotest boots it again. Tour taps bar buttons without toggling the bar closed. No app change.**
+
 **9.8.5: tour6: save names read "Autosave"/"Save List"; all 13 test games ran. In-game tools still unreached: the tour's Bool launch arguments were "YES"/"NO" strings, which `as? Bool` reads ignore, so the Simulator's virtual gamepad still hid the pad and put the bar to sleep. Now plist values; the tour wakes the bar with a tap, logs the in-game buttons, and skips unhittable titles. No app change.**
 
 **9.8.4: tour5 walked every Settings page and the game page panels with no NexPlay crash. The one autotest close (Godot 4) was the CI simulator's Metal host dying (SimMetalHost XPC lost on RenderBox), not NexPlay: noted in CLAUDE.md. Saves page names RPG Maker files in words (MZ file0 = Autosave, fileN = Save N, global = Save List, config = Options; the file name stays in the info line). Tour: the Simulator reports a gamepad and keyboard, which hid the control bar ("missing: Game controls"): launch arguments keep it; no coordinate tap on an off-screen element (crashed the test).**

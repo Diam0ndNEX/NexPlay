@@ -72,6 +72,18 @@ final class NexPlayUITour: XCTestCase {
 
     private func wait(_ seconds: TimeInterval) { Thread.sleep(forTimeInterval: seconds) }
 
+    /// A control bar button: opens the bar first only when the button isn't showing (the handle toggles it).
+    private func barTap(_ label: String) -> Bool {
+        let button = app.buttons[label].firstMatch
+        if !(button.exists && button.isHittable) {
+            // Wake the bar with a tap near the top edge, away from the game's own menus.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+            wait(0.6)
+            if !(button.exists && button.isHittable) { _ = tap("Game controls", timeout: 2); wait(0.8) }
+        }
+        return tap(label, timeout: 2)
+    }
+
     /// 9.8.3: NexPlay closed (crash): note it, start it again and go back to `tab`, so the tour covers the rest.
     private func relaunchIfClosed(then tab: String) {
         guard app.state != .runningForeground else { return }
@@ -171,16 +183,11 @@ final class NexPlayUITour: XCTestCase {
                         if tap("Quick Save") { wait(2); shot("game-panel-quick-saved") }
                         back()
                     }
-                    if tap("Game controls") { wait(0.8) }
-                    if tap("Show or hide on-screen controls") { wait(1); shot("on-screen-controls") }
-                    if tap("Game controls") { wait(0.8) }
-                    if tap("Edit controls") { wait(1.5); shot("edit-controls"); back() }
-                    if tap("Game controls") { wait(0.8) }
-                    if tap("Cheat engine") { wait(1.5); shot("cheat-engine"); back() }
-                    if tap("Game controls") { wait(0.8) }
-                    if tap("Keyboard") { wait(1.5); shot("pc-keyboard"); back() }
-                    if tap("Game controls") { wait(0.8) }
-                    if tap("Exit game") {
+                    if barTap("Show or hide on-screen controls") { wait(1); shot("on-screen-controls") }
+                    if barTap("Edit controls") { wait(1.5); shot("edit-controls"); back() }
+                    if barTap("Cheat engine") { wait(1.5); shot("cheat-engine"); back() }
+                    if barTap("Keyboard") { wait(1.5); shot("pc-keyboard"); back() }
+                    if barTap("Exit game") {
                         wait(1); shot("exit-confirm")
                         let exit = app.buttons.matching(NSPredicate(format: "label == 'Exit'")).allElementsBoundByIndex.last
                         exit?.tap()
