@@ -290,7 +290,29 @@ enum GameScanner {
            !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return name.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return htmlTitle(at: entryURL)
+        // 9.7.1: TyranoScript names itself in data/system/Config.tjs (`;System.title = "..."`); its page title is
+        // "Loading TyranoScript" in every game.
+        if found.engine == .tyrano, let name = tyranoTitle(in: dir) {
+            return name
+        }
+        guard let title = htmlTitle(at: entryURL) else { return nil }
+        // A loading-screen title ("Loading...", "Loading TyranoScript") is not the game's name: use the folder name.
+        if title.lowercased().hasPrefix("loading") { return nil }
+        return title
+    }
+
+    /// 9.7.1: `;System.title = "Name"` from TyranoScript's data/system/Config.tjs, or nil.
+    static func tyranoTitle(in dir: URL) -> String? {
+        let config = dir.appendingPathComponent("data/system/Config.tjs")
+        guard let data = try? Data(contentsOf: config) else { return nil }
+        let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .shiftJIS) ?? ""
+        guard let regex = try? NSRegularExpression(pattern: "^\\s*;?\\s*System\\.title\\s*=\\s*\"?([^\"\\r\\n;]+)\"?",
+                                                   options: [.anchorsMatchLines]),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(match.range(at: 1), in: text)
+        else { return nil }
+        let name = text[range].trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : name
     }
 
     static func htmlTitle(at url: URL) -> String? {

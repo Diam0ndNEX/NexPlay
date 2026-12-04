@@ -155,6 +155,10 @@ struct NexPlayApp: App {
                     OrientationManager.unlock()
                     // 8.2.2: player order, player lights and rumble for every engine.
                     NexControllerHub.shared.start()
+                    #if targetEnvironment(simulator)
+                    // 9.7.1: Simulator builds import the test games build_sim.sh put in Documents/NexPlayTestGames.
+                    await SimTestGames.importPending(into: store)
+                    #endif
                     // 6.3.0: Settings > JIT & Performance > Enable JIT at App Launch.
                     if UserDefaults.standard.bool(forKey: SettingsKey.jitAtLaunch) {
                         JITManager.shared.enable()

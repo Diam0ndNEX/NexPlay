@@ -92,4 +92,28 @@ if [ "$MKXP" = "1" ]; then
 fi
 
 echo "==> Built $APP"
+
+# 9.7.1: test games for every engine, put into the app's Documents before MobAI shares the simulator
+# (NexPlay imports them once at launch, SimTestGames.swift). Installing here keeps the data when mobai-ci
+# installs the same app again. Failures only skip the test games.
+put_test_games() {
+  bash tools/sim/make_test_games.sh "$ROOT/build/sim-testgames" || return 1
+  xcrun simctl bootstatus "$MOBAI_SIM_UDID" -b >/dev/null || return 1
+  xcrun simctl install "$MOBAI_SIM_UDID" "$APP" || return 1
+  local data
+  data="$(xcrun simctl get_app_container "$MOBAI_SIM_UDID" com.nexplay.app data)" || return 1
+  # A rebuild on a live simulator: the games were imported already.
+  if [ -f "$data/Documents/NexPlayTestGames/.imported" ]; then
+    echo "==> test games already imported"
+    return 0
+  fi
+  rm -rf "$data/Documents/NexPlayTestGames"
+  mkdir -p "$data/Documents"
+  cp -R "$ROOT/build/sim-testgames" "$data/Documents/NexPlayTestGames" || return 1
+  echo "==> test games copied into the simulator"
+}
+if [ -n "${MOBAI_SIM_UDID:-}" ] && [ "${NEXPLAY_SIM_TESTGAMES:-1}" = "1" ]; then
+  put_test_games || echo "::warning::The test games could not be put into the simulator"
+fi
+
 echo "$APP" >&3
