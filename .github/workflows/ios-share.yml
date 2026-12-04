@@ -1,0 +1,163 @@
+# Paste as .github/workflows/ios-share.yml (NexPlay 9.7.0).
+# NexPlay in an iOS Simulator that the MobAI app (and Claude through MobAI) can use, from a PC.
+# Started by `builder ios share` (MobAI's ios-builder), by `gh workflow run ios-share.yml -f build_id=<id>`, or by
+# pushing a tag ios-share/<id>. Based on ios-builder's own ios-share.yml (MIT); the build itself is
+# tools/sim/build_sim.sh, so NexPlay changes never need a new copy of this file.
+# Needs the repository secret MOBAI_API_KEY (MobAI app > Account > API Keys).
+# The simulator stays while it is in use and ends when it is released in MobAI or left unused (duration).
+name: iOS Simulator
+run-name: iOS Simulator ${{ inputs.build_id || github.ref_name }}
+
+on:
+  push:
+    tags:
+      - 'ios-share/*'
+  workflow_dispatch:
+    # Same inputs as ios-builder's workflow: its CLI sends them and GitHub refuses undeclared ones.
+    inputs:
+      build_id:
+        description: 'Unique build identifier'
+        required: true
+        type: string
+      snapshot_ref:
+        description: 'Ref holding the working-tree snapshot to build (empty builds this branch)'
+        required: false
+        type: string
+        default: ''
+      ios_path:
+        description: 'Unused by NexPlay'
+        required: false
+        type: string
+        default: '.'
+      scheme:
+        description: 'Unused by NexPlay'
+        required: false
+        type: string
+        default: ''
+      duration:
+        description: 'How long the simulator stays available while unused (e.g. 30m)'
+        required: false
+        type: string
+        default: '30m'
+      flutter_version:
+        description: 'Unused by NexPlay'
+        required: false
+        type: string
+        default: ''
+      jdk_version:
+        description: 'Unused by NexPlay'
+        required: false
+        type: string
+        default: '17'
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    permissions:
+      contents: write # deletes the trigger tag
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Checkout working-tree snapshot
+        if: inputs.snapshot_ref != ''
+        env:
+          SNAPSHOT_REF: ${{ inputs.snapshot_ref }}
+        run: |
+          set -e
+          git fetch --depth=1 origin "+$SNAPSHOT_REF:refs/heads/snapshot"
+          git checkout --force snapshot
+          echo "Building $(git rev-parse --short HEAD)"
+
+      - name: Resolve parameters
+        id: params
+        env:
+          IN_BUILD_ID: ${{ inputs.build_id }}
+          IN_DURATION: ${{ inputs.duration }}
+        run: |
+          BUILD_ID="${IN_BUILD_ID:-${GITHUB_REF_NAME##*/}}"
+          DURATION="${IN_DURATION:-30m}"
+          echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
+          echo "duration=$DURATION" >> "$GITHUB_OUTPUT"
+          echo "build_id=$BUILD_ID duration=$DURATION"
+
+      # Boots the simulator in the background while NexPlay builds. UDID lands in $MOBAI_SIM_UDID.
+      - name: Install mobai-ci + boot simulator
+        uses: MobAI-App/mobai-ci@v1
+        with:
+          boot-sim: true
+
+      - name: Select the newest Xcode
+        run: |
+          NEWEST=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          if [ -n "$NEWEST" ]; then sudo xcode-select -s "$NEWEST"; fi
+          xcodebuild -version
+          echo "XCODE_ID=$(xcodebuild -version | tr -d '\n ' )" >> "$GITHUB_ENV"
+
+      - name: Restore cached downloads
+        uses: actions/cache/restore@v4
+        with:
+          key: nexplay-sim-${{ env.XCODE_ID }}-${{ github.run_id }}
+          restore-keys: |
+            nexplay-sim-${{ env.XCODE_ID }}-
+          path: |
+            DerivedData
+            vendor/empo
+            build/godot-cache
+            build/renpy-cache
+            build/ruffle-cache
+
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: brew install xcodegen
+
+      # tools/sim/build_sim.sh prints the .app path on stdout; the share step hands the same script to MobAI
+      # for rebuilds of newer code on this simulator.
+      - name: Build for the simulator
+        id: build
+        run: |
+          set -e
+          APP_PATH=$(bash tools/sim/build_sim.sh)
+          echo "app_path=$APP_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Save cached downloads
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          key: nexplay-sim-${{ env.XCODE_ID }}-${{ github.run_id }}
+          path: |
+            DerivedData
+            vendor/empo
+            build/godot-cache
+            build/renpy-cache
+            build/ruffle-cache
+
+      # Installs NexPlay on the simulator and publishes it to the MobAI app. Keep this step name: the builder CLI
+      # waits for it. The job stays here until the simulator is released in MobAI or goes unused.
+      - name: Share the simulator
+        env:
+          MOBAI_API_KEY: ${{ secrets.MOBAI_API_KEY }}
+        run: |
+          if [ -z "$MOBAI_API_KEY" ]; then
+            echo "::error::The repository secret MOBAI_API_KEY is missing (MobAI app > Account > API Keys)."
+            exit 1
+          fi
+          REBUILD=()
+          if mobai-ci share -help 2>&1 | grep -q -- '-rebuild'; then
+            REBUILD=(--dir "$GITHUB_WORKSPACE" --rebuild "bash $GITHUB_WORKSPACE/tools/sim/build_sim.sh")
+          fi
+          mobai-ci share \
+            --device "$MOBAI_SIM_UDID" \
+            --app "${{ steps.build.outputs.app_path }}" \
+            --duration "${{ steps.params.outputs.duration }}" \
+            --label "NexPlay · ${{ steps.params.outputs.build_id }}" \
+            "${REBUILD[@]}" \
+            --wait-device 4m --startup-timeout 5m
+
+      - name: Delete trigger tag
+        if: always() && github.ref_type == 'tag'
+        run: git push origin ":refs/tags/$GITHUB_REF_NAME"
