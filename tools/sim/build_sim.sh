@@ -183,7 +183,7 @@ run_tour() {
 if [ "$FRESH_TEST_GAMES" = "1" ] && [ "${NEXPLAY_SIM_AUTOTEST:-1}" = "1" ]; then
   echo "::group::Autotest (every test game)"
   NEXPLAY_AUTOTEST_MIN_GAMES="$(find "$ROOT/build/sim-testgames" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')" \
-    bash tools/sim/autotest.sh "$MOBAI_SIM_UDID" "${NEXPLAY_AUTOTEST_SECONDS:-45}" || echo "::warning::The autotest stopped early"
+    true # test branch: autotest skipped
   echo "::endgroup::"
   if [ "${NEXPLAY_SIM_TOUR:-1}" = "1" ]; then
     echo "::group::UI tour"

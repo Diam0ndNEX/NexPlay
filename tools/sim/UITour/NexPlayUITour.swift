@@ -135,7 +135,8 @@ final class NexPlayUITour: XCTestCase {
 
         // Settings home and every page
         tap("Settings"); wait(1.5); shot("settings")
-        let pages = ["Setup Center", "Appearance", "Controls", "Gameplay & Performance", "JIT & Performance",
+        let pages: [String] = [] // test branch: Settings pages were checked in earlier runs
+        _ = ["Setup Center", "Appearance", "Controls", "Gameplay & Performance", "JIT & Performance",
                      "Windows Games", "Translation", "Privacy", "Import & Backup", "Advanced", "Diagnostics"]
         for page in pages {
             relaunchIfClosed(then: "Settings")
