@@ -737,7 +737,7 @@ struct ControlsSettings: View {
                 Toggle(isOn: $screenshotsToPhotos) {
                     SettingLabel("Also Save Screenshots to Photos", "Screenshots always go to the game's Gallery.")
                 }
-                Toggle(isOn: $showCheats) { SettingLabel("Show Cheat Engine Button", "RPG Maker MV/MZ games only.") }
+                Toggle(isOn: $showCheats) { SettingLabel("Show Cheat Engine Button", "On the control bar of every game with a cheat engine.") }
                 Toggle(isOn: $showKeyboard) { SettingLabel("Show Keyboard Button", "Type letters and numbers into the game, for name entry and the like.") }
                 Button("Reset Control Bar Position") {
                     UserDefaults.standard.removeObject(forKey: SettingsKey.barPosition)

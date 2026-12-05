@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.13.0: owner asked for cheat engines for every other engine. New cheat engine for Twine (SugarCube and Harlowe), TyranoScript, HTML5, Construct, Godot and Flash: story/game variables to edit and lock, a value scanner, and a Cheat Engine-style memory scanner for WebAssembly games (Godot, Ruffle); engine tools (SugarCube saves/history/debug/go to passage, Harlowe undo, Tyrano skip/auto). Control bar Cheats button, game menu, Game Panel card. Harlowe pages are served with their module loader exposed (WebCheats.hookHarlowe). Bench-tested in WebKit: SugarCube, Harlowe, Tyrano, Godot 3 and 4 (scan 4242, set 99999, the game sees 99999), Flash.**
+
 **9.12.2: owner: in a Twine game, swiping up/down did nothing on the main screen but worked in the game's menus. The web player turned off the page's own scrolling for every game (scrollView.isScrollEnabled = false); a Twine passage scrolls the page, menus scroll inside a box. Page scrolling is now on for Twine and plain HTML games (canvas engines keep it off).**
 
 **9.12.1: build fix: the sync settings row shadowed its `folder` state with `if let folder`.**
@@ -271,4 +273,5 @@ Newest first. Each entry says what the owner reported, what was found and what c
 **8.7.10: no dark fade over the bottom (NexTabBarEdgeFade removed from the root); Settings search under the title; game page panel has a fixed top gap (a Spacer left it half open); BCD's ControlsWindow passes touches unless `NexWindowsHost.sessionOnScreen` (it kept eating the library's Back/Play); `GodotOnWindows` skips its OpenGL settings once a start with them closed the app (flag `godotGLTried.<id>`, cleared after 30 s); delete removes the card from the list first.**
 
 **8.7.9: desktop Godot games on Windows (the web runtime only showed a frozen scene for Project Kat): `GodotOnWindows.prepare` (WindowsGames.swift) sets `gl-backend = zink` in the game's BCD file and, for Godot 4, adds `--rendering-method gl_compatibility --rendering-driver opengl3` (BCD has no Vulkan by default; Godot said OpenGL was too old). NexPlay's Windows panel was untouchable while BCD's menu/starting screen was up: BCD's ControlsWindow (+101, above the app window) took every touch; it now passes touches through while `NexWindowsHost.panelOpen`. Game page panel drags as a whole; in-game menu 90 % tall on phones; tab bar fade no longer a solid band.** No store is shown (itch.io removed in 8.5.1: the owner gets games from F95zone). The owner tests once every 8.x step is done, then pastes the red build errors (fix the first error first). 7.x history: `docs/SPEC-7.0.md`, `docs/SPEC-7.0-review.md`, `docs/OWNER-ANSWERS-7.0.md` (iOS 27+, development certificate, Steam/GOG dropped).
+
 

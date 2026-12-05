@@ -61,9 +61,23 @@ def scene(major):
             'text = "NexPlay bench: Godot 3"\n').encode()
 
 
+# 9.13.0: `gold` is for the memory scanner test: the game copies it to window.__benchGold every half second.
 SCRIPT = (b'extends ColorRect\n\n'
+          b'var gold = 4242\n'
+          b'var t = 0.0\n'
+          b'var js = null\n\n'
           b'func _ready():\n'
-          b'\tprint("bench: ready")\n')
+          b'\tprint("bench: ready")\n'
+          b'\tif Engine.has_singleton("JavaScriptBridge"):\n'
+          b'\t\tjs = Engine.get_singleton("JavaScriptBridge")\n'
+          b'\telif Engine.has_singleton("JavaScript"):\n'
+          b'\t\tjs = Engine.get_singleton("JavaScript")\n\n'
+          b'func _process(delta):\n'
+          b'\tt += delta\n'
+          b'\tif t > 0.5:\n'
+          b'\t\tt = 0.0\n'
+          b'\t\tif js:\n'
+          b'\t\t\tjs.eval("window.__benchGold = %d" % gold)\n')
 
 
 def build(out, version):

@@ -13,6 +13,7 @@ final class GamePanelFeature: PlayerFeature {
     let power: PowerFeature
     /// 8.13.0: opened from the Ren'Py card (set by `PlayerFeatures.make`).
     weak var renpyCheats: RenPyCheatsFeature?
+    weak var webCheats: WebCheatsFeature?
     /// 8.18.0: the RPG Maker cheat engine and translation, opened from the Tools tab.
     weak var cheats: CheatsFeature?
     weak var translation: TranslationFeature?
@@ -498,6 +499,13 @@ final class GamePanelModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { feature?.openEngine() }
     }
 
+    /// 9.13.0: closes the panel, then opens the web cheat engine.
+    func openWebCheats() {
+        let feature = panel?.webCheats
+        shouldClose = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { feature?.openEngine() }
+    }
+
     func showGameLogAfterClose() {
         let context = panel?.context
         shouldClose = true
@@ -964,6 +972,12 @@ struct GamePanelView: View {
                     }
                 }
                 NexMenuNote(text: "Auto states are also made when you leave the app. The last 3 are kept.")
+            }
+        }
+        if WebCheats.supports(model.game) {
+            NexMenuSection("Cheats") {
+                NexMenuRow(title: "Cheat Engine", detail: WebCheats.detail(for: model.game.engine),
+                           symbol: "wand.and.stars", accessory: .chevron) { model.openWebCheats() }
             }
         }
         if model.game.engine == .twine {

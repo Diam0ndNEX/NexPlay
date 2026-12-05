@@ -148,9 +148,14 @@ enum TwineArchive {
             defer { lock.unlock() }
             if let built { return built }
             var result: Data?
-            if let data = try? Data(contentsOf: file), let made = playablePage(from: data) {
-                result = made.page
-                note?(made.note)
+            if let data = try? Data(contentsOf: file) {
+                if let made = playablePage(from: data) {
+                    result = WebCheats.hookHarlowe(made.page) ?? made.page
+                    note?(made.note)
+                } else if let hooked = WebCheats.hookHarlowe(data) {
+                    // 9.13.0: a published Harlowe story: served with its loader reachable by the cheat engine.
+                    result = hooked
+                }
             }
             built = .some(result)
             return result

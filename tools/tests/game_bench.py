@@ -148,6 +148,9 @@ def page_scripts(game, root):
         end.append(swift_raw('PlayAssist.swift', 'script'))
     elif engine == 'twine':
         end.append(swift_raw('PlayAssist.swift', 'twineScript'))
+    if engine in ('twine', 'tyrano', 'web', 'construct', 'godot', 'flash'):
+        # 9.13.0: the web cheat engine (WebCheats.swift), at document start like the app.
+        start.append(swift_raw('WebCheatsScript.swift', 'source'))
     start.append(swift_raw('Controllers.swift', 'rumble'))
     start.append(swift_raw('HardwareKeyboard.swift', 'dedupe'))
     return start, end
@@ -550,11 +553,18 @@ async def run_game(pw, browser_name, game, seconds):
         game = dict(game, entry='__nexplay/godot.html')
     if game['engine'] == 'twine':
         # Twin of TwineArchive.fileOverride: an archive page is served inside its bundled story format.
-        made = twine_playable(open(os.path.join(root, game['entry']), 'rb').read())
+        raw = open(os.path.join(root, game['entry']), 'rb').read()
+        made = twine_playable(raw)
+        # Twin of WebCheats.hookHarlowe: Harlowe's module loader reachable for the cheat engine.
+        hook = lambda b: re.sub(rb'requirejs=require=([A-Za-z_$][A-Za-z0-9_$]*)=function',
+                                rb'requirejs=require=\1=window.__nexHarloweRequire=function', b, count=1)
         if made:
             print('      ' + made[1])
-            pages['/' + urllib.parse.quote(game['entry'])] = made[0]
-            pages['/' + game['entry']] = made[0]
+            pages['/' + urllib.parse.quote(game['entry'])] = hook(made[0])
+            pages['/' + game['entry']] = hook(made[0])
+        elif b'requirejs=require=' in raw:
+            pages['/' + urllib.parse.quote(game['entry'])] = hook(raw)
+            pages['/' + game['entry']] = hook(raw)
     if game['engine'] == 'renpy':
         # Ren'Py: RenPyWeb from the local server, like PlayerViewController (__renpy/, __renpy/game/, game.zip).
         import zipfile

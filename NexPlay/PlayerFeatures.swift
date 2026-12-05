@@ -84,12 +84,15 @@ enum PlayerFeatures {
         // 8.13.0: the Ren'Py cheat engine; the Game Panel's Ren'Py card opens it.
         let renpyCheats = RenPyCheatsFeature(context: context)
         panel.renpyCheats = renpyCheats
+        // 9.13.0: the cheat engine for Twine, Tyrano, Construct, HTML, Godot and Flash.
+        let webCheats = WebCheatsFeature(context: context)
+        panel.webCheats = webCheats
         let cheats = CheatsFeature(context: context)
         let translation = TranslationFeature(context: context)
         panel.cheats = cheats
         panel.translation = translation
         cheats.translation = translation
-        return [panel, PluginsFeature(context: context), cheats, renpyCheats,
+        return [panel, PluginsFeature(context: context), cheats, renpyCheats, webCheats,
                 translation, RenPySavesFeature(context: context), RumbleFeature(context: context),
                 HardwareKeyboardFeature(context: context)]
     }
