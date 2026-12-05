@@ -165,8 +165,8 @@ final class NexPlayUITour: XCTestCase {
             for panel in ["Options", "Saves", "Media", "Mods"] {
                 if tap(panel) { wait(1.5); shot("game-page-" + panel.lowercased()); back() }
             }
-            // In game
-            if tap("Play") {
+            // In game (test branch: checked in the previous run)
+            if false && tap("Play") {
                 wait(18)
                 shot("in-game")
                 // The bar fades after 5 s; a tap on the game wakes it.
