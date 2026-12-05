@@ -31,7 +31,7 @@ struct StatsView: View {
     }
 
     var body: some View {
-        List {
+        NexList {
             Section {
                 HStack(spacing: 10) {
                     tile(formatHours(totalSeconds), "Played", "clock.fill", .purple)

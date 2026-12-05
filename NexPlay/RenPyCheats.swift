@@ -1266,7 +1266,7 @@ struct RenPyUnlockTab: View {
     @State private var match = ""
 
     var body: some View {
-        List {
+        NexList {
             Section {
                 row("Unlock Everything", "Seen text, gallery images, music and achievements in one go.", "sparkles", "unlock_all")
             }
@@ -1360,7 +1360,7 @@ struct RenPyToolsTab: View {
     @ObservedObject var model: RenPyCheatModel
 
     var body: some View {
-        List {
+        NexList {
             Section("Game") {
                 if model.info.isEmpty {
                     Text("Loading…").foregroundStyle(.secondary)

@@ -33,7 +33,7 @@ struct ControlsTestView: View {
     var body: some View {
         let profile = LayoutStore.load(for: game)
         NavigationStack {
-            List {
+            NexList {
                 Section("Portrait") { rows(profile.portrait) }
                 Section("Landscape") { rows(profile.landscape) }
                 Section {
@@ -58,7 +58,7 @@ struct LayoutCopyView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            NexList {
                 Section {
                     ForEach(games) { game in
                         Button {

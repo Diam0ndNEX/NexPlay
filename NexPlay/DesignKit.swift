@@ -68,6 +68,8 @@ struct ImportProgressCard: View {
     let onCancel: () -> Void
 
     @State private var compact = false
+    /// 10.0.0: the first tap on ✕ asks; a second one stops (a long download isn't lost to a stray touch).
+    @State private var confirmCancel = false
 
     var body: some View {
         Group {
@@ -88,8 +90,9 @@ struct ImportProgressCard: View {
                 Text(progress.detail.isEmpty ? progress.itemName : progress.detail)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.7))
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .truncationMode(.middle)
+                    .contentTransition(.numericText())
                 if progress.itemCount > 1 {
                     Text("Item \(progress.item) of \(progress.itemCount)")
                         .font(.caption2.weight(.medium))
@@ -97,14 +100,38 @@ struct ImportProgressCard: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: onCancel) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 32, height: 32)
-                    .background(Color.white.opacity(0.14), in: Circle())
+            Button {
+                if confirmCancel {
+                    NexHaptics.warning()
+                    confirmCancel = false
+                    onCancel()
+                } else {
+                    NexHaptics.tap()
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { confirmCancel = true }
+                }
+            } label: {
+                Group {
+                    if confirmCancel {
+                        Text("Stop")
+                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .padding(.horizontal, 12)
+                            .frame(height: 32)
+                            .background(NexColor.danger, in: Capsule())
+                    } else {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .frame(width: 32, height: 32)
+                            .background(Color.white.opacity(0.14), in: Circle())
+                    }
+                }
+                .foregroundStyle(.white)
             }
-            .accessibilityLabel("Cancel import")
+            .accessibilityLabel(confirmCancel ? "Stop the import" : "Cancel import")
+            .task(id: confirmCancel) {
+                guard confirmCancel else { return }
+                try? await Task.sleep(for: .seconds(3))
+                withAnimation { confirmCancel = false }
+            }
         }
         .padding(14)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -112,6 +139,10 @@ struct ImportProgressCard: View {
         .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
         .contentShape(Rectangle())
         .onTapGesture { compact = true }
+        // 10.0.0: swipe the card down to fold it into the pill.
+        .gesture(DragGesture(minimumDistance: 12).onEnded { value in
+            if value.translation.height > 30 { compact = true }
+        })
         .frame(maxWidth: 460)
         .padding(.horizontal, 16)
     }

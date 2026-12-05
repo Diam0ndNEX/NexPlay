@@ -106,7 +106,7 @@ struct PluginListView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            NexList {
                 Section {
                     ForEach(plugins) { plugin in
                         Toggle(isOn: Binding(

@@ -83,6 +83,10 @@ struct NexInGameMenu<Content: View>: View {
     let content: () -> Content
 
     @State private var shown = false
+    /// 10.0.0: where the finger dragged the panel (to close it) and which way the content moves on a tab change.
+    @State private var drag: CGSize = .zero
+    @State private var forward = true
+    @FocusState private var keyFocus: Bool
     /// 8.7.1: the controller ring (NexMenuNavigation.swift).
     @StateObject private var navigator = NexMenuNavigator()
     @Namespace private var tabSpace
@@ -124,31 +128,57 @@ struct NexInGameMenu<Content: View>: View {
                 let wide = geo.size.width > geo.size.height
                 let width = panelWidth(geo.size, wide: wide)
                 let height = panelHeight(geo.size, wide: wide)
-                panel
+                panel(wide: wide)
                     .frame(width: width, height: height)
                     .padding(.leading, wide ? 12 : 0)
                     .padding(.bottom, wide ? 0 : 8)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wide ? .leading : .bottom)
-                    .offset(x: shown || !wide || reduceMotion ? 0 : -(width + 40),
-                            y: shown || wide || reduceMotion ? 0 : height + 40)
+                    .offset(x: (shown || !wide || reduceMotion ? 0 : -(width + 40)) + (wide ? min(0, drag.width) : 0),
+                            y: (shown || wide || reduceMotion ? 0 : height + 40) + (wide ? 0 : max(0, drag.height)))
                     .opacity(shown || !reduceMotion ? 1 : 0)
             }
+        }
+        // 10.0.0: a hardware keyboard drives the menu too: Esc closes (or goes back), ← → change tabs.
+        .focusable()
+        .focusEffectDisabled()
+        .focused($keyFocus)
+        .onKeyPress(.escape) {
+            navigator.onBack?()
+            return .handled
+        }
+        .onKeyPress(.leftArrow) {
+            navigator.onTab?(-1)
+            return .handled
+        }
+        .onKeyPress(.rightArrow) {
+            navigator.onTab?(1)
+            return .handled
         }
         .foregroundStyle(NexColor.text)
         .environment(\.colorScheme, .dark)
         .environment(\.nexMenuNavigator, navigator)
         .onAppear {
+            // 10.0.0: the menu opens on the tab it was left on for this game (this app run).
+            if tab == tabs.first?.id, let saved = NexMenuMemory.tabs[title], saved != tab, tabs.contains(where: { $0.id == saved }) {
+                tab = saved
+            }
             withAnimation(NexMotion.pick(NexMotion.smooth)) { shown = true }
             wireNavigator()
             navigator.capture()
+            keyFocus = true
         }
         .onDisappear { navigator.release() }
         // The closures read this menu's current page and question, so they are set again when those change.
-        .onChange(of: tab) { _, _ in
+        .onChange(of: tab) { old, new in
+            let from = tabs.firstIndex(where: { $0.id == old }) ?? 0
+            let to = tabs.firstIndex(where: { $0.id == new }) ?? 0
+            forward = to >= from
+            NexMenuMemory.tabs[title] = new
             wireNavigator()
             navigator.reset()
         }
-        .onChange(of: pageTitle) { _, _ in
+        .onChange(of: pageTitle) { old, new in
+            forward = old == nil || new != nil
             wireNavigator()
             navigator.reset()
         }
@@ -190,15 +220,51 @@ struct NexInGameMenu<Content: View>: View {
         return min(size.height * (pad ? 0.7 : 0.9), size.height - 16)
     }
 
-    private var panel: some View {
+    private func panel(wide: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-                .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 10)
+            VStack(alignment: .leading, spacing: 0) {
+                if !wide { NexMenuGrabber() }
+                header
+                    .padding(.horizontal, 18).padding(.top, wide ? 16 : 6).padding(.bottom, 10)
+            }
+            .contentShape(Rectangle())
+            .gesture(closeDrag(wide: wide))
             if question == nil && back == nil && tabs.count > 1 {
                 tabBar.padding(.horizontal, 14).padding(.bottom, 10)
+                    .gesture(tabSwipe)
             }
             Rectangle().fill(NexColor.stroke.opacity(0.8)).frame(height: 1)
-            ScrollViewReader { proxy in
+            ZStack {
+                scroller
+                    .id(contentKey)
+                    .transition(reduceMotion ? .opacity : .asymmetric(
+                        insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
+                        removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)))
+            }
+            .clipped()
+            .nexAnimation(NexMotion.snappy, value: contentKey)
+        }
+        .background(NexColor.panel.opacity(0.97), in: shape)
+        .overlay(alignment: .top) {
+            // The engine's light along the top edge.
+            LinearGradient(colors: [tint.opacity(0.24), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 96)
+                .allowsHitTesting(false)
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(NexColor.stroke, lineWidth: 1))
+        .overlay(alignment: .bottom) { statusCapsule }
+        .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
+        .nexAnimation(NexMotion.snappy, value: status)
+        .nexAnimation(NexMotion.snappy, value: pageTitle)
+        .nexAnimation(NexMotion.snappy, value: question?.id)
+    }
+
+    /// The menu's content (re-made per tab and page so it slides in from the side it came from).
+    private var contentKey: String { "\(tab)|\(pageTitle ?? "")|\(question == nil ? "" : "q")" }
+
+    private var scroller: some View {
+        ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         if let question {
@@ -216,22 +282,33 @@ struct NexInGameMenu<Content: View>: View {
                     guard let id, navigator.controllerActive else { return }
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
                 }
+        }
+    }
+
+    /// Drag the header to put the menu away: down in portrait, toward the edge in landscape.
+    private func closeDrag(wide: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in drag = value.translation }
+            .onEnded { value in
+                let distance = wide ? -value.translation.width : value.translation.height
+                let flung = wide ? -value.predictedEndTranslation.width : value.predictedEndTranslation.height
+                if distance > 90 || flung > 260 {
+                    NexHaptics.tap()
+                    close()
+                } else {
+                    withAnimation(NexMotion.pick(NexMotion.snappy)) { drag = .zero }
+                }
             }
-        }
-        .background(NexColor.panel.opacity(0.97), in: shape)
-        .overlay(alignment: .top) {
-            // The engine's light along the top edge.
-            LinearGradient(colors: [tint.opacity(0.24), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 96)
-                .allowsHitTesting(false)
-        }
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(NexColor.stroke, lineWidth: 1))
-        .overlay(alignment: .bottom) { statusCapsule }
-        .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
-        .nexAnimation(NexMotion.snappy, value: status)
-        .nexAnimation(NexMotion.snappy, value: pageTitle)
-        .nexAnimation(NexMotion.snappy, value: question?.id)
+    }
+
+    /// Swipe across the tab bar to change tabs.
+    private var tabSwipe: some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > 40, abs(dx) > abs(value.translation.height) * 1.5 else { return }
+                navigator.onTab?(dx < 0 ? 1 : -1)
+            }
     }
 
     // MARK: Header and tabs
@@ -262,6 +339,9 @@ struct NexInGameMenu<Content: View>: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
+                if question == nil && back == nil {
+                    NexMenuLiveStrip()
+                }
             }
             Spacer(minLength: 8)
             if working { ProgressView().tint(NexColor.text) }
@@ -309,7 +389,10 @@ struct NexInGameMenu<Content: View>: View {
 
     @ViewBuilder private var statusCapsule: some View {
         if let status {
-            Text(status)
+            // 10.0.0: a mark that says whether it worked.
+            let failed = Self.looksFailed(status)
+            Label(status, systemImage: failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                .labelStyle(NexStatusLabelStyle(tint: failed ? NexColor.danger : NexColor.accentSoft))
                 .font(NexType.label)
                 .foregroundStyle(NexColor.text)
                 .multilineTextAlignment(.center)
@@ -321,6 +404,13 @@ struct NexInGameMenu<Content: View>: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .allowsHitTesting(false)
         }
+    }
+
+    /// Status lines are plain text; these words mean something didn't work.
+    static func looksFailed(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        return ["couldn't", "could not", "can't", "cannot", "failed", "error", "not found", "no quick", "nothing to", "didn't"]
+            .contains { lower.contains($0) }
     }
 
     // MARK: A question
@@ -375,6 +465,105 @@ struct NexInGameMenu<Content: View>: View {
         .background(NexColor.surface.opacity(0.9), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(NexColor.stroke, lineWidth: 1))
         .transition(.opacity)
+    }
+}
+
+/// 10.0.0: icon + text for the menu's status capsule.
+struct NexStatusLabelStyle: LabelStyle {
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon.foregroundStyle(tint)
+            configuration.title
+        }
+    }
+}
+
+/// 10.0.0: the tab each game's menu was left on (this app run), so it opens there again.
+@MainActor
+enum NexMenuMemory {
+    static var tabs: [String: String] = [:]
+}
+
+/// 10.0.0: the little bar at the top of the menu in portrait: drag it (or the header) down to put the menu away.
+struct NexMenuGrabber: View {
+    var body: some View {
+        Capsule()
+            .fill(NexColor.textSoft.opacity(0.45))
+            .frame(width: 38, height: 5)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
+            .accessibilityHidden(true)
+    }
+}
+
+/// 10.0.0: when the current game started (every runtime; set by GameScreen), for the menu's "playing for" line.
+@MainActor
+enum NexPlaySession {
+    static var started: Date?
+
+    static func begin() { started = Date() }
+}
+
+/// 10.0.0: the status bar is hidden in games, so the menu shows the time, the battery and how long this session has run.
+struct NexMenuLiveStrip: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 20)) { context in
+            HStack(spacing: 8) {
+                Text(context.date, style: .time)
+                if let played = Self.played(at: context.date) {
+                    Text("·")
+                    Label(played, systemImage: "hourglass").labelStyle(.titleAndIcon)
+                }
+                if let battery = Self.battery() {
+                    Text("·")
+                    Label(battery.text, systemImage: battery.symbol)
+                        .labelStyle(.titleAndIcon)
+                        .foregroundStyle(battery.low ? NexColor.danger : NexColor.textSoft)
+                }
+            }
+            .font(.system(.caption2, design: .rounded).weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(NexColor.textSoft)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @MainActor
+    private static func played(at now: Date) -> String? {
+        guard let start = NexPlaySession.started else { return nil }
+        let minutes = max(0, Int(now.timeIntervalSince(start) / 60))
+        if minutes < 1 { return "just started" }
+        if minutes < 60 { return "\(minutes) min" }
+        return "\(minutes / 60) h \(minutes % 60) min"
+    }
+
+    @MainActor
+    private static func battery() -> (text: String, symbol: String, low: Bool)? {
+        let device = UIDevice.current
+        if !device.isBatteryMonitoringEnabled { device.isBatteryMonitoringEnabled = true }
+        let level = device.batteryLevel
+        guard level >= 0 else { return nil }
+        let percent = Int((level * 100).rounded())
+        let charging = device.batteryState == .charging || device.batteryState == .full
+        let symbol: String
+        if charging {
+            symbol = "battery.100percent.bolt"
+        } else if percent > 75 {
+            symbol = "battery.100percent"
+        } else if percent > 50 {
+            symbol = "battery.75percent"
+        } else if percent > 25 {
+            symbol = "battery.50percent"
+        } else if percent > 10 {
+            symbol = "battery.25percent"
+        } else {
+            symbol = "battery.0percent"
+        }
+        return ("\(percent)%", symbol, percent <= 15 && !charging)
     }
 }
 

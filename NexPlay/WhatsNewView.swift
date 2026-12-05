@@ -11,7 +11,7 @@ struct WhatsNewView: View {
     let standalone: Bool
     @Environment(\.dismiss) private var dismiss
 
-    static let version = "9.8"
+    static let version = "10.0"
 
     private struct Item: Identifiable {
         let symbol: String
@@ -23,6 +23,14 @@ struct WhatsNewView: View {
 
     // 9.8.0: the 9.1-9.8 items first, then 9.0's iPad and keyboard items and the NexPlay 8 items.
     private let items: [Item] = [
+        Item(symbol: "hand.draw.fill", color: .purple, title: "A Smoother In-Game Menu",
+             text: "Every engine's menu slides between tabs, swipes across its tabs, closes with a drag, opens on the tab you left, shows the time, battery and how long you've played, and has the same big Save, Load and Exit buttons."),
+        Item(symbol: "wand.and.stars", color: .pink, title: "Cheats for Every Engine",
+             text: "Twine, TyranoScript, HTML5, Construct, Godot and Flash games get a cheat engine: edit and lock values, scan for numbers, and search WebAssembly memory like Cheat Engine."),
+        Item(symbol: "arrow.down.circle.fill", color: .blue, title: "Better Downloads",
+             text: "Download from Link takes Google Drive, Dropbox, OneDrive and GitHub share links, finds the link in pasted text, and shows speed and time left. ✕ asks once before stopping."),
+        Item(symbol: "square.grid.2x2.fill", color: .teal, title: "Library Touches",
+             text: "Set a game's status from its menu, and an empty filter or search offers Show All Games."),
         Item(symbol: "bolt.fill", color: .yellow, title: "One Quick Save Everywhere",
              text: "Quick Save and Quick Load work the same from the Game Panel, buttons, controllers and ⌘S/⌘L: save states in RPG Maker and Twine, the game's own quick slot in Ren'Py and TyranoScript."),
         Item(symbol: "pause.circle.fill", color: .orange, title: "Pause and Speed for RPG Maker",

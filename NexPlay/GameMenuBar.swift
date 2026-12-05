@@ -67,7 +67,7 @@ struct GameMenuBarView: View {
                     }
                     .padding()
                 } else {
-                    List {
+                    NexList {
                         ForEach(model.menus) { menu in
                             Section(clean(menu.label)) {
                                 if menu.children.isEmpty {

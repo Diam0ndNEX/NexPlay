@@ -1058,7 +1058,7 @@ struct CheatEngineView: View {
 
     @ViewBuilder private func battle(_ state: CheatState) -> some View {
         if let battle = state.battle {
-            List {
+            NexList {
                 Section {
                     Button { model.run("win", done: "Every enemy defeated") } label: { Label("Win Now", systemImage: "trophy.fill") }
                     Button { model.run("weaken", done: "Enemies at 1 HP") } label: { Label("Enemies to 1 HP", systemImage: "heart.slash.fill") }
@@ -1260,7 +1260,7 @@ struct CheatEngineView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 6)
             searchField()
-            List {
+            NexList {
                 Section {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack {
@@ -1595,7 +1595,7 @@ private struct SkillPicker: View {
                     && (search.isEmpty || skill.name.localizedCaseInsensitiveContains(search)
                         || (model.names[skill.name]?.localizedCaseInsensitiveContains(search) ?? false) || String(skill.id) == search)
             }
-            List {
+            NexList {
                 Section {
                     Toggle("Learned Only", isOn: $learnedOnly)
                     HStack {

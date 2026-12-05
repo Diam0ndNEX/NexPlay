@@ -138,6 +138,12 @@ struct NativeGamePanel: View {
         }
         .sheet(isPresented: $showTest) { ControlsTestView(game: setup.game) }
         .sheet(isPresented: $showCopy) { LayoutCopyView(source: setup.game) }
+        // 10.0.0: a status line goes away by itself.
+        .task(id: status) {
+            guard status != nil else { return }
+            try? await Task.sleep(for: .seconds(2.5))
+            status = nil
+        }
     }
 
     // MARK: Game
@@ -150,11 +156,16 @@ struct NativeGamePanel: View {
     @ViewBuilder private var gameTab: some View {
         Button {
             NexHaptics.press()
+            if paused, let setPaused = setup.setPaused {
+                paused = false
+                setPaused(false)
+            }
             setup.close()
         } label: {
-            Label("Back to Game", systemImage: "play.fill")
+            Label(paused ? "Resume Game" : "Back to Game", systemImage: "play.fill")
         }
         .buttonStyle(NexPrimaryButtonStyle())
+        quickRow
         if setup.setPaused != nil || setup.setSpeed != nil {
             NexMenuSection("Playback") {
                 if let setPaused = setup.setPaused {
@@ -231,6 +242,36 @@ struct NativeGamePanel: View {
         }
         NexMenuSection {
             NexMenuRow(title: setup.exitTitle, detail: setup.exitDetail, symbol: "xmark.circle", destructive: true) {
+                question = NexMenuQuestion(title: "\(setup.exitTitle)?", message: setup.exitQuestion,
+                                           answer: setup.exitTitle, destructive: true) { setup.exit() }
+            }
+        }
+    }
+
+    /// 10.0.0: the same four big buttons as the Game Panel of web games.
+    private var quickRow: some View {
+        let quick = setup.states?().first(where: { $0.kind == .quick })
+        return HStack(spacing: 10) {
+            QuickButton(title: "Save", symbol: "bolt.circle.fill", tint: .orange, enabled: setup.quickSave != nil) {
+                setup.quickSave?()
+            }
+            QuickButton(title: "Load", symbol: "bolt.horizontal.circle.fill", tint: .teal,
+                        enabled: quick != nil && setup.loadState != nil) {
+                if let quick { setup.loadState?(quick) }
+            }
+            if let setPaused = setup.setPaused {
+                QuickButton(title: paused ? "Resume" : "Pause", symbol: paused ? "play.circle.fill" : "pause.circle.fill",
+                            tint: .yellow, enabled: true) {
+                    paused.toggle()
+                    setPaused(paused)
+                    status = paused ? "Paused" : "Running"
+                }
+            } else {
+                QuickButton(title: "Picture", symbol: "camera.circle.fill", tint: .yellow, enabled: setup.screenshot != nil) {
+                    setup.screenshot?()
+                }
+            }
+            QuickButton(title: "Exit", symbol: "xmark.circle.fill", tint: NexColor.danger, enabled: true) {
                 question = NexMenuQuestion(title: "\(setup.exitTitle)?", message: setup.exitQuestion,
                                            answer: setup.exitTitle, destructive: true) { setup.exit() }
             }

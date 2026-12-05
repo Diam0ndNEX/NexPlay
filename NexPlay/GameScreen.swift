@@ -11,6 +11,7 @@ struct GameScreen: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
         // 7.10.0: crash-safe launch. Cleared after 20 seconds or when the game closes.
         LaunchGuard.begin(game, runtime: GameRuntimes.kind(for: game))
+        NexPlaySession.begin()
         let id = game.id
         let exit = onExit
         return GameRuntimes.runtime(for: game).makeViewController(game: game, store: store, onExit: {

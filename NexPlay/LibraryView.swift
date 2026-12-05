@@ -539,7 +539,7 @@ struct LibraryView: View {
                 Task { await store.importFromLink(link) }
             }
         } message: {
-            Text("Paste a direct download link to a ZIP, 7z, RAR, HTML or SWF file. NexPlay downloads it and imports it.")
+            Text("Paste a download link to a ZIP, 7z, RAR, HTML or SWF file. Google Drive, Dropbox, OneDrive and GitHub share links work too.")
         }
         .sheet(isPresented: $showStats) {
             NavigationStack {
@@ -794,6 +794,15 @@ struct LibraryView: View {
         }
     }
 
+    /// 10.0.0: a link on the clipboard fills the Download from Link field (also when words surround it).
+    @MainActor static func pastedLink() -> String {
+        guard UIPasteboard.general.hasStrings || UIPasteboard.general.hasURLs else { return "" }
+        if let url = UIPasteboard.general.url, let scheme = url.scheme?.lowercased(), scheme.hasPrefix("http") {
+            return url.absoluteString
+        }
+        return LinkNormalizer.firstLink(in: UIPasteboard.general.string ?? "")?.absoluteString ?? ""
+    }
+
     /// The floating + (Files, Folder, Folder of Games, Link).
     private var addMenu: some View {
         Menu {
@@ -801,8 +810,7 @@ struct LibraryView: View {
             Button { importFolders() } label: { Label("Game Folder…", systemImage: "folder") }
             Button { importBulk() } label: { Label("Folder of Many Games…", systemImage: "folder.badge.gearshape") }
             Button {
-                let pasted = UIPasteboard.general.string ?? ""
-                linkText = pasted.lowercased().hasPrefix("http") ? pasted : ""
+                linkText = Self.pastedLink()
                 askingLink = true
             } label: { Label("Download from Link…", systemImage: "link.badge.plus") }
         } label: {
@@ -963,8 +971,7 @@ struct LibraryView: View {
             Button("Add Game File") { importFiles() }.keyboardShortcut("o", modifiers: .command)
             Button("Add Game Folder") { importFolders() }.keyboardShortcut("o", modifiers: [.command, .shift])
             Button("Download from Link") {
-                let pasted = UIPasteboard.general.string ?? ""
-                linkText = pasted.lowercased().hasPrefix("http") ? pasted : ""
+                linkText = Self.pastedLink()
                 askingLink = true
             }
             .keyboardShortcut("l", modifiers: [.command, .shift])
@@ -1068,11 +1075,29 @@ struct LibraryView: View {
                 }
                 if !regular { chips }
                 if visible.isEmpty {
-                    Text(search.isEmpty ? "Nothing here yet." : "No games match \u{201C}\(search)\u{201D}.")
-                        .font(NexType.body)
-                        .foregroundStyle(NexColor.textSoft)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 40)
+                    // 10.0.0: says why it is empty and offers the way back.
+                    VStack(spacing: 12) {
+                        Image(systemName: search.isEmpty ? "line.3.horizontal.decrease.circle" : "magnifyingglass")
+                            .font(.system(size: 40, weight: .semibold))
+                            .foregroundStyle(NexColor.accentSoft)
+                        Text(search.isEmpty ? (store.games.isEmpty ? "Nothing here yet." : "No games in this filter.")
+                                            : "No games match \u{201C}\(search)\u{201D}.")
+                            .font(NexType.body)
+                            .foregroundStyle(NexColor.textSoft)
+                            .multilineTextAlignment(.center)
+                        if !search.isEmpty || filter != .all {
+                            Button {
+                                NexHaptics.tap()
+                                withAnimation(NexMotion.pick(NexMotion.snappy)) {
+                                    search = ""
+                                    filter = .all
+                                }
+                            } label: { Label("Show All Games", systemImage: "arrow.uturn.backward") }
+                                .buttonStyle(NexGlassButtonStyle())
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 40)
                 } else if layout == "list" {
                     LazyVStack(spacing: 10) {
                         ForEach(visible) { game in
@@ -1346,9 +1371,27 @@ struct LibraryView: View {
                 UIPasteboard.general.url = link
             } label: { Label("Copy Play Link (for Shortcuts)", systemImage: "link") }
         }
-        Button { store.toggleFavorite(game) } label: {
+        Button {
+            NexHaptics.tap()
+            store.toggleFavorite(game)
+        } label: {
             Label(game.isFavorite ? "Unfavorite" : "Favorite", systemImage: game.isFavorite ? "heart.slash" : "heart")
         }
+        // 10.0.0: the play status without opening Game Settings.
+        Menu {
+            ForEach(GameStatus.allCases) { status in
+                Button {
+                    NexHaptics.selection()
+                    store.mutate(game.id) { $0.status = status }
+                } label: {
+                    if game.playStatus == status {
+                        Label(status.title, systemImage: "checkmark")
+                    } else {
+                        Label(status.title, systemImage: status.symbol)
+                    }
+                }
+            }
+        } label: { Label("Status: \(game.playStatus.title)", systemImage: game.playStatus.symbol) }
         if !collections.collections.isEmpty {
             Menu {
                 ForEach(collections.collections) { collection in
@@ -1435,7 +1478,7 @@ struct CollectionsManagerView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            NexList {
                 Section {
                     HStack {
                         TextField("New collection", text: $newName)
@@ -1509,7 +1552,7 @@ struct BackupTargetPicker: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            NexList {
                 Section {
                     ForEach(store.games.filter { $0.engine.isRPGMaker }) { game in
                         Button { restore(into: game) } label: { GameRow(game: game) }

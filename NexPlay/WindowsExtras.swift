@@ -120,7 +120,7 @@ struct JITSheetView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            NexList {
                 Section {
                     step("Pairing File", ok: jit.pairingPresent,
                          detail: jit.pairingKind ?? "Lets NexPlay talk to this iPhone's debug service.") {
@@ -270,10 +270,31 @@ struct WindowsPanelView: View {
 
     // MARK: Tabs
 
+    /// 10.0.0: big buttons like the other engines' panels.
+    private var quickRow: some View {
+        HStack(spacing: 10) {
+            QuickButton(title: hudShown ? "HUD On" : "HUD", symbol: "speedometer", tint: .yellow, enabled: true) {
+                hud = !hudShown
+                onToggleHUD()
+            }
+            if let controls {
+                QuickButton(title: "Controls", symbol: "slider.horizontal.below.square.and.square.filled", tint: .teal,
+                            enabled: true) { controls.onEdit() }
+            }
+            QuickButton(title: "Quit", symbol: "xmark.circle.fill", tint: NexColor.danger, enabled: true) {
+                question = NexMenuQuestion(title: "Quit the game?",
+                                           message: "What you haven't saved is lost. NexPlay runs one Windows game per launch: to play another Windows game afterwards, close NexPlay and open it again.",
+                                           answer: "Quit Game", destructive: true) { onExit() }
+            }
+        }
+    }
+
     @ViewBuilder private var gameTab: some View {
         if let bcd {
             bcd.content("game", $pages, $question)
+            quickRow
         } else {
+            quickRow
             Button {
                 onClose()
             } label: {
