@@ -325,7 +325,7 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
         overlay["smoothScaling"] = NativeScaling.current(for: game.id).rawValue  // in-game menu > Display > Picture
         let compatScripts = MkxpCompat.installedPaths(for: game.id)
         if !compatScripts.isEmpty { overlay["preloadScript"] = compatScripts }
-        if compatScripts.count > 1 {
+        if compatScripts.contains(where: { $0.hasSuffix("mkxp-trace.rb") }) {
             AppLog.log("mkxp compat: call-depth trace is on for this run (the last run ended in a stack error)")
             // One run only: a stack error in this run switches it on again for the next, otherwise it stays off.
             UserDefaults.standard.removeObject(forKey: MkxpCompat.traceKey(game.id))
@@ -649,6 +649,23 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
         }
         setup.type = { [weak self] text in self?.typeText(text) }
         setup.exit = { exit(0) }
+        // 9.9.0: save states. The game must run to answer, so these close the menu and resume first.
+        setup.states = { [weak self] in
+            guard let self else { return [] }
+            return SaveStateStore.list(for: self.game.id)
+        }
+        setup.quickSave = { [weak self] in
+            self?.panelKeepPaused = false
+            self?.closePanel { self?.saveState(kind: .quick) }
+        }
+        setup.saveState = { [weak self] in
+            self?.panelKeepPaused = false
+            self?.closePanel { self?.saveState(kind: .manual) }
+        }
+        setup.loadState = { [weak self] info in
+            self?.panelKeepPaused = false
+            self?.closePanel { self?.loadState(info) }
+        }
         let controller = NexMenuHostingController(rootView: NativeGamePanel(setup: setup))
         panelController = controller
         // 8.15.1: the panel is shown over whatever is on top (a core alert would make host.present fail silently and
@@ -697,7 +714,11 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
             send(.pageDown, down)
         case .showKeyboard:
             if down { openPanel() }
-        case .quickSave, .quickLoad, .mouseLeft, .mouseRight:
+        case .quickSave:
+            if down { saveState(kind: .quick) }
+        case .quickLoad:
+            if down { quickLoadState() }
+        case .mouseLeft, .mouseRight:
             if down { AppLog.log("mkxp: \(action.title) is not available for XP/VX/VX Ace games") }
         default:
             if let key = action.padKey { send(key, down) }
@@ -718,12 +739,18 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
 
     /// The core keeps a picture of the paused game (the panel pauses it), so this works from the menu.
     private func takeScreenshot() {
-        guard let size = core.snapshotSize, let copy = core.copySnapshot else { return }
+        guard let image = snapshotImage() else { return }
+        NativePad.save(screenshot: image, for: game)
+    }
+
+    /// The core's current picture (also the picture of a save state).
+    private func snapshotImage() -> UIImage? {
+        guard let size = core.snapshotSize, let copy = core.copySnapshot else { return nil }
         var width: Int32 = 0
         var height: Int32 = 0
         guard size(&width, &height), width > 0, height > 0 else {
             AppLog.log("mkxp: no picture for a screenshot")
-            return
+            return nil
         }
         let total = Int(width) * Int(height) * 4
         var buffer = [UInt8](repeating: 0, count: total)
@@ -737,9 +764,125 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
         else {
             AppLog.log("mkxp: the screenshot could not be read")
+            return nil
+        }
+        return UIImage(cgImage: image)
+    }
+
+    // MARK: - 9.9.0: save states (MkxpStates + states.rb)
+
+    private var stateBusy = false
+
+    private func saveState(kind: SaveStateInfo.Kind) {
+        guard !stateBusy else { return }
+        if paused {
+            showToast("Resume the game first")
             return
         }
-        NativePad.save(screenshot: UIImage(cgImage: image), for: game)
+        stateBusy = true
+        let gameID = game.id
+        let file = MkxpStates.folder(for: gameID).appendingPathComponent("state-save.bin")
+        Task { @MainActor in
+            defer { self.stateBusy = false }
+            let answer = await MkxpStates.run("save " + file.path, gameID: gameID)
+            guard answer.hasPrefix("ok") else {
+                AppLog.log("mkxp: save state: \(answer)")
+                self.showToast(MkxpStates.message(answer))
+                return
+            }
+            guard let data = try? Data(contentsOf: file) else {
+                self.showToast("The state file is missing.")
+                return
+            }
+            try? FileManager.default.removeItem(at: file)
+            var info = SaveStateInfo(kind: kind)
+            info.map = String(answer.dropFirst(2)).trimmingCharacters(in: .whitespacesAndNewlines)
+            info.bytes = data.count
+            let picture = MkxpStates.thumbnail(self.snapshotImage())
+            do {
+                try SaveStateStore.add(info, payload: data.base64EncodedString(), image: picture, gameID: gameID)
+            } catch {
+                self.showToast(error.localizedDescription)
+                return
+            }
+            AppLog.log("mkxp: save state (\(kind.rawValue)) at \(info.map), \(data.count / 1024) KB")
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            self.showToast(kind == .quick ? "Quick saved" : "State saved")
+        }
+    }
+
+    private func loadState(_ info: SaveStateInfo) {
+        guard !stateBusy else { return }
+        if paused {
+            showToast("Resume the game first")
+            return
+        }
+        stateBusy = true
+        let gameID = game.id
+        let file = MkxpStates.folder(for: gameID).appendingPathComponent("state-load.bin")
+        Task { @MainActor in
+            defer { self.stateBusy = false }
+            guard let payload = SaveStateStore.payload(info, gameID: gameID), let data = Data(base64Encoded: payload) else {
+                self.showToast("This state's file is missing.")
+                return
+            }
+            do {
+                try data.write(to: file, options: .atomic)
+            } catch {
+                self.showToast(error.localizedDescription)
+                return
+            }
+            let answer = await MkxpStates.run("load " + file.path, gameID: gameID)
+            try? FileManager.default.removeItem(at: file)
+            guard answer.hasPrefix("ok") else {
+                AppLog.log("mkxp: load state: \(answer)")
+                self.showToast(MkxpStates.message(answer))
+                return
+            }
+            AppLog.log("mkxp: loaded save state (\(info.kind.rawValue)) from \(info.date)")
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            self.showToast(info.kind == .quick ? "Quick loaded" : "State loaded")
+        }
+    }
+
+    private func quickLoadState() {
+        guard let quick = SaveStateStore.list(for: game.id).first(where: { $0.kind == .quick }) else {
+            showToast("No quick save yet")
+            return
+        }
+        loadState(quick)
+    }
+
+    private weak var toastLabel: UILabel?
+
+    /// A short message over the game (the controls window), gone after 2.5 s.
+    private func showToast(_ text: String) {
+        guard let base = host?.view else {
+            AppLog.log("mkxp: \(text)")
+            return
+        }
+        toastLabel?.removeFromSuperview()
+        let label = PaddedToastLabel()
+        label.text = text
+        label.numberOfLines = 2
+        label.textAlignment = .center
+        label.font = .systemFont(ofSize: 15, weight: .semibold)
+        label.textColor = .white
+        label.backgroundColor = UIColor.black.withAlphaComponent(0.72)
+        label.layer.cornerRadius = 16
+        label.layer.masksToBounds = true
+        label.isUserInteractionEnabled = false
+        label.translatesAutoresizingMaskIntoConstraints = false
+        base.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: base.centerXAnchor),
+            label.topAnchor.constraint(equalTo: base.safeAreaLayoutGuide.topAnchor, constant: 12),
+            label.widthAnchor.constraint(lessThanOrEqualTo: base.widthAnchor, multiplier: 0.8),
+        ])
+        toastLabel = label
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak label] in
+            UIView.animate(withDuration: 0.3, animations: { label?.alpha = 0 }, completion: { _ in label?.removeFromSuperview() })
+        }
     }
 
     /// Text for a game's name entry: the core's text input when the game asks for text, else key presses.
@@ -950,6 +1093,17 @@ private final class PassthroughWindow: UIWindow {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let view = super.hitTest(point, with: event)
         return view === self || view === rootViewController?.view ? nil : view
+    }
+}
+/// 9.9.0: the toast's text with room around it.
+private final class PaddedToastLabel: UILabel {
+    override func drawText(in rect: CGRect) {
+        super.drawText(in: rect.inset(by: UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)))
+    }
+
+    override var intrinsicContentSize: CGSize {
+        let size = super.intrinsicContentSize
+        return CGSize(width: size.width + 32, height: size.height + 16)
     }
 }
 #endif

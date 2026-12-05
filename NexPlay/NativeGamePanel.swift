@@ -80,6 +80,11 @@ struct NativePanelSetup {
     var resetControls: () -> Void = {}
     var type: ((String) -> Void)?
     var exit: () -> Void = {}
+    /// 9.9.0: NexPlay save states (XP/VX/VX Ace).
+    var states: (() -> [SaveStateInfo])?
+    var quickSave: (() -> Void)?
+    var saveState: (() -> Void)?
+    var loadState: ((SaveStateInfo) -> Void)?
 }
 
 struct NativeGamePanel: View {
@@ -137,6 +142,11 @@ struct NativeGamePanel: View {
 
     // MARK: Game
 
+    static func describe(_ info: SaveStateInfo) -> String {
+        let when = SaveStatesView.ago(Int(-info.date.timeIntervalSinceNow))
+        return info.map.isEmpty ? when : info.map + " · " + when
+    }
+
     @ViewBuilder private var gameTab: some View {
         Button {
             NexHaptics.press()
@@ -163,6 +173,29 @@ struct NativeGamePanel: View {
                     }
                     NexMenuNote(text: "Fast forward. 1× is the normal speed.")
                 }
+            }
+        }
+        if let states = setup.states, let loadState = setup.loadState {
+            let list = states()
+            NexMenuSection("Save States") {
+                if let quickSave = setup.quickSave {
+                    NexMenuRow(title: "Quick Save", detail: "Replaces the last quick save", symbol: "bolt.circle") { quickSave() }
+                }
+                if let quick = list.first(where: { $0.kind == .quick }) {
+                    NexMenuRow(title: "Quick Load", detail: Self.describe(quick), symbol: "bolt.horizontal.circle") { loadState(quick) }
+                }
+                if let saveState = setup.saveState {
+                    NexMenuRow(title: "Save State", detail: "A new state; the game's own saves stay as they are",
+                               symbol: "camera.viewfinder") { saveState() }
+                }
+                ForEach(list.filter { $0.kind != .quick }.prefix(6)) { info in
+                    NexMenuRow(title: info.map.isEmpty ? "State" : info.map, detail: Self.describe(info),
+                               symbol: info.kind == .auto ? "clock.arrow.circlepath" : "square.stack.3d.down.right") {
+                        question = NexMenuQuestion(title: "Load this state?", message: "Progress since then is lost unless you save first.",
+                                                   answer: "Load", destructive: false) { loadState(info) }
+                    }
+                }
+                NexMenuNote(text: "States work on the map, outside messages and events. Games with their own save system may refuse them.")
             }
         }
         NexMenuSection("Game") {
