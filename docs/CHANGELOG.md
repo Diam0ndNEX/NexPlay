@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.12.2: owner: in a Twine game, swiping up/down did nothing on the main screen but worked in the game's menus. The web player turned off the page's own scrolling for every game (scrollView.isScrollEnabled = false); a Twine passage scrolls the page, menus scroll inside a box. Page scrolling is now on for Twine and plain HTML games (canvas engines keep it off).**
+
 **9.12.1: build fix: the sync settings row shadowed its `folder` state with `if let folder`.**
 
 **9.12.0: Settings › Diagnostics › Device Test: one tap runs the self-test, tries to turn JIT on, checks the Windows engine and packs every log into one ZIP to send. CLAUDE.md's "not built" list corrected (web game scaling and machine translation exist since 8.18.0).**

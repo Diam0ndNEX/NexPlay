@@ -279,8 +279,13 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
         webView.isOpaque = false
         webView.backgroundColor = .black
         webView.scrollView.backgroundColor = .black
-        webView.scrollView.isScrollEnabled = false
+        // 9.12.2: Twine stories and plain HTML games are pages: their main screen scrolls the page itself (a long
+        // passage), while their menus scroll inside a box. With page scrolling off, swiping did nothing on the main
+        // screen but worked in menus. Canvas engines (RPG Maker, Godot, Construct...) keep it off.
+        let pageScrolls = game.engine == .twine || game.engine == .web
+        webView.scrollView.isScrollEnabled = pageScrolls
         webView.scrollView.bounces = false
+        webView.scrollView.showsHorizontalScrollIndicator = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(webView)
