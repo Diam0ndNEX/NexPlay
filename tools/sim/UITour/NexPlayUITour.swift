@@ -165,6 +165,7 @@ final class NexPlayUITour: XCTestCase {
             for panel in ["Options", "Saves", "Media", "Mods"] {
                 if tap(panel) { wait(1.5); shot("game-page-" + panel.lowercased()); back() }
             }
+            back() // test branch: close the MZ page
             // In game (test branch: checked in the previous run)
             if false && tap("Play") {
                 wait(18)
