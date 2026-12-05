@@ -184,7 +184,11 @@ final class NexPlayUITour: XCTestCase {
                         back()
                     }
                     if barTap("Show or hide on-screen controls") { wait(1); shot("on-screen-controls") }
-                    if barTap("Edit controls") { wait(1.5); shot("edit-controls"); back() }
+                    if barTap("Edit controls") {
+                        wait(1.5); shot("edit-controls")
+                        // 10.0.1: the same bar button (a check while editing) ends edit mode; back() left it on.
+                        _ = barTap("Edit controls"); wait(1)
+                    }
                     if barTap("Cheat engine") { wait(1.5); shot("cheat-engine"); back() }
                     if barTap("Keyboard") { wait(1.5); shot("pc-keyboard"); back() }
                     if barTap("Exit game") {
