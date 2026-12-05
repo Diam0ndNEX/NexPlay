@@ -985,6 +985,7 @@ struct BackupSettings: View {
             } footer: {
                 Text("Backups cover save files (NW.js mode) and are only made when saves changed. Restore one from the game's Info & Settings. NexPlay imports ZIP, 7z and RAR archives, game folders and HTML files; opening a saves ZIP from the Files app offers to restore it.")
             }
+            SyncSettingsSection()
         }
         .sheet(item: Binding(
             get: { shareURL.map { ShareItem(url: $0) } },

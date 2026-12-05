@@ -89,6 +89,7 @@ struct NexPlayApp: App {
         SettingsKey.showContinueCard: true,
         SettingsKey.theme: "dark",
         SettingsKey.autoBackup: true,
+        SettingsKey.syncAuto: true,
         SettingsKey.backupRetention: 10,
         SettingsKey.barOpacity: 0.85,
         SettingsKey.barScale: 1.0,
@@ -168,6 +169,8 @@ struct NexPlayApp: App {
                     if UserDefaults.standard.bool(forKey: SettingsKey.jitAtLaunch) {
                         JITManager.shared.enable()
                     }
+                    // 9.11.0: saves and states from the other device (Settings > Import & Backup > Sync).
+                    SyncFolder.autoSync(store.games)
                     // A backup pass 30 seconds after launch, like Empo.
                     try? await Task.sleep(nanoseconds: 30_000_000_000)
                     backUpAll()

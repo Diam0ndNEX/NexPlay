@@ -506,6 +506,10 @@ struct LibraryView: View {
                 if AutoBackup.isEnabled {
                     Task.detached(priority: .utility) { AutoBackup.run(game) }
                 }
+                // 9.11.0: send this game's saves and states to the sync folder (a few seconds later: the game
+                // may still be writing).
+                let latest = store.games.first { $0.id == game.id } ?? game
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { SyncFolder.autoSync([latest]) }
             })
             .ignoresSafeArea()
         }

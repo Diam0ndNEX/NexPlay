@@ -579,6 +579,12 @@ enum SaveStateStore {
         try data.write(to: indexURL(gameID), options: .atomic)
     }
 
+    /// 9.11.0: replaces the list (SyncFolder after merging the states of another device).
+    static func replaceList(_ items: [SaveStateInfo], gameID: UUID) {
+        try? FileManager.default.createDirectory(at: folder(for: gameID), withIntermediateDirectories: true)
+        try? write(items, gameID: gameID)
+    }
+
     /// Stores a state. A quick state replaces the previous quick state; only the newest auto states are kept.
     static func add(_ info: SaveStateInfo, payload: String, image: Data?, gameID: UUID) throws {
         try FileManager.default.createDirectory(at: folder(for: gameID), withIntermediateDirectories: true)
