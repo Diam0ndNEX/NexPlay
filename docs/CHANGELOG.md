@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.9.0: save states for Ren'Py and TyranoScript. Ren'Py: Ren'Py saves itself into a hidden slot, NexPlay keeps the file (with Ren'Py's screenshot inside) and loads it back through the `_nexplay_run` screen; Tyrano: its own snapshot data (the same its save slots hold), loaded with loadGameData. Their Quick Save stays the game's own slot; the Game Panel adds Save State Now, Continue Where You Left Off, Save States and Auto Save State. Bench (Playwright WebKit): The Question on Ren'Py 7.8.7 and 8.3.7: capture refused on the main menu, capture after Start, a store variable set afterwards is gone after loading; TyranoScript: capture, a flag set afterwards is gone after loading, the game's own pending snapshot untouched. Swift not compiled here.**
+
 **9.8.6: tour7 passed (43 screens): every Settings page, game page panels, in-game control bar, all four Game Panel tabs, Quick Save (title screen: "Go back to the map first"), on-screen controls, cheat engine, PC keyboard. The CI simulator shut down during the autotest (every later game "launch failed: Shutdown"): autotest boots it again. Tour taps bar buttons without toggling the bar closed. No app change.**
 
 **9.8.5: tour6: save names read "Autosave"/"Save List"; all 13 test games ran. In-game tools still unreached: the tour's Bool launch arguments were "YES"/"NO" strings, which `as? Bool` reads ignore, so the Simulator's virtual gamepad still hid the pad and put the bar to sleep. Now plist values; the tour wakes the bar with a tap, logs the in-game buttons, and skips unhittable titles. No app change.**

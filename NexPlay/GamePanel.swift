@@ -54,7 +54,7 @@ final class GamePanelFeature: PlayerFeature {
             },
         ]
         if PlayAssist.supports(game) || WebToolsFeature.hasEngineQuickSlot(game) {
-            let hasQuick = !PlayAssist.supports(game) || SaveStateStore.list(for: game.id).contains { $0.kind == .quick }
+            let hasQuick = !PlayAssist.statesForQuick(game) || SaveStateStore.list(for: game.id).contains { $0.kind == .quick }
             items.append(UIMenu(title: "", options: .displayInline, children: [
                 UIAction(title: "Quick Save", image: UIImage(systemName: "bolt.circle")) { [weak self] _ in
                     self?.quickSave()
@@ -74,7 +74,7 @@ final class GamePanelFeature: PlayerFeature {
     @discardableResult
     func quickSave() -> Bool {
         let game = context.game()
-        if PlayAssist.supports(game) {
+        if PlayAssist.statesForQuick(game) {
             assist.quickSave()
             return true
         }
@@ -91,7 +91,7 @@ final class GamePanelFeature: PlayerFeature {
     @discardableResult
     func quickLoad() -> Bool {
         let game = context.game()
-        if PlayAssist.supports(game) {
+        if PlayAssist.statesForQuick(game) {
             assist.quickLoad()
             return true
         }
@@ -245,9 +245,9 @@ final class GamePanelModel: ObservableObject {
     var isRPG: Bool { game.engine.isRPGMaker }
     var isWeb: Bool { game.engine.isWebGame }
     /// 9.6.0: Ren'Py and TyranoScript use their own quick slot for Quick Save / Quick Load.
-    var engineQuick: Bool { !supportsStates && WebToolsFeature.hasEngineQuickSlot(game) }
+    var engineQuick: Bool { !PlayAssist.statesForQuick(game) && WebToolsFeature.hasEngineQuickSlot(game) }
     var canQuickSave: Bool { supportsStates || engineQuick }
-    var canQuickLoad: Bool { supportsStates ? hasQuick : engineQuick }
+    var canQuickLoad: Bool { engineQuick ? true : hasQuick }
     /// 9.6.0: Pause and Game Speed for every web-view game; RPG Maker MV/MZ through their own runtime.
     var hasPlayback: Bool { isWeb || isRPG }
     var speedChoices: [Double] { isRPG ? [1, 2, 3, 4, 6, 9] : [0.5, 1, 2, 3, 4] }
@@ -292,6 +292,22 @@ final class GamePanelModel: ObservableObject {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 hasQuick = true
                 say("Quick saved")
+            }
+        }
+    }
+
+    /// 9.9.0: a manual NexPlay state for engines whose Quick Save is their own slot (Ren'Py, TyranoScript).
+    func saveStateNow() {
+        guard let assist = panel?.assist else { return }
+        Task { @MainActor in
+            working = true
+            let error = await assist.capture(kind: .manual)
+            working = false
+            if let error {
+                say(error)
+            } else {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                say("State saved")
             }
         }
     }
@@ -640,10 +656,15 @@ struct GamePanelView: View {
         .buttonStyle(NexPrimaryButtonStyle())
         quickRow
         if model.supportsStates {
-            NexMenuSection("Saves") {
-                NexMenuRow(title: "Quick Save", symbol: "bolt.circle", enabled: !model.working) { model.quickSave() }
-                NexMenuRow(title: "Quick Load", detail: model.hasQuick ? nil : "No quick save yet",
-                           symbol: "bolt.horizontal.circle", enabled: model.hasQuick && !model.working) { model.quickLoad() }
+            NexMenuSection(model.engineQuick ? "Save States" : "Saves") {
+                if model.engineQuick {
+                    NexMenuRow(title: "Save State Now", detail: "NexPlay's own state, with a picture", symbol: "camera.viewfinder",
+                               enabled: !model.working) { model.saveStateNow() }
+                } else {
+                    NexMenuRow(title: "Quick Save", symbol: "bolt.circle", enabled: !model.working) { model.quickSave() }
+                    NexMenuRow(title: "Quick Load", detail: model.hasQuick ? nil : "No quick save yet",
+                               symbol: "bolt.horizontal.circle", enabled: model.hasQuick && !model.working) { model.quickLoad() }
+                }
                 if let auto = model.lastAuto {
                     NexMenuRow(title: "Continue Where You Left Off", detail: "Saved \(SaveStatesView.ago(Int(-auto.date.timeIntervalSinceNow)))",
                                symbol: "clock.arrow.circlepath", enabled: !model.working) { model.loadAuto(auto) }

@@ -15,7 +15,138 @@ import WebKit
 enum PlayAssist {
     /// Engines with save states.
     static func supports(_ game: Game) -> Bool {
-        game.engine.isRPGMaker || game.engine == .twine
+        game.engine.isRPGMaker || game.engine == .twine || game.engine == .tyrano || game.engine == .renpy
+    }
+
+    /// 9.9.0: TyranoScript save states: Tyrano's own snapshot (kag.menu.snapSave without a thumbnail, the data its
+    /// save slots hold) as JSON, loaded back with kag.menu.loadGameData like its Load screen. The game's own pending
+    /// snapshot is put back so its next save isn't ours.
+    static let tyranoScript = #"""
+    (function () {
+        if (window.__nexAssist) return;
+        var A = window.__nexAssist = {};
+        function kag() {
+            var T = window.TYRANO;
+            return T && T.kag && T.kag.menu && T.kag.stat && typeof T.kag.menu.snapSave === 'function' ? T.kag : null;
+        }
+        function fail(text) { return JSON.stringify({ ok: false, error: text }); }
+        A.setOptions = function () { return 'ok'; };
+        A.capture = function () {
+            var K = kag();
+            if (!K) return fail('TyranoScript is still starting.');
+            try {
+                var old = K.menu.snap;
+                var title = K.stat.current_save_str || '';
+                K.menu.snapSave(title, function () {}, 'false');
+                var snap = K.menu.snap;
+                K.menu.snap = old;
+                if (!snap || !snap.stat) return fail('The game could not be captured here.');
+                var where = '';
+                try { where = String(snap.title || K.stat.current_scenario || ''); } catch (e) {}
+                return JSON.stringify({ ok: true, data: JSON.stringify(snap), map: where, playtime: '', leader: '', level: 0, shot: '' });
+            } catch (e) { return fail('TyranoScript: ' + String((e && e.message) || e)); }
+        };
+        A.restore = function (data) {
+            var K = kag();
+            if (!K || typeof K.menu.loadGameData !== 'function') return 'TyranoScript is still starting.';
+            try {
+                var snap = JSON.parse(data);
+                var next = 'no';
+                if (snap.stat && snap.stat.load_auto_next === true) { snap.stat.load_auto_next = false; next = 'yes'; }
+                K.menu.loadGameData(snap, { auto_next: next });
+                return 'ok';
+            } catch (e) { return 'TyranoScript: ' + String((e && e.message) || e); }
+        };
+        A.rewindList = function () { return '[]'; };
+        A.rewindTo = function () { return 'Rewind is not available in TyranoScript games.'; };
+        A.logJSON = function () { return '[]'; };
+    })();
+    """#
+
+    /// 9.9.0: Ren'Py save states: Ren'Py saves itself (renpy.save into a hidden slot, the same file its Save screen
+    /// writes), NexPlay keeps the file's bytes, and loading writes them back and runs renpy.load through the
+    /// _nexplay_run screen like a button press (RenPyRuntime.webCompat). Works on Ren'Py 7 and 8.
+    static let renpyScript = #"""
+    (function () {
+        if (window.__nexAssist) return;
+        var A = window.__nexAssist = {};
+        var CAPTURE = [
+            'try:',
+            '    import os, base64',
+            '    if renpy.store.main_menu:',
+            '        raise Exception("Start or load a game first.")',
+            '    for _n in os.listdir(renpy.config.savedir):',
+            '        if _n.startswith("_nexstate"):',
+            '            os.remove(os.path.join(renpy.config.savedir, _n))',
+            '    try:',
+            '        renpy.take_screenshot()',
+            '    except Exception:',
+            '        pass',
+            '    renpy.save("_nexstate", extra_info="NexPlay state")',
+            '    _nex_files = [n for n in os.listdir(renpy.config.savedir) if n.startswith("_nexstate") and n.endswith(".save")]',
+            '    if not _nex_files:',
+            '        raise Exception("Ren\'Py did not write the state.")',
+            '    with open(os.path.join(renpy.config.savedir, _nex_files[0]), "rb") as _f:',
+            '        _nex_data = base64.b64encode(_f.read())',
+            '    if not isinstance(_nex_data, str):',
+            '        _nex_data = _nex_data.decode("ascii")',
+            '    _nex_where = ""',
+            '    try:',
+            '        _nex_where = str(renpy.store.save_name or "")',
+            '    except Exception:',
+            '        pass',
+            '    try:',
+            '        renpy.unlink_save("_nexstate")',
+            '    except Exception:',
+            '        pass',
+            '    result = "ok:" + _nex_where.replace("|", "/") + "|" + _nex_files[0] + "|" + _nex_data',
+            'except Exception as e:',
+            '    result = "error:" + str(e)'
+        ].join('\n');
+        function restoreCode(name, b64) {
+            return [
+                'try:',
+                '    import os, base64',
+                '    with open(os.path.join(renpy.config.savedir, ' + JSON.stringify(name) + '), "wb") as _f:',
+                '        _f.write(base64.b64decode(' + JSON.stringify(b64) + '))',
+                '    try:',
+                '        renpy.loadsave.location.scan()',
+                '    except Exception:',
+                '        pass',
+                '    renpy.show_screen("_nexplay_run", renpy.store.Function(renpy.load, "_nexstate"))',
+                '    renpy.restart_interaction()',
+                '    result = "ok"',
+                'except Exception as e:',
+                '    result = "Ren\'Py: " + str(e)'
+            ].join('\n');
+        }
+        A.setOptions = function () { return 'ok'; };
+        A.capture = async function () {
+            if (typeof renpy_exec !== 'function') return JSON.stringify({ ok: false, error: "Ren'Py is still starting. Wait for the main menu." });
+            var out = String(await renpy_exec(CAPTURE));
+            if (out.indexOf('ok:') !== 0) return JSON.stringify({ ok: false, error: out.replace(/^error:/, '') || "Ren'Py didn't answer." });
+            var rest = out.slice(3);
+            var a = rest.indexOf('|'), b = rest.indexOf('|', a + 1);
+            var where = rest.slice(0, a), name = rest.slice(a + 1, b), data = rest.slice(b + 1);
+            return JSON.stringify({ ok: true, data: name + '|' + data, map: where, playtime: '', leader: '', level: 0, shot: '' });
+        };
+        A.restore = async function (payload) {
+            if (typeof renpy_exec !== 'function') return "Ren'Py is still starting.";
+            var cut = payload.indexOf('|');
+            if (cut < 0) return 'This state is damaged.';
+            var out = String(await renpy_exec(restoreCode(payload.slice(0, cut), payload.slice(cut + 1))));
+            return out;
+        };
+        A.rewindList = function () { return '[]'; };
+        A.rewindTo = function () { return "Rewind is not available in Ren'Py games. Use Step Back."; };
+        A.logJSON = function () { return '[]'; };
+    })();
+    """#
+
+    /// Ren'Py and TyranoScript keep their own quick slot for Quick Save / Quick Load (shown in the game's Load
+    /// screen); NexPlay's states are the extra Save States there.
+    static func statesForQuick(_ game: Game) -> Bool {
+        supports(game) && game.engine != .tyrano && game.engine != .renpy
     }
 
     /// SugarCube save states and history. Harlowe/Snowman stories have no save API, so they get a clear message.
@@ -543,6 +674,12 @@ final class PlayAssistFeature: PlayerFeature {
         if game.engine == .twine {
             return [WKUserScript(source: PlayAssist.twineScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)]
         }
+        if game.engine == .tyrano {
+            return [WKUserScript(source: PlayAssist.tyranoScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)]
+        }
+        if game.engine == .renpy {
+            return [WKUserScript(source: PlayAssist.renpyScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)]
+        }
         return []
     }
 
@@ -633,7 +770,11 @@ final class PlayAssistFeature: PlayerFeature {
         guard context.webView != nil else { return "The game isn't running." }
         capturing = true
         defer { capturing = false }
-        guard let text = await context.evaluateString("window.__nexAssist ? window.__nexAssist.capture(true) : ''"), !text.isEmpty,
+        // 9.9.0: awaited, so engines whose capture is asynchronous (Ren'Py) work too.
+        let answer = try? await context.webView?.callAsyncJavaScript(
+            "return window.__nexAssist ? String(await window.__nexAssist.capture(true)) : '';",
+            arguments: [:], in: nil, contentWorld: .page)
+        guard let text = answer as? String, !text.isEmpty,
               let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else {
             return "Save states aren't ready yet. Wait for the game's title screen."
         }
