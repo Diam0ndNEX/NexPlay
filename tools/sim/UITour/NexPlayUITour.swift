@@ -97,8 +97,9 @@ final class NexPlayUITour: XCTestCase {
     private func back() {
         // Close first: a game page panel has Close and the page behind it has Back.
         for label in ["Close", "Done", "Back to the game", "Back"] {
-            let b = app.buttons[label].firstMatch
-            if b.exists, b.isHittable { b.tap(); wait(0.8); return }
+            // 10.0.2: like tap(), any hittable match (the game page's Back has a hidden twin).
+            let all = app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+            if let b = all.first(where: { $0.isHittable }) { b.tap(); wait(0.8); return }
         }
         let nav = app.navigationBars.buttons.element(boundBy: 0)
         if nav.exists, nav.isHittable { nav.tap(); wait(0.8); return }
