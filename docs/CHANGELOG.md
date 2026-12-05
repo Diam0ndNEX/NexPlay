@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.12.0: Settings › Diagnostics › Device Test: one tap runs the self-test, tries to turn JIT on, checks the Windows engine and packs every log into one ZIP to send. CLAUDE.md's "not built" list corrected (web game scaling and machine translation exist since 8.18.0).**
+
 **9.11.0: sync between iPhone and iPad. Settings › Import & Backup › Sync Between Devices: pick the same folder on both (iCloud Drive works; NexPlay keeps a bookmark, no iCloud entitlement). Save files of RPG Maker games (newer file wins, local saves backed up first) and NexPlay save states of every engine (merged, nothing lost) are kept in step for games with the same name and engine; automatically when NexPlay opens and when you leave a game, or with Sync Now. Games are not copied. Not compiled here; the merge rules were checked by reading only.**
 
 **9.10.0: save states for RPG Maker XP, VX and VX Ace. A preloaded Ruby script (states.rb) answers NexPlay's commands from Graphics.update and saves/loads with the game's own save code, so a state holds what a save file holds (the save counter isn't changed). The in-game panel has a Save States section (Quick Save, Quick Load, Save State, the last 6 states with load confirm); on-screen and controller Quick Save/Quick Load buttons work (they only logged "not available" before). Messages appear as a toast over the game. Tested with Ruby stubs for the Ace and XP shapes (save, counter kept, load restores, refused off the map); not on a real RGSS game yet. Also: the call-depth trace check counted preload scripts (2 now) instead of looking for mkxp-trace.rb.**

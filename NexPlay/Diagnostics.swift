@@ -251,6 +251,7 @@ struct DiagnosticsView: View {
         let memory = DeviceInfo.hasEntitlement(Entitlement.increasedMemory)
         let address = DeviceInfo.hasEntitlement(Entitlement.extendedVA)
         return NexForm {
+            DeviceTestSection()
             SelfTestSection(results: $selfTest)
 
             Section {
