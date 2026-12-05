@@ -273,9 +273,9 @@ struct SyncSettingsSection: View {
 
     var body: some View {
         Section {
-            if let folder {
+            if let name = folder {
                 HStack {
-                    Label(folder, systemImage: "folder.fill")
+                    Label(name, systemImage: "folder.fill")
                     Spacer()
                     Button("Change") { pick() }
                 }

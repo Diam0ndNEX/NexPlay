@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**9.12.1: build fix: the sync settings row shadowed its `folder` state with `if let folder`.**
+
 **9.12.0: Settings › Diagnostics › Device Test: one tap runs the self-test, tries to turn JIT on, checks the Windows engine and packs every log into one ZIP to send. CLAUDE.md's "not built" list corrected (web game scaling and machine translation exist since 8.18.0).**
 
 **9.11.0: sync between iPhone and iPad. Settings › Import & Backup › Sync Between Devices: pick the same folder on both (iCloud Drive works; NexPlay keeps a bookmark, no iCloud entitlement). Save files of RPG Maker games (newer file wins, local saves backed up first) and NexPlay save states of every engine (merged, nothing lost) are kept in step for games with the same name and engine; automatically when NexPlay opens and when you leave a game, or with Sync Now. Games are not copied. Not compiled here; the merge rules were checked by reading only.**
