@@ -16,11 +16,24 @@ final class GameLog {
     /// that ran last and the one before it).
     static var fileURL: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("NexPlay-game.log") }
     static var previousFileURL: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("NexPlay-game.prev.log") }
+    /// 10.0.3: the logs of the five games before the current one are kept (two were too few: playing two other
+    /// games after a problem pushed its log out before the owner could send it). 1 = previousFileURL.
+    static let keptPrevious = 5
+    static func olderFileURL(_ number: Int) -> URL {
+        if number <= 1 { return previousFileURL }
+        return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("NexPlay-game.prev\(number).log")
+    }
     private var handle: FileHandle?
 
     init() {
         let fm = FileManager.default
-        try? fm.removeItem(at: GameLog.previousFileURL)
+        try? fm.removeItem(at: GameLog.olderFileURL(GameLog.keptPrevious))
+        var number = GameLog.keptPrevious - 1
+        while number >= 1 {
+            try? fm.moveItem(at: GameLog.olderFileURL(number), to: GameLog.olderFileURL(number + 1))
+            number -= 1
+        }
         try? fm.moveItem(at: GameLog.fileURL, to: GameLog.previousFileURL)
         fm.createFile(atPath: GameLog.fileURL.path, contents: nil)
         handle = try? FileHandle(forWritingTo: GameLog.fileURL)

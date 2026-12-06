@@ -334,6 +334,41 @@ enum PlayAssist {
                     level: m.level, shot: withShot ? shot() : '', cost: A.cost || 0, sideEffect: A.sideEffect || '' });
             } catch (e) { return JSON.stringify({ ok: false, error: String((e && e.message) || e) }); }
         };
+        // 10.0.3: a state loads the way the game's own Load screen does: the current scene (map, battle, menu) ends
+        // first, then a small scene of NexPlay's swaps in the saved data, then the map starts. Before, the data was
+        // swapped under the running scene: a battle stayed on screen with the loaded party, and a busy map kept
+        // updating the loaded events against the old map's data until it let go (errors in some games).
+        function applySaved(saved) {
+            DataManager.createGameObjects();
+            DataManager.extractSaveContents(saved);
+            if (DataManager.correctDataErrors) DataManager.correctDataErrors();
+            if ($gameSystem.onAfterLoad) $gameSystem.onAfterLoad();
+            if (typeof Scene_Load !== 'undefined' && Scene_Load.prototype.reloadMapIfUpdated) {
+                Scene_Load.prototype.reloadMapIfUpdated.call(SceneManager._scene);
+            }
+        }
+        function NexLoadScene() { this.initialize.apply(this, arguments); }
+        NexLoadScene.prototype = Object.create(Scene_Base.prototype);
+        NexLoadScene.prototype.constructor = NexLoadScene;
+        NexLoadScene.prototype.create = function () {
+            Scene_Base.prototype.create.call(this);
+            var job = A.pending;
+            A.pending = null;
+            if (!job) return;
+            try { if (typeof BattleManager !== 'undefined' && BattleManager.initMembers) BattleManager.initMembers(); } catch (e) {}
+            try {
+                applySaved(job.saved);
+                note('loaded the state');
+            } catch (e) {
+                note('loading the state failed (' + String((e && e.message) || e) + '); back to where you were');
+                try { if (job.backup) applySaved(JsonEx.parse(job.backup)); } catch (e2) {}
+            }
+            if (SceneManager._stack) SceneManager._stack = [];
+        };
+        NexLoadScene.prototype.start = function () {
+            Scene_Base.prototype.start.call(this);
+            SceneManager.goto(Scene_Map);
+        };
         A.restore = function (data) {
             try {
                 if (!ready() || booting()) return 'The game is still starting.';
@@ -341,16 +376,14 @@ enum PlayAssist {
                 var saved = JsonEx.parse(data);
                 // Keep where we are, so the load can be undone with Rewind.
                 try { if (!problem()) remember((meta().map || 'Map') + ' (before load)'); } catch (e) {}
+                var backup = '';
+                try { backup = JsonEx.stringify(DataManager.makeSaveContents()); } catch (e) {}
                 try { if (AudioManager.stopMe) AudioManager.stopMe(); } catch (e) {}
-                DataManager.createGameObjects();
-                DataManager.extractSaveContents(saved);
-                if (DataManager.correctDataErrors) DataManager.correctDataErrors();
-                if ($gameSystem.onAfterLoad) $gameSystem.onAfterLoad();
-                if (typeof Scene_Load !== 'undefined' && Scene_Load.prototype.reloadMapIfUpdated) {
-                    Scene_Load.prototype.reloadMapIfUpdated.call(SceneManager._scene);
-                }
-                if (SceneManager._stack) SceneManager._stack = [];
-                SceneManager.goto(Scene_Map);
+                A.pending = { saved: saved, backup: backup };
+                SceneManager.goto(NexLoadScene);
+                // The scene on screen may say it is busy (a window closing, a battle running): it ends now anyway.
+                var current = SceneManager._scene;
+                if (current) current.isBusy = function () { return false; };
                 A.last = Date.now();
                 return 'ok';
             } catch (e) { return String((e && e.message) || e); }

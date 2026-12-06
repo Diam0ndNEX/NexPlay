@@ -180,7 +180,12 @@ enum SelfTest {
             }
         }
         // 8.8.2: the Game Log of the game that ran last and the one before (native engines: Godot, Ren'Py, RPG Maker, web).
-        for (name, file) in [("game-log.txt", GameLog.fileURL), ("game-log.prev.txt", GameLog.previousFileURL)] {
+        // 10.0.3: and the four before those (game-log.prev2.txt ... prev5.txt).
+        var gameLogs: [(String, URL)] = [("game-log.txt", GameLog.fileURL), ("game-log.prev.txt", GameLog.previousFileURL)]
+        for number in 2...GameLog.keptPrevious {
+            gameLogs.append(("game-log.prev\(number).txt", GameLog.olderFileURL(number)))
+        }
+        for (name, file) in gameLogs {
             if let data = tail(of: file, bytes: 500_000), !data.isEmpty {
                 try writer.add(name: name, data: data)
             }
