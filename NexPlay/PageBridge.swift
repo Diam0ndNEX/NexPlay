@@ -626,9 +626,17 @@ enum PageScripts {
                 if ((tries || 0) < 400) setTimeout(function () { hookAudioErrors((tries || 0) + 1); }, 50);
                 return;
             }
-            var attempts = {};
+            // 10.1.2: tries are counted per sound object, so the next time the game plays that music it gets new tries.
             function skip(webAudio, url) {
-                note('sound skipped, it can\'t be loaded: ' + url);
+                var real = '';
+                try { real = webAudio._realUrl ? webAudio._realUrl() : url; } catch (e) { real = url; }
+                note('sound skipped for now, it can\'t be loaded: ' + url + (real && real !== url ? ' (file ' + real + ')' : ''));
+                // Why: is the file there at all? (A missing file can't play; a file that is there didn't decode.)
+                try {
+                    fetch(real || url, { method: 'HEAD' }).then(function (r) {
+                        note('sound file ' + (real || url) + ': ' + (r.ok ? 'present (' + (r.headers.get('content-length') || '?') + ' bytes), it did not decode' : 'missing (' + r.status + ')'));
+                    }, function () {});
+                } catch (e) {}
                 try { webAudio.stop(); } catch (e) {}
                 webAudio._isError = false;
                 webAudio._hasError = false;
@@ -638,8 +646,8 @@ enum PageScripts {
                 // MZ: checkErrors -> throwLoadError(webAudio) -> the Retry screen.
                 AudioManager.throwLoadError = function (webAudio) {
                     var url = String((webAudio && webAudio.url) || (webAudio && webAudio._url) || '');
-                    attempts[url] = (attempts[url] || 0) + 1;
-                    if (attempts[url] <= 1 && webAudio && typeof webAudio.retry === 'function') {
+                    webAudio._nexTries = (webAudio._nexTries || 0) + 1;
+                    if (webAudio._nexTries <= 2 && typeof webAudio.retry === 'function') {
                         note('a sound didn\'t load, trying again: ' + url);
                         webAudio._isError = false;
                         try { webAudio.retry(); } catch (e) { skip(webAudio, url); }
