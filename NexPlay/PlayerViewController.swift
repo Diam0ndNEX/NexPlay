@@ -150,6 +150,7 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
             Task { @MainActor in self?.gameLog.add(text) }
         })
         handler.overlay = ModStore.overlay(for: game)
+        for line in ModStore.summary(for: game) { gameLog.add(line) }
         config.setURLSchemeHandler(handler, forURLScheme: NexSchemeHandler.scheme)
         config.websiteDataStore = DataStores.store(for: game)
         config.allowsInlineMediaPlayback = true

@@ -407,7 +407,19 @@ enum ModStore {
             try fm.copyItem(at: source, to: target)
         } else if ext == "zip" {
             try fm.createDirectory(at: target, withIntermediateDirectories: true)
-            try fm.unzipItem(at: source, to: target)
+            do {
+                try fm.unzipItem(at: source, to: target)
+            } catch {
+                // 10.1.0: names that aren't UTF-8 (Japanese mods) and ZIPs ZIPFoundation can't read go through libarchive.
+                try? fm.removeItem(at: target)
+                try fm.createDirectory(at: target, withIntermediateDirectories: true)
+                try ArchiveExtractor.extract(source, to: target, cancel: ImportCancel(), status: { _ in })
+            }
+            GameScanner.tidy(target)
+        } else if ModStore.archiveExtensions.contains(ext) {
+            // 10.1.0: mods shipped as 7z, RAR, TAR...
+            try fm.createDirectory(at: target, withIntermediateDirectories: true)
+            try ArchiveExtractor.extract(source, to: target, cancel: ImportCancel(), status: { _ in })
             GameScanner.tidy(target)
         } else if ext == "js" {
             let plugins = target.appendingPathComponent("js/plugins", isDirectory: true)
@@ -418,24 +430,98 @@ enum ModStore {
             throw ImportError.unsupported(ext)
         }
         flatten(target)
+        let count = SaveArchive.files(in: target).count
+        AppLog.log("mod: added \(name) (\(count) files) for \(game?.name ?? "every game")")
         return name
     }
 
-    /// A mod packed as "<Mod>/www/js/..." or "<Mod>/<Mod>/js/..." is moved up so its files start at js/, img/...
+    /// 10.1.0: archive types a mod can come in besides ZIP.
+    static let archiveExtensions: Set<String> = ["7z", "rar", "tar", "gz", "tgz", "xz", "bz2"]
+
+    /// Folders RPG Maker games keep their files in.
+    private static let gameFolders: Set<String> = ["js", "img", "audio", "data", "fonts", "movies", "css", "icon", "effects"]
+
+    /// 10.1.0: the folder inside a mod whose layout matches the game's: the shallowest folder (up to 5 levels down)
+    /// that holds js/, img/, data/... directly. "<Mod>/www/js", "<Mod>/<Mod>/www/data" and a readme or Game.exe
+    /// beside the files all work. The mod folder itself when nothing matches.
+    static func contentRoot(of mod: URL) -> URL {
+        let fm = FileManager.default
+        var level: [URL] = [mod]
+        for _ in 0..<6 {
+            var next: [URL] = []
+            for folder in level {
+                let kids = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey],
+                                                         options: [.skipsHiddenFiles])) ?? [])
+                    .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+                    .filter { $0.lastPathComponent != "__MACOSX" }
+                    .sorted { $0.lastPathComponent < $1.lastPathComponent }
+                if kids.contains(where: { gameFolders.contains($0.lastPathComponent.lowercased()) }) { return folder }
+                next += kids
+            }
+            if next.isEmpty { break }
+            level = next
+        }
+        return mod
+    }
+
+    /// A mod packed as "<Mod>/www/js/...", "<Mod>/<Mod>/js/..." or with extra files around is moved up so its
+    /// files start at js/, img/... (10.1.0: any depth up to 5, extra files beside the folders are left out).
+    /// Loose .js files with no js/ folder become plugin files in js/plugins.
     private static func flatten(_ folder: URL) {
         let fm = FileManager.default
-        for _ in 0..<2 {
-            let kids = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [])
-            let known = ["js", "img", "audio", "data", "fonts", "movies", "css", "icon", "effects"]
-            if kids.contains(where: { known.contains($0.lastPathComponent.lowercased()) }) { return }
-            guard kids.count == 1, let only = kids.first,
-                  (try? only.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return }
-            let inner = (try? fm.contentsOfDirectory(at: only, includingPropertiesForKeys: nil)) ?? []
-            for item in inner {
-                try? fm.moveItem(at: item, to: folder.appendingPathComponent(item.lastPathComponent))
+        let root = contentRoot(of: folder)
+        if root.standardizedFileURL.path != folder.standardizedFileURL.path {
+            let holding = folder.deletingLastPathComponent().appendingPathComponent(".nexplay-mod-\(UUID().uuidString)", isDirectory: true)
+            do {
+                try fm.moveItem(at: root, to: holding)
+                try fm.removeItem(at: folder)
+                try fm.moveItem(at: holding, to: folder)
+            } catch {
+                AppLog.log("mod: couldn't move \(folder.lastPathComponent)'s files up: \(error.localizedDescription)")
             }
-            try? fm.removeItem(at: only)
+            return
         }
+        let kids = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        if kids.contains(where: { gameFolders.contains($0.lastPathComponent.lowercased()) }) { return }
+        let scripts = kids.filter { $0.pathExtension.lowercased() == "js" }
+        guard !scripts.isEmpty else { return }
+        let plugins = folder.appendingPathComponent("js/plugins", isDirectory: true)
+        try? fm.createDirectory(at: plugins, withIntermediateDirectories: true)
+        for script in scripts {
+            if script.lastPathComponent.lowercased() == "plugins.js" {
+                try? fm.moveItem(at: script, to: folder.appendingPathComponent("js/plugins.js"))
+            } else {
+                try? fm.moveItem(at: script, to: plugins.appendingPathComponent(script.lastPathComponent))
+            }
+        }
+        if !fm.fileExists(atPath: folder.appendingPathComponent("js/plugins.js").path) {
+            try? Data().write(to: folder.appendingPathComponent(".nexplay-plugin"))
+        }
+    }
+
+    /// 10.1.0: one line per active mod for the game log at game start: how many of its files replace a game file,
+    /// how many are new, and a warning when none match (wrong folder layout).
+    static func summary(for game: Game) -> [String] {
+        let mods = active(for: game)
+        guard !mods.isEmpty else { return [] }
+        let gameRoot = Paths.folder(for: game)
+        let entryFolder = (game.entry as NSString).deletingLastPathComponent
+        let base = entryFolder.isEmpty ? gameRoot : gameRoot.appendingPathComponent(entryFolder, isDirectory: true)
+        let fm = FileManager.default
+        var lines: [String] = []
+        for mod in mods {
+            let root = contentRoot(of: mod.url)
+            let files = SaveArchive.files(in: root).filter { !$0.relative.hasPrefix(".nexplay") }
+            let replacing = files.filter { fm.fileExists(atPath: base.appendingPathComponent($0.relative).path) }.count
+            var line = "mod \(mod.name)\(mod.isGlobal ? " (global)" : ""): \(files.count) files, \(replacing) replace game files"
+            if mod.isPlugin {
+                line += ", plugin"
+            } else if replacing == 0, let first = files.first {
+                line += ". None of them is in the game: check the mod's folders (first file: \(first.relative))"
+            }
+            lines.append(line)
+        }
+        return lines
     }
 
     /// Lowercased path relative to the game folder -> the mod file that replaces or adds it. Built once at
@@ -448,7 +534,8 @@ enum ModStore {
         var map: [String: String] = [:]
         // Lowest priority first, so higher-priority mods overwrite.
         for mod in mods.reversed() {
-            for file in SaveArchive.files(in: mod.url) where !file.relative.hasPrefix(".nexplay") {
+            // 10.1.0: mods added before their folders were tidied still line up.
+            for file in SaveArchive.files(in: contentRoot(of: mod.url)) where !file.relative.hasPrefix(".nexplay") {
                 map[prefix + file.relative.lowercased()] = file.url.path
             }
         }

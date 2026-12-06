@@ -959,7 +959,8 @@ struct ModsView: View {
     }
 
     private func pickModFiles() {
-        var types: [UTType] = [.zip, .javaScript]
+        // 10.1.0: 7z and RAR mods too.
+        var types: [UTType] = [.zip, .javaScript, .archive]
         if let js = UTType(filenameExtension: "js") { types.append(js) }
         ImportPicker.pickCopy(types: types, multiple: true) { urls in add(urls) }
     }
@@ -982,7 +983,7 @@ struct ModsView: View {
             }
             reload()
             if !failed.isEmpty {
-                message = "Couldn't add: \(failed.joined(separator: ", ")). Mods are folders, ZIPs or .js files."
+                message = "Couldn't add: \(failed.joined(separator: ", ")). Mods are folders, ZIP/7z/RAR archives or .js files."
             } else if !added.isEmpty {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             }
