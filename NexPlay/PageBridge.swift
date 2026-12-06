@@ -267,6 +267,28 @@ enum PageScripts {
         window.addEventListener('unhandledrejection', function (e) {
             if (allowed()) send('unhandled rejection: ' + e.reason);
         });
+        // 10.1.1: RPG Maker MV/MZ catch errors in the game loop themselves and only draw them on their error screen
+        // (MZ writes nothing to the console), so the game log stayed empty while the game showed an error. Every
+        // error screen is logged with its message and the first lines of the call stack.
+        var hooked = false, tries = 0;
+        function hookErrorScreen() {
+            if (hooked || ++tries > 240) return;
+            var G = window.Graphics;
+            if (!G || typeof G.printError !== 'function') { setTimeout(hookErrorScreen, 250); return; }
+            hooked = true;
+            var original = G.printError;
+            G.printError = function (name, message, error) {
+                try {
+                    var line = 'game error screen: ' + name + ': ' + message;
+                    var stack = error && error.stack ? String(error.stack).split('\n').slice(0, 8).join(' | ') : '';
+                    if (stack) line += ' | ' + stack;
+                    try { if (window.SceneManager && SceneManager._scene) line += ' | scene: ' + SceneManager._scene.constructor.name; } catch (e2) {}
+                    send(line.slice(0, 2000));
+                } catch (e) {}
+                return original.apply(this, arguments);
+            };
+        }
+        hookErrorScreen();
     })();
     """#
 
@@ -401,7 +423,17 @@ enum PageScripts {
                     nativeOgg = true;
                     self._onDecode(buffer);
                 }, function () {
-                    if (nativeOgg === true) { self._onError(); return; }
+                    if (nativeOgg === true) {
+                        // 10.1.1: WebKit decodes this game's other .ogg files but not this one: MZ's own decoder
+                        // gets a try at this file before the game shows "Failed to load".
+                        note('WebKit can\'t decode ' + String(self._url || '') + ': trying RPG Maker MZ\'s own decoder');
+                        try {
+                            self._destroyDecoder();
+                            self._createDecoder();
+                            if (self._data) self._decoder.send(self._readableBuffer(), self._isLoaded);
+                        } catch (e) { self._onError(); }
+                        return;
+                    }
                     if (nativeOgg !== false) note('this browser can\'t decode Ogg Vorbis: using RPG Maker MZ\'s own decoder');
                     nativeOgg = false;
                     try {
@@ -583,6 +615,44 @@ enum PageScripts {
                         playMZ.call(self, alt);
                         if (self._element) self._element.onerror = function () { note('video skipped'); try { self._loading = false; self._onEnd(); } catch (e) {} };
                     }, function () { try { self._loading = false; self._onEnd(); } catch (e) {} });
+                };
+            }
+        })();
+        // 10.1.1: a sound that won't load (missing, cut short or in a format iOS can't decode) stopped the whole game on
+        // RPG Maker's "Failed to load ... .ogg" screen. It is tried once more; if it fails again it is skipped (the game
+        // goes on without it) and its name goes to the game log.
+        (function hookAudioErrors(tries) {
+            if (typeof AudioManager === 'undefined' || typeof WebAudio === 'undefined') {
+                if ((tries || 0) < 400) setTimeout(function () { hookAudioErrors((tries || 0) + 1); }, 50);
+                return;
+            }
+            var attempts = {};
+            function skip(webAudio, url) {
+                note('sound skipped, it can\'t be loaded: ' + url);
+                try { webAudio.stop(); } catch (e) {}
+                webAudio._isError = false;
+                webAudio._hasError = false;
+                webAudio._nexSkipped = true;
+            }
+            if (typeof AudioManager.throwLoadError === 'function') {
+                // MZ: checkErrors -> throwLoadError(webAudio) -> the Retry screen.
+                AudioManager.throwLoadError = function (webAudio) {
+                    var url = String((webAudio && webAudio.url) || (webAudio && webAudio._url) || '');
+                    attempts[url] = (attempts[url] || 0) + 1;
+                    if (attempts[url] <= 1 && webAudio && typeof webAudio.retry === 'function') {
+                        note('a sound didn\'t load, trying again: ' + url);
+                        webAudio._isError = false;
+                        try { webAudio.retry(); } catch (e) { skip(webAudio, url); }
+                        return;
+                    }
+                    skip(webAudio, url);
+                };
+            }
+            if (typeof AudioManager.checkWebAudioError === 'function') {
+                // MV: checkWebAudioError throws "Failed to load: <url>".
+                AudioManager.checkWebAudioError = function (webAudio) {
+                    if (!webAudio || webAudio._nexSkipped || !webAudio.isError || !webAudio.isError()) return;
+                    skip(webAudio, String(webAudio._url || webAudio.url || ''));
                 };
             }
         })();
