@@ -511,9 +511,12 @@ enum ModStore {
         var lines: [String] = []
         for mod in mods {
             let root = contentRoot(of: mod.url)
-            let files = SaveArchive.files(in: root).filter { !$0.relative.hasPrefix(".nexplay") }
+            let everything = SaveArchive.files(in: root).filter { !$0.relative.hasPrefix(".nexplay") }
+            let files = everything.filter { !isSaveFile($0.relative) }
+            let saves = everything.count - files.count
             let replacing = files.filter { fm.fileExists(atPath: base.appendingPathComponent($0.relative).path) }.count
             var line = "mod \(mod.name)\(mod.isGlobal ? " (global)" : ""): \(files.count) files, \(replacing) replace game files"
+            if saves > 0 { line += ", \(saves) save files left out (the game keeps its own saves)" }
             if mod.isPlugin {
                 line += ", plugin"
             } else if replacing == 0, let first = files.first {
@@ -535,11 +538,20 @@ enum ModStore {
         // Lowest priority first, so higher-priority mods overwrite.
         for mod in mods.reversed() {
             // 10.1.0: mods added before their folders were tidied still line up.
-            for file in SaveArchive.files(in: contentRoot(of: mod.url)) where !file.relative.hasPrefix(".nexplay") {
+            for file in SaveArchive.files(in: contentRoot(of: mod.url))
+            where !file.relative.hasPrefix(".nexplay") && !isSaveFile(file.relative) {
                 map[prefix + file.relative.lowercased()] = file.url.path
             }
         }
         return { path in map[path] }
+    }
+
+    /// 10.1.5: save files inside a mod (save/, *.rpgsave, *.rmmzsave) are never laid over the game. The game writes
+    /// its saves into its own folder, but reads went to the mod's copy, so new saves seemed not to stick.
+    static func isSaveFile(_ relative: String) -> Bool {
+        let lower = relative.lowercased()
+        if lower.hasPrefix("save/") || lower.contains("/save/") { return true }
+        return lower.hasSuffix(".rpgsave") || lower.hasSuffix(".rmmzsave")
     }
 
     /// Plugin names (file names without .js) of single-file plugin mods, to append to js/plugins.js.
