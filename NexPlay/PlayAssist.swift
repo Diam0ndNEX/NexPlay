@@ -761,7 +761,7 @@ final class PlayAssistFeature: PlayerFeature {
     private func applyOptions() {
         guard supported else { return }
         let current = options
-        let script = "window.__nexAssist && window.__nexAssist.setOptions({instant: \(current.instantText), auto: \(current.autoAdvance), rewind: \(current.rewind)})"
+        let script = "try { window.__nexAssist && window.__nexAssist.setOptions && window.__nexAssist.setOptions({instant: \(current.instantText), auto: \(current.autoAdvance), rewind: \(current.rewind)}) } catch (e) {}"
         context.evaluate(script)
     }
 
@@ -821,7 +821,7 @@ final class PlayAssistFeature: PlayerFeature {
         defer { capturing = false }
         // 9.9.0: awaited, so engines whose capture is asynchronous (Ren'Py) work too.
         let answer = try? await context.webView?.callAsyncJavaScript(
-            "return window.__nexAssist ? String(await window.__nexAssist.capture(true)) : '';",
+            "try { return window.__nexAssist && window.__nexAssist.capture ? String(await window.__nexAssist.capture(true)) : ''; } catch (e) { return ''; }",
             arguments: [:], in: nil, contentWorld: .page)
         guard let text = answer as? String, !text.isEmpty,
               let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else {
@@ -869,7 +869,7 @@ final class PlayAssistFeature: PlayerFeature {
         guard let payload, !payload.isEmpty else { return "This state's file is missing." }
         do {
             let value = try await webView.callAsyncJavaScript(
-                "return window.__nexAssist ? await window.__nexAssist.restore(data) : 'Save states are not ready yet.';",
+                "try { return window.__nexAssist && window.__nexAssist.restore ? await window.__nexAssist.restore(data) : 'Save states are not ready yet.'; } catch (e) { return String((e && e.message) || e); }",
                 arguments: ["data": payload], in: nil, contentWorld: .page)
             let text = value as? String ?? "The game didn't answer."
             guard text == "ok" else { return text }
@@ -881,12 +881,12 @@ final class PlayAssistFeature: PlayerFeature {
     }
 
     func rewindPoints() async -> [RewindPoint] {
-        guard let text = await context.evaluateString("window.__nexAssist ? window.__nexAssist.rewindList() : '[]'") else { return [] }
+        guard let text = await context.evaluateString("(function () { try { return window.__nexAssist && window.__nexAssist.rewindList ? window.__nexAssist.rewindList() : '[]'; } catch (e) { return '[]'; } })()") else { return [] }
         return (try? JSONDecoder().decode([RewindPoint].self, from: Data(text.utf8))) ?? []
     }
 
     func rewind(to point: RewindPoint) async -> String? {
-        guard let text = await context.evaluateString("window.__nexAssist ? window.__nexAssist.rewindTo(\(point.index)) : 'Rewind is not ready.'") else {
+        guard let text = await context.evaluateString("(function () { try { return window.__nexAssist && window.__nexAssist.rewindTo ? window.__nexAssist.rewindTo(\(point.index)) : 'Rewind is not ready.'; } catch (e) { return String(e); } })()") else {
             return "The game didn't answer."
         }
         guard text == "ok" else { return text }
@@ -945,7 +945,7 @@ final class PlayAssistFeature: PlayerFeature {
     func openLog() {
         Task { @MainActor in
             var lines: [AssistLogLine] = []
-            if let text = await context.evaluateString("window.__nexAssist ? window.__nexAssist.logJSON() : '[]'") {
+            if let text = await context.evaluateString("(function () { try { return window.__nexAssist && window.__nexAssist.logJSON ? window.__nexAssist.logJSON() : '[]'; } catch (e) { return '[]'; } })()") {
                 lines = (try? JSONDecoder().decode([AssistLogLine].self, from: Data(text.utf8))) ?? []
             }
             let host = UIHostingController(rootView: MessageLogView(lines: lines))
