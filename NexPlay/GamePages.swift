@@ -824,6 +824,8 @@ struct ModsView: View {
     @State private var showGlobal = false
     @State private var message: String?
     @State private var pendingDelete: ModEntry?
+    /// 10.1.6: a mod whose save files are about to be copied into the game.
+    @State private var pendingSaves: ModEntry?
 
     private var title: String { game == nil ? "Global Mods" : "Mods" }
 
@@ -872,6 +874,16 @@ struct ModsView: View {
                 reload()
             }
         } message: { Text("The game's own files are never changed; only the mod is removed.") }
+        .confirmationDialog("Use the saves from \(pendingSaves?.name ?? "")?",
+                            isPresented: Binding(get: { pendingSaves != nil }, set: { if !$0 { pendingSaves = nil } }),
+                            titleVisibility: .visible) {
+            Button("Copy Saves Into the Game") {
+                if let mod = pendingSaves { useSaves(of: mod) }
+                pendingSaves = nil
+            }
+        } message: {
+            Text("The mod's save files go into the game's save folder, so they show up in the game's Load menu. Your own saves are backed up first (Manage Saves › Backups) and slots the mod doesn't have stay as they are.")
+        }
         .alert("Mods", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(message ?? "") }
@@ -932,9 +944,20 @@ struct ModsView: View {
                 .background(NexStyle.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 Text(mod.name).font(.system(size: 17, weight: .medium, design: .rounded)).lineLimit(1)
-                Text(mod.isPlugin ? "Plugin" : "\(mod.fileCount) file(s)").font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.55))
+                Text(mod.isPlugin ? "Plugin" : "\(mod.fileCount) file(s)" + (hasSaves(mod) ? " · has saves" : ""))
+                    .font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.55))
             }
             Spacer()
+            if hasSaves(mod) {
+                Button {
+                    pendingSaves = mod
+                } label: {
+                    Label("Use Saves", systemImage: "square.and.arrow.down.on.square")
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                }
+                .buttonStyle(.bordered)
+                .tint(NexStyle.accent)
+            }
             Toggle("", isOn: Binding(get: { mod.enabled }, set: { value in
                 ModStore.setEnabled(mod, value, game: game)
                 reload()
@@ -945,7 +968,28 @@ struct ModsView: View {
         .padding(14)
         .background(Color(white: 0.12).opacity(0.92), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .contextMenu {
+            if hasSaves(mod) {
+                Button { pendingSaves = mod } label: { Label("Use This Mod's Saves", systemImage: "square.and.arrow.down.on.square") }
+            }
             Button(role: .destructive) { pendingDelete = mod } label: { Label("Delete Mod", systemImage: "trash") }
+        }
+    }
+
+    /// 10.1.6: only for a game's page (global mods have no save folder to copy into).
+    private func hasSaves(_ mod: ModEntry) -> Bool {
+        game != nil && !mod.isPlugin && ModStore.saveFolder(of: mod) != nil
+    }
+
+    private func useSaves(of mod: ModEntry) {
+        guard let game, let folder = ModStore.saveFolder(of: mod) else { return }
+        Task {
+            do {
+                let count = try await Task.detached { try SaveArchive.importSaves(from: [folder], into: game) }.value
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                message = "Copied \(count) save file(s) from \(mod.name). They're in the game's Load menu now; your earlier saves are in Manage Saves › Backups."
+            } catch {
+                message = "Couldn't copy the saves: \(error.localizedDescription)"
+            }
         }
     }
 
@@ -986,6 +1030,9 @@ struct ModsView: View {
                 message = "Couldn't add: \(failed.joined(separator: ", ")). Mods are folders, ZIP/7z/RAR archives or .js files."
             } else if !added.isEmpty {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
+                if let withSaves = mods.first(where: { added.contains($0.name) && hasSaves($0) }) {
+                    message = "\(withSaves.name) comes with save files. Tap Use Saves on it to copy them into the game."
+                }
             }
         }
     }

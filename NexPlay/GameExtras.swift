@@ -554,6 +554,11 @@ enum ModStore {
         return lower.hasSuffix(".rpgsave") || lower.hasSuffix(".rmmzsave")
     }
 
+    /// 10.1.6: the folder of save files a mod ships (a finished save, a 100 % save...), nil when it has none.
+    static func saveFolder(of mod: ModEntry) -> URL? {
+        SaveArchive.saveRoot(in: mod.url)
+    }
+
     /// Plugin names (file names without .js) of single-file plugin mods, to append to js/plugins.js.
     static func pluginNames(for game: Game) -> [String] {
         active(for: game).filter { $0.isPlugin }.flatMap { mod -> [String] in

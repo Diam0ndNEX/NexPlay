@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**10.1.6: owner wants the saves that come with mods. A mod with save files shows "has saves" and a Use Saves button (also in its context menu, and offered right after adding it): the mod's save folder is copied into the game's own save folder through SaveArchive.importSaves (the game's saves are backed up first; slots the mod doesn't have stay), so they show up in the game's Load menu and later saves stick.**
+
 **10.1.5: owner: saving doesn't work in SAO Invisible Trap II β10 with three mods; asked whether the mod system is the cause. The log shows MV's own save running 10 times without an error ("Save data too big!" is only MV's size warning), so the write itself works. One way mods break saving: a mod that ships save files (save/, .rpgsave) was laid over the game like any other file, so the game wrote its new save into its own folder but read the mod's old copy back. Mod save files are now never laid over the game, and the game-log line per mod says how many were left out.**
 
 **10.1.4: owner's screenshot (still 10.1.2): opening the in-game menu put MZ's error screen up (`rewindList is not a function`): the menu asks the page for the rewind list, and when the save-state script is missing or broken the call threw inside the page, where MZ's own error handler stopped the game. 10.1.3 fixed the script; now every call from the app into it (options, capture, restore, rewind list/rewind, message log) checks the function exists and catches errors, so a broken script can never stop the game.**
