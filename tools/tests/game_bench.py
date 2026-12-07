@@ -596,6 +596,11 @@ async def run_game(pw, browser_name, game, seconds):
     start, end = page_scripts(game, root)
     for s in start:
         await context.add_init_script(s)
+    # 10.1.3: document-end scripts run at DOMContentLoaded like WKWebView's .atDocumentEnd, before the game's own
+    # scripts have loaded (MV/MZ add theirs later). Running them after 'load' hid 10.0.3's Scene_Base-at-start bug.
+    for s in end:
+        await context.add_init_script("document.addEventListener('DOMContentLoaded', function () { try { (0, eval)(%s); } "
+                                      "catch (e) { console.error('NexPlay end script failed: ' + e); } });" % json.dumps(s))
     page = await context.new_page()
     errors, missing, console_lines = [], [], []
     page.on('pageerror', lambda e: errors.append(str(e).split('\n')[0][:300]))
@@ -612,11 +617,8 @@ async def run_game(pw, browser_name, game, seconds):
         await page.goto(url, wait_until='load', timeout=60000)
     except Exception as e:
         errors.append('load: ' + str(e)[:200])
-    for s in end:
-        try:
-            await page.evaluate(s)
-        except Exception as e:
-            errors.append('NexPlay end script failed: ' + str(e)[:200])
+    for line in [t for k, t in console_lines if 'NexPlay end script failed' in t]:
+        errors.append(line)
     # Get past splash/title screens like a player: wait, tap, press Enter a few times.
     steps = max(1, int(seconds / 3))
     for i in range(steps):

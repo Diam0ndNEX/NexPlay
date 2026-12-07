@@ -347,9 +347,18 @@ enum PlayAssist {
                 Scene_Load.prototype.reloadMapIfUpdated.call(SceneManager._scene);
             }
         }
-        function NexLoadScene() { this.initialize.apply(this, arguments); }
-        NexLoadScene.prototype = Object.create(Scene_Base.prototype);
-        NexLoadScene.prototype.constructor = NexLoadScene;
+        // 10.1.3: made on first use. This script runs when the page starts, before the game's scripts define
+        // Scene_Base; building the class here (10.0.3-10.1.2) threw and took every save-state function with it.
+        var NexLoadScene = null;
+        function loadScene() {
+            if (NexLoadScene) return NexLoadScene;
+            NexLoadScene = function () { this.initialize.apply(this, arguments); };
+            NexLoadScene.prototype = Object.create(Scene_Base.prototype);
+            NexLoadScene.prototype.constructor = NexLoadScene;
+            defineLoadScene(NexLoadScene);
+            return NexLoadScene;
+        }
+        function defineLoadScene(NexLoadScene) {
         NexLoadScene.prototype.create = function () {
             Scene_Base.prototype.create.call(this);
             var job = A.pending;
@@ -369,6 +378,7 @@ enum PlayAssist {
             Scene_Base.prototype.start.call(this);
             SceneManager.goto(Scene_Map);
         };
+        }
         A.restore = function (data) {
             try {
                 if (!ready() || booting()) return 'The game is still starting.';
@@ -380,7 +390,7 @@ enum PlayAssist {
                 try { backup = JsonEx.stringify(DataManager.makeSaveContents()); } catch (e) {}
                 try { if (AudioManager.stopMe) AudioManager.stopMe(); } catch (e) {}
                 A.pending = { saved: saved, backup: backup };
-                SceneManager.goto(NexLoadScene);
+                SceneManager.goto(loadScene());
                 // The scene on screen may say it is busy (a window closing, a battle running): it ends now anyway.
                 var current = SceneManager._scene;
                 if (current) current.isBusy = function () { return false; };
