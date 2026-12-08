@@ -154,6 +154,28 @@ final class EasyRPGLoop {
         return stopping
     }
 
+    /// 10.3.1: how long the core took for its frames since the last call (it draws in software, so this is the
+    /// whole frame: logic and drawing). Read once a second by the HUD.
+    private var workTotal = 0.0
+    private var workWorst = 0.0
+    private var workCount = 0
+
+    func takeFrameWork() -> (averageMs: Double, worstMs: Double)? {
+        lock.lock(); defer { lock.unlock() }
+        guard workCount > 0 else { return nil }
+        let result = (averageMs: workTotal / Double(workCount) * 1000, worstMs: workWorst * 1000)
+        workTotal = 0; workWorst = 0; workCount = 0
+        return result
+    }
+
+    private func noteWork(_ seconds: Double) {
+        lock.lock()
+        workTotal += seconds
+        workCount += 1
+        if seconds > workWorst { workWorst = seconds }
+        lock.unlock()
+    }
+
     /// Loads the game on the core thread; `loaded` is called on the main thread with nil or an error.
     /// `finished` is called on the main thread once the core is unloaded after `stop()`.
     func start(core: String, game: String, system: String, saves: String,
@@ -176,7 +198,11 @@ final class EasyRPGLoop {
                 }
                 if self.takeReset() { nexretro_reset() }
                 let frames = self.speed
-                for _ in 0..<frames { nexretro_run() }
+                for _ in 0..<frames {
+                    let began = CACurrentMediaTime()
+                    nexretro_run()
+                    self.noteWork(CACurrentMediaTime() - began)
+                }
                 next += interval
                 let wait = next - CACurrentMediaTime()
                 if wait > 0 {
@@ -672,7 +698,13 @@ final class EasyRPGViewController: UIViewController {
 
     private func refreshHUD() {
         guard let hud else { return }
-        hud.update(fps: frames)
+        var stats = HUDPageStats(fps: frames)
+        stats.target = 60
+        if let work = loop.takeFrameWork() {
+            stats.workMs = work.averageMs
+            stats.worstWorkMs = work.worstMs
+        }
+        hud.update(page: stats)
         frames = 0
         hud.place(in: view.bounds, insets: view.safeAreaInsets)
     }

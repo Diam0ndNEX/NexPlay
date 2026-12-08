@@ -166,6 +166,9 @@ struct HUDPageStats {
     var texturesMB: Int?
     var canvases: Int?
     var speed: Double?
+    /// 10.3.1: native cores that draw in software (EasyRPG): how long the core took per frame, logic and drawing.
+    var workMs: Double?
+    var worstWorkMs: Double?
 
     init(fps: Int? = nil, worstMs: Double? = nil) {
         self.fps = fps
@@ -341,6 +344,9 @@ final class PerformanceHUDView: UIView {
         value >= 1024 ? String(format: "%.1f GB", Double(value) / 1024) : "\(value) MB"
     }
 
+    static let cores = ProcessInfo.processInfo.activeProcessorCount
+    static let deviceMB = Int(ProcessInfo.processInfo.physicalMemory >> 20)
+
     private static func played() -> String? {
         guard let started = NexPlaySession.started else { return nil }
         let minutes = Int(Date().timeIntervalSince(started) / 60)
@@ -401,6 +407,7 @@ final class PerformanceHUDView: UIView {
             if let janks = page?.janks { second.add("hitches", "\(janks)", janks == 0 ? Self.good : janks < 4 ? Self.fair : Self.bad) }
             if let gameMB { second.add("game", Self.mb(gameMB), Self.memoryColor(gameMB: gameMB)) }
             second.add("free", Self.mb(free), Self.freeColor(free))
+            if gameMB == nil { second.add("of", Self.mb(used + free), Self.dim) }
             let third = Line().add(nil, PerfSampler.thermalText, PerfSampler.thermalColor).add("CPU", "\(cpu)%")
             if ProcessInfo.processInfo.isLowPowerModeEnabled { third.add(nil, "Low Power", Self.fair) }
             lines = [first, second, third]
@@ -438,8 +445,16 @@ final class PerformanceHUDView: UIView {
                     lines.append(share)
                 }
             }
-            lines.append(Line().add("NexPlay CPU", "\(cpu)%", cpu > 150 ? Self.fair : .white).add("mem", Self.mb(used))
-                .add("free", Self.mb(free), Self.freeColor(free)))
+            if let work = page?.workMs {
+                let line = Line().add("frame work", String(format: "%.1f ms", work), Self.msColor(work, target: target))
+                if let worst = page?.worstWorkMs { line.add("worst", String(format: "%.1f ms", worst), Self.msColor(worst, target: target)) }
+                lines.append(line)
+            }
+            // 10.3.1: 100 % is one core busy; the iPad/iPhone has `cores`, so the top is cores × 100 %.
+            lines.append(Line().add("NexPlay CPU", "\(cpu)%", cpu > 150 ? Self.fair : .white)
+                .add("of", "\(Self.cores * 100)%", Self.dim).add("RAM", Self.mb(Self.deviceMB), Self.dim))
+            lines.append(Line().add("NexPlay mem", Self.mb(used)).add("free", Self.mb(free), Self.freeColor(free))
+                .add("limit", Self.mb(used + free), Self.dim))
             let last = Line().add(nil, PerfSampler.thermalText, PerfSampler.thermalColor)
             if let battery { last.add(nil, battery, level < 0.15 && !charging ? Self.bad : .white) }
             if ProcessInfo.processInfo.isLowPowerModeEnabled { last.add(nil, "Low Power", Self.fair) }
