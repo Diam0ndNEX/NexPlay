@@ -1,18 +1,15 @@
-# Paste as .github/workflows/build.yml (NexPlay 8.16.1; replaces the 8.13.17 file).
-# 8.16.1: faster: a push that only changes docs/notes (*.md, docs/) no longer builds, and the duplicate
-# upload-artifact step is gone (the IPA is on the release anyway; -7 s).
-# 8.13.17: every build now has the RPG Maker XP/VX/Ace core in it (a push no longer makes a build without it, so there is
-# no second manual build per push). If the core can't be fetched the build carries on without it and says so in a warning.
-# Run workflow > mkxp = off still makes a build without the core. Package install skips Homebrew's self-update.
-# 8.0.0: the "Windows engine" step downloads the newest windows-engine release (made by build-windows-runtime.yml)
-# and turns the Windows engine on, so BCD's code (NexPlay/Windows/BCD) is compiled into NexPlay. Without a release
-# the app is built as before, without Windows games.
-# Same build as 7.1.1, faster:
-#  - a newer push cancels a build of an older one that is still running,
-#  - StikJIT, the app icon and the Godot / Ren'Py / Ruffle downloads are cached between runs,
-#  - Swift compiles files in parallel (batch mode) and no dSYM or code index is made.
-# The parts added after the Xcode build (Windows runtime, EasyRPG core, later ones) come from
-# tools/ci/package_extras.sh, so they don't need a new workflow file.
+# Paste as .github/workflows/build.yml (NexPlay 10.3.0; replaces the 8.16.1 file).
+# 10.3.0: much faster. The steps between "caches restored" and "IPA ready" are now tools/ci/build_app.sh, so later
+# speed-ups don't need a new workflow file. What makes it fast:
+#  - last run's Xcode build folder is restored and every source file gets a date made from its content
+#    (tools/ci/stable_mtimes.py), so Xcode only compiles the files that changed (a small change: about 1 min instead
+#    of 5+); the release is published before the build folder is saved, so saving doesn't delay the IPA,
+#  - XcodeGen and ldid come from a cache instead of Homebrew,
+#  - StikJIT, the Windows engine and the mkxp core download side by side,
+#  - older build-folder caches are deleted after each run, so they never push out the Windows runtime caches.
+# Run workflow > clean = on builds from scratch (if a build ever acts strangely).
+# Unchanged: a push that only changes *.md / docs/ doesn't build, a newer push cancels an older running build,
+# the XP/VX/Ace core is in every build, package_extras.sh adds the later parts.
 name: Build NexPlay
 
 on:
@@ -27,9 +24,14 @@ on:
         description: "Build with the RPG Maker XP/VX/Ace core"
         type: boolean
         default: true
+      clean:
+        description: "Build from scratch (ignore the saved build folder)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: build-${{ github.ref }}-${{ github.event_name }}
@@ -41,26 +43,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Choose build type
+      - name: Choose build type and Xcode
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.mkxp }}" = "false" ]; then
             echo "NEXPLAY_MKXP=0" >> "$GITHUB_ENV"
           else
             echo "NEXPLAY_MKXP=1" >> "$GITHUB_ENV"
           fi
-
-      # StikJIT's Swift interface is made with a recent Xcode: use the newest one on the runner.
-      - name: Select the newest Xcode
-        run: |
+          if [ "${{ github.event.inputs.clean }}" = "true" ]; then echo "NEXPLAY_CLEAN=1" >> "$GITHUB_ENV"; fi
           NEWEST=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
           if [ -n "$NEWEST" ]; then sudo xcode-select -s "$NEWEST"; fi
-          xcodebuild -version
-          echo "XCODE_ID=$(xcodebuild -version | tr -d '\n ' )" >> "$GITHUB_ENV"
+          V="$(xcodebuild -version)"
+          echo "$V"
+          echo "XCODE_ID=$(echo "$V" | tr -d '\n ' )" >> "$GITHUB_ENV"
 
       - name: Restore cached downloads
         uses: actions/cache@v4
         with:
-          key: nexplay-app-${{ env.XCODE_ID }}-${{ hashFiles('tools/jit/stikjit.version', 'tools/fetch_stikjit.sh', 'tools/godot/runtimes.txt', 'tools/renpy/runtimes.txt', 'tools/ruffle/version.txt', 'tools/make_icon.py') }}
+          key: nexplay-app-${{ env.XCODE_ID }}-${{ hashFiles('tools/jit/stikjit.version', 'tools/fetch_stikjit.sh', 'tools/godot/runtimes.txt', 'tools/renpy/runtimes.txt', 'tools/ruffle/version.txt', 'tools/make_icon.py') }}-t1
           restore-keys: |
             nexplay-app-${{ env.XCODE_ID }}-
           path: |
@@ -69,113 +69,58 @@ jobs:
             build/renpy-cache
             build/ruffle-cache
             build/icon-cache
+            build/tools-bin
 
-      - name: Generate app icon
-        run: |
-          ICON=NexPlay/Assets.xcassets/AppIcon.appiconset/icon-1024.png
-          STAMP="$(shasum -a 256 tools/make_icon.py | cut -c1-16)"
-          if [ -f "build/icon-cache/$STAMP.png" ]; then
-            cp "build/icon-cache/$STAMP.png" "$ICON"
-            echo "icon from the cache"
-          else
-            python3 tools/make_icon.py "$ICON"
-            mkdir -p build/icon-cache
-            rm -f build/icon-cache/*.png
-            cp "$ICON" "build/icon-cache/$STAMP.png"
-          fi
+      - name: Restore last build folder
+        id: dd
+        uses: actions/cache/restore@v4
+        with:
+          key: nexplay-dd-${{ env.XCODE_ID }}-${{ github.run_id }}
+          restore-keys: |
+            nexplay-dd-${{ env.XCODE_ID }}-
+          path: |
+            build/Build/Intermediates.noindex
+            build/Build/Products
+            build/ModuleCache.noindex
+            build/SourcePackages
+            build/info.plist
 
-      # 8.16.1: the three setup downloads run side by side (about 36 s one after another, about 14 s together).
-      # Each one logs to its own file, printed afterwards. XcodeGen/ldid and the Windows engine must succeed
-      # (the build stops if not); the mkxp core may fail (warning, build without it), as before.
-      - name: Setup (XcodeGen + ldid, Windows engine, mkxp core in parallel)
+      - name: Build (tools/ci/build_app.sh)
         env:
           GH_TOKEN: ${{ github.token }}
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-          HOMEBREW_NO_ENV_HINTS: "1"
-        run: |
-          mkdir -p build/setup-logs
-          brew install xcodegen ldid > build/setup-logs/brew.log 2>&1 &
-          P_BREW=$!
-          bash tools/windows/fetch_engine.sh > build/setup-logs/engine.log 2>&1 &
-          P_ENGINE=$!
-          P_MKXP=""
-          if [ "$NEXPLAY_MKXP" = "1" ]; then
-            bash tools/fetch_mkxp_core.sh > build/setup-logs/mkxp.log 2>&1 &
-            P_MKXP=$!
-          fi
-          FAIL=0
-          wait $P_BREW   || { echo "::error::brew install failed"; FAIL=1; }
-          wait $P_ENGINE || { echo "::error::Windows engine step failed"; FAIL=1; }
-          if [ -n "$P_MKXP" ]; then
-            if ! wait $P_MKXP; then
-              echo "::warning::The XP/VX/Ace core could not be fetched; this build has no XP/VX/Ace support"
-              echo "NEXPLAY_MKXP=0" >> "$GITHUB_ENV"
-            fi
-          fi
-          for f in build/setup-logs/*.log; do echo "::group::$f"; cat "$f"; echo "::endgroup::"; done
-          exit $FAIL
-
-      - name: Fetch StikJIT (built-in JIT)
-        run: bash tools/fetch_stikjit.sh
-
-      - name: Generate Xcode project
-        run: xcodegen generate
-
-      - name: Build (unsigned)
-        run: |
-          EXTRA=()
-          if [ "$NEXPLAY_MKXP" = "1" ]; then
-            EXTRA+=("SWIFT_ACTIVE_COMPILATION_CONDITIONS=NEXPLAY_MKXP" "GCC_PREPROCESSOR_DEFINITIONS=NEXPLAY_MKXP=1")
-          fi
-          xcodebuild -project NexPlay.xcodeproj -scheme NexPlay \
-            -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            -quiet \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            SWIFT_COMPILATION_MODE=singlefile \
-            DEBUG_INFORMATION_FORMAT=dwarf \
-            COMPILER_INDEX_STORE_ENABLE=NO \
-            ONLY_ACTIVE_ARCH=YES \
-            "${EXTRA[@]}"
-
-      - name: Package IPA
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/NexPlay.app Payload/
-          NAME=NexPlay-unsigned
-          if [ "$NEXPLAY_MKXP" = "1" ]; then
-            DEPS=vendor/empo/ios/Dependencies
-            mkdir -p Payload/NexPlay.app/Frameworks
-            cp -R "$DEPS/build-iphoneos-arm64/MkxpCore.framework" Payload/NexPlay.app/Frameworks/
-            if [ -d "$DEPS/ANGLE/iphoneos" ]; then
-              find "$DEPS/ANGLE/iphoneos" -maxdepth 2 -name '*.framework' -exec cp -R {} Payload/NexPlay.app/Frameworks/ \;
-            fi
-            NAME=NexPlay-mkxp-unsigned
-          fi
-          # 6.3.0: the JIT helper and StikJIT must be in the app.
-          HELPER=Payload/NexPlay.app/PlugIns/NexPlayJITHelper.appex
-          test -f "$HELPER/NexPlayJITHelper" || { echo "::error::The JIT helper is missing from the app"; exit 1; }
-          test -d Payload/NexPlay.app/Frameworks/StikJIT.framework || { echo "::error::StikJIT.framework is missing from the app"; exit 1; }
-          # 8.0.0: the Windows engine's resources (when it is in) and the EasyRPG core; each missing part is a warning.
-          bash tools/ci/package_extras.sh Payload/NexPlay.app
-          # The Xcode build is unsigned, so write the entitlements into the binaries here (ad-hoc signature), helper first.
-          # Signing apps that keep binary entitlements pass them on; Settings > Diagnostics shows what survived.
-          ldid -SNexPlayJITHelper/NexPlayJITHelper.entitlements "$HELPER/NexPlayJITHelper"
-          ldid -SNexPlay/NexPlay.entitlements Payload/NexPlay.app/NexPlay
-          echo "Entitlements in the app binary:"
-          ldid -e Payload/NexPlay.app/NexPlay
-          echo "Entitlements in the JIT helper:"
-          ldid -e "$HELPER/NexPlayJITHelper"
-          zip -qry -1 "$NAME.ipa" Payload
-          ls -la "$NAME.ipa"
-          echo "IPA_NAME=$NAME" >> "$GITHUB_ENV"
+        run: bash tools/ci/build_app.sh
 
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}${{ env.NEXPLAY_MKXP == '1' && '-mkxp' || '' }}
           name: NexPlay build ${{ github.run_number }}${{ env.NEXPLAY_MKXP == '1' && ' (XP/VX/Ace core)' || '' }}
           files: ${{ env.IPA_NAME }}.ipa
+
+      # After the release, so the IPA is out before this upload. The app bundle itself is left out (it is rebuilt
+      # from the objects in a few seconds and holds the large runtimes).
+      - name: Save the build folder for the next run
+        if: success()
+        run: rm -rf build/Build/Products/Release-iphoneos/NexPlay.app Payload
+
+      - name: Save build folder cache
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          key: nexplay-dd-${{ env.XCODE_ID }}-${{ github.run_id }}
+          path: |
+            build/Build/Intermediates.noindex
+            build/Build/Products
+            build/ModuleCache.noindex
+            build/SourcePackages
+            build/info.plist
+
+      - name: Delete older build-folder caches
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          KEEP="nexplay-dd-${XCODE_ID}-${{ github.run_id }}"
+          gh cache list -R "${{ github.repository }}" --key nexplay-dd- --limit 100 --json key -q '.[].key' | while read -r k; do
+            if [ "$k" != "$KEEP" ]; then gh cache delete "$k" -R "${{ github.repository }}" >/dev/null 2>&1 && echo "deleted $k"; fi
+          done
+          true
