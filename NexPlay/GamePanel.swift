@@ -471,6 +471,18 @@ final class GamePanelModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { feature?.openEngine() }
     }
 
+    /// 10.2.0: the game's Mods page; a change offers Restart Game to Apply.
+    func openMods() {
+        guard let context = panel?.context else { return }
+        let target = game
+        shouldClose = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            let host = UIHostingController(rootView: ModsView(game: target, applyNow: { context.restartGame() }))
+            host.modalPresentationStyle = .pageSheet
+            context.present(host)
+        }
+    }
+
     /// 8.18.2: the menu bar the game built for its PC window (GameMenuBar.swift).
     func openGameMenuBar() {
         guard let context = panel?.context else { return }
@@ -937,6 +949,10 @@ struct GamePanelView: View {
     // MARK: Tools
 
     @ViewBuilder private var toolsTab: some View {
+        NexMenuSection("Mods") {
+            NexMenuRow(title: "Mods", detail: ModsSummary.line(for: model.game),
+                       symbol: "puzzlepiece.extension", accessory: .chevron) { model.openMods() }
+        }
         NexMenuSection("Support") {
             NexMenuRow(title: "Report a Problem", detail: "Makes the logs ZIP and opens the share sheet",
                        symbol: "ladybug") { model.reportProblem() }

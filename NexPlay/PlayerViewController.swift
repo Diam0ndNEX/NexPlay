@@ -149,8 +149,8 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
         handler.fileOverride = PlayerFeatures.fileOverride(for: game, note: { [weak self] text in
             Task { @MainActor in self?.gameLog.add(text) }
         })
-        handler.overlay = ModStore.overlay(for: game)
-        for line in ModStore.summary(for: game) { gameLog.add(line) }
+        schemeHandler = handler
+        applyMods(log: true)
         config.setURLSchemeHandler(handler, forURLScheme: NexSchemeHandler.scheme)
         config.websiteDataStore = DataStores.store(for: game)
         config.allowsInlineMediaPlayback = true
@@ -867,7 +867,21 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
     }
 
     /// Applies the network block rule, then loads the game.
+    /// 10.2.0: the mods' plan for the scheme handler and the local server. Run again on Restart, so mods turned on,
+    /// off or reordered in the in-game Mods page apply without leaving the game.
+    private var schemeHandler: NexSchemeHandler?
+    private var modsApplied = false
+
+    private func applyMods(log: Bool) {
+        let plan = ModPlan.make(for: game)
+        schemeHandler?.overlay = plan?.overlay
+        localServer?.overlay = plan?.overlay
+        if log, let plan { for line in plan.summary() { gameLog.add(line) } }
+    }
+
     private func prepareAndLoad() {
+        if modsApplied { applyMods(log: true) }
+        modsApplied = true
         loadTask?.cancel()
         loadTask = Task { @MainActor in
             let content = webView.configuration.userContentController

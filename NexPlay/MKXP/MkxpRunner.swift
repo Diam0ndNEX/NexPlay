@@ -323,7 +323,9 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
         // nearest-neighbour, which at a phone's non-whole-number scale (640x360 shown about 3.3x) gives uneven, harsh
         // pixels that shimmer while the screen scrolls. Bilinear for upscaling, as on Windows.
         overlay["smoothScaling"] = NativeScaling.current(for: game.id).rawValue  // in-game menu > Display > Picture
-        let compatScripts = MkxpCompat.installedPaths(for: game.id)
+        var compatScripts = MkxpCompat.installedPaths(for: game.id)
+        // 10.2.0: script mods (.rb) load after the game's own scripts.
+        if let modScript = ModPlan.rubyScriptFile(for: game) { compatScripts.append(modScript) }
         if !compatScripts.isEmpty { overlay["preloadScript"] = compatScripts }
         if compatScripts.contains(where: { $0.hasSuffix("mkxp-trace.rb") }) {
             AppLog.log("mkxp compat: call-depth trace is on for this run (the last run ended in a stack error)")

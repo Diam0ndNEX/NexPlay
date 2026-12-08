@@ -12,6 +12,9 @@ struct GameScreen: UIViewControllerRepresentable {
         // 7.10.0: crash-safe launch. Cleared after 20 seconds or when the game closes.
         LaunchGuard.begin(game, runtime: GameRuntimes.kind(for: game))
         NexPlaySession.begin()
+        // 10.2.0: games that read their files from disk get their mods copied in (and taken out again when they are
+        // turned off); web games only get earlier copies put back (their mods are served without touching the folder).
+        ModInstaller.sync(game: game, install: GameRuntimes.kind(for: game) != .web)
         let id = game.id
         let exit = onExit
         return GameRuntimes.runtime(for: game).makeViewController(game: game, store: store, onExit: {

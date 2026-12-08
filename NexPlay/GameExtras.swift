@@ -319,6 +319,9 @@ struct ModEntry: Identifiable, Hashable {
 struct ModConfig: Codable {
     var useGlobal: Bool = true
     var disabled: [String] = []
+    /// 10.2.0: load order, mod ids ("game/<name>", "global/<name>"), highest priority first. Mods not listed follow,
+    /// the game's own before global ones, by name.
+    var order: [String]? = nil
 }
 
 enum ModStore {
@@ -383,23 +386,105 @@ enum ModStore {
 
     /// The mods that apply to a game, highest priority first.
     static func active(for game: Game) -> [ModEntry] {
-        var list = mods(game).filter { $0.enabled }
-        if config(game).useGlobal { list += mods(nil).filter { $0.enabled } }
-        return list
+        ordered(for: game).filter { $0.enabled }
+    }
+
+    /// 10.2.0: every mod of the game (and the global ones when the game uses them), on or off, in load order:
+    /// the first one wins where mods change the same file.
+    static func ordered(for game: Game) -> [ModEntry] {
+        let config = self.config(game)
+        var list = mods(game)
+        if config.useGlobal {
+            // A global mod switched off for this game only.
+            list += mods(nil).map { mod in
+                var copy = mod
+                if config.disabled.contains(mod.id) { copy.enabled = false }
+                return copy
+            }
+        }
+        let order = config.order ?? []
+        return list.enumerated().sorted { a, b in
+            let ia = order.firstIndex(of: a.element.id) ?? Int.max
+            let ib = order.firstIndex(of: b.element.id) ?? Int.max
+            if ia != ib { return ia < ib }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
+
+    /// Saves a new load order (highest priority first).
+    static func setOrder(_ ids: [String], for game: Game) {
+        var config = self.config(game)
+        config.order = ids
+        setConfig(config, for: game)
+    }
+
+    /// Turns a global mod on or off for one game (the global switch stays as it is for other games).
+    static func setEnabled(_ mod: ModEntry, _ enabled: Bool, inGame game: Game) {
+        guard mod.isGlobal else {
+            setEnabled(mod, enabled, game: game)
+            return
+        }
+        if enabled && !mods(nil).contains(where: { $0.name == mod.name && $0.enabled }) {
+            setEnabled(mod, true, game: nil)
+        }
+        var config = self.config(game)
+        config.disabled.removeAll { $0 == mod.id }
+        if !enabled { config.disabled.append(mod.id) }
+        setConfig(config, for: game)
+    }
+
+    /// Renames a mod folder; keeps its place in every load order and its on/off state.
+    static func rename(_ mod: ModEntry, to newName: String, game: Game?) -> Bool {
+        let name = Paths.safeName(newName.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !name.isEmpty, name != mod.name else { return false }
+        let target = mod.url.deletingLastPathComponent().appendingPathComponent(name, isDirectory: true)
+        guard !FileManager.default.fileExists(atPath: target.path),
+              (try? FileManager.default.moveItem(at: mod.url, to: target)) != nil else { return false }
+        let prefix = mod.isGlobal ? "global/" : "game/"
+        var config = self.config(game)
+        config.disabled = config.disabled.map { $0 == mod.name ? name : ($0 == mod.id ? prefix + name : $0) }
+        config.order = config.order?.map { $0 == mod.id ? prefix + name : $0 }
+        setConfig(config, for: game)
+        return true
+    }
+
+    /// The readme a mod came with (kept when its files were moved up), nil when it had none.
+    static func readme(of mod: ModEntry) -> String? {
+        let fm = FileManager.default
+        let kept = mod.url.appendingPathComponent(".nexplay-readme.txt")
+        if let text = try? String(contentsOf: kept, encoding: .utf8), !text.isEmpty { return text }
+        let names = (try? fm.contentsOfDirectory(atPath: mod.url.path)) ?? []
+        for name in names where isReadme(name) {
+            if let text = readText(mod.url.appendingPathComponent(name)) { return text }
+        }
+        return nil
+    }
+
+    static func isReadme(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        let ext = (lower as NSString).pathExtension
+        guard ["txt", "md", "markdown", "nfo"].contains(ext) else { return false }
+        return lower.contains("read") || lower.contains("install") || lower.contains("changelog") || lower.contains("説明")
+            || lower.contains("about") || lower.contains("mod")
+    }
+
+    private static func readText(_ url: URL) -> String? {
+        guard let data = try? Data(contentsOf: url), data.count < 512_000 else { return nil }
+        if let text = String(data: data, encoding: .utf8) { return text }
+        let sjis = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.shiftJIS.rawValue)))
+        return String(data: data, encoding: sjis) ?? String(data: data, encoding: .windowsCP1252)
     }
 
     /// Adds a picked folder, .zip or .js file as a mod. Runs off the main thread.
     static func add(_ source: URL, game: Game?) throws -> String {
         let fm = FileManager.default
         let base = game.map { gameFolder($0) } ?? globalFolder
-        var name = Paths.safeName(source.deletingPathExtension().lastPathComponent)
-        var target = base.appendingPathComponent(name, isDirectory: true)
-        var suffix = 2
-        while fm.fileExists(atPath: target.path) {
-            name = Paths.safeName(source.deletingPathExtension().lastPathComponent) + " \(suffix)"
-            target = base.appendingPathComponent(name, isDirectory: true)
-            suffix += 1
-        }
+        let name = Paths.safeName(source.deletingPathExtension().lastPathComponent)
+        // 10.2.0: a mod with the same name is a new version of it: it replaces the old one and keeps its place in the
+        // load order and its on/off state. It is unpacked beside the old one first, so a broken archive keeps the old.
+        let target = base.appendingPathComponent(".nexplay-adding-\(UUID().uuidString)", isDirectory: true)
+        let final = base.appendingPathComponent(name, isDirectory: true)
+        defer { try? fm.removeItem(at: target) }
         let ext = source.pathExtension.lowercased()
         var isDirectory: ObjCBool = false
         _ = fm.fileExists(atPath: source.path, isDirectory: &isDirectory)
@@ -427,11 +512,24 @@ enum ModStore {
             try fm.copyItem(at: source, to: plugins.appendingPathComponent(source.lastPathComponent))
             try Data().write(to: target.appendingPathComponent(".nexplay-plugin"))
         } else {
-            throw ImportError.unsupported(ext)
+            // 10.2.0: any other single file (a picture, a data .json, a .rb or .rpy script, a .pck...): flatten puts
+            // it where the game has a file of that name, else where its engine expects it.
+            try fm.createDirectory(at: target, withIntermediateDirectories: true)
+            try fm.copyItem(at: source, to: target.appendingPathComponent(source.lastPathComponent))
         }
-        flatten(target)
+        flatten(target, game: game)
+        if let game, game.engine == .renpy {
+            // Ren'Py mods often ship .rpa archives: unpacked like the game's own at import.
+            let gameDir = target.appendingPathComponent("game", isDirectory: true)
+            if fm.fileExists(atPath: gameDir.path) { _ = try? RenPyArchive.unpackAll(in: gameDir, cancel: nil) }
+        }
         let count = SaveArchive.files(in: target).count
-        AppLog.log("mod: added \(name) (\(count) files) for \(game?.name ?? "every game")")
+        guard count > 0 else { throw ImportError.unsupported("empty") }
+        try? Data().write(to: target.appendingPathComponent(".nexplay-root"))
+        let updated = fm.fileExists(atPath: final.path)
+        if updated { try fm.removeItem(at: final) }
+        try fm.moveItem(at: target, to: final)
+        AppLog.log("mod: \(updated ? "updated" : "added") \(name) (\(count) files) for \(game?.name ?? "every game")")
         return name
     }
 
@@ -439,13 +537,42 @@ enum ModStore {
     static let archiveExtensions: Set<String> = ["7z", "rar", "tar", "gz", "tgz", "xz", "bz2"]
 
     /// Folders RPG Maker games keep their files in.
-    private static let gameFolders: Set<String> = ["js", "img", "audio", "data", "fonts", "movies", "css", "icon", "effects"]
+    private static let gameFolders: Set<String> = ["js", "img", "audio", "data", "fonts", "movies", "css", "icon", "effects",
+                                                   "www", "game", "graphics", "tyrano"]
 
     /// 10.1.0: the folder inside a mod whose layout matches the game's: the shallowest folder (up to 5 levels down)
     /// that holds js/, img/, data/... directly. "<Mod>/www/js", "<Mod>/<Mod>/www/data" and a readme or Game.exe
     /// beside the files all work. The mod folder itself when nothing matches.
+    /// 10.2.0: for a known game: the folder inside the mod whose entries match the most names in the game's own
+    /// folder (any engine: js/img for RPG Maker, game/ for Ren'Py, data/tyrano for TyranoScript, the .pck or the
+    /// page folders for HTML5 games, Data/Graphics for XP/VX/Ace, the .exe's folder for PC games). Falls back to
+    /// `contentRoot(of:)`.
+    static func contentRoot(of mod: URL, game: Game) -> URL {
+        let fm = FileManager.default
+        let base = Paths.entryDirectory(for: game)
+        let gameNames = Set(((try? fm.contentsOfDirectory(atPath: base.path)) ?? []).map { $0.lowercased() })
+        guard !gameNames.isEmpty else { return contentRoot(of: mod) }
+        var best: (url: URL, score: Int)?
+        var level: [URL] = [mod]
+        for _ in 0..<7 {
+            var next: [URL] = []
+            for folder in level {
+                let kids = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey],
+                                                        options: [.skipsHiddenFiles])) ?? []
+                let score = kids.filter { gameNames.contains($0.lastPathComponent.lowercased()) && !isReadme($0.lastPathComponent) }.count
+                if score > (best?.score ?? 0) { best = (folder, score) }
+                next += kids.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true && $0.lastPathComponent != "__MACOSX" }
+            }
+            if next.isEmpty { break }
+            level = next
+        }
+        return best?.url ?? contentRoot(of: mod)
+    }
+
     static func contentRoot(of mod: URL) -> URL {
         let fm = FileManager.default
+        // 10.2.0: a mod added since 10.2.0 was already lined up with its game when it was added.
+        if fm.fileExists(atPath: mod.appendingPathComponent(".nexplay-root").path) { return mod }
         var level: [URL] = [mod]
         for _ in 0..<6 {
             var next: [URL] = []
@@ -467,9 +594,15 @@ enum ModStore {
     /// A mod packed as "<Mod>/www/js/...", "<Mod>/<Mod>/js/..." or with extra files around is moved up so its
     /// files start at js/, img/... (10.1.0: any depth up to 5, extra files beside the folders are left out).
     /// Loose .js files with no js/ folder become plugin files in js/plugins.
-    private static func flatten(_ folder: URL) {
+    private static func flatten(_ folder: URL, game: Game?) {
         let fm = FileManager.default
-        let root = contentRoot(of: folder)
+        let readmeText = collectReadme(folder)
+        defer {
+            if let readmeText {
+                try? readmeText.write(to: folder.appendingPathComponent(".nexplay-readme.txt"), atomically: true, encoding: .utf8)
+            }
+        }
+        let root = game.map { contentRoot(of: folder, game: $0) } ?? contentRoot(of: folder)
         if root.standardizedFileURL.path != folder.standardizedFileURL.path {
             let holding = folder.deletingLastPathComponent().appendingPathComponent(".nexplay-mod-\(UUID().uuidString)", isDirectory: true)
             do {
@@ -481,8 +614,19 @@ enum ModStore {
             }
             return
         }
+        if let game { placeLooseFiles(in: folder, game: game) }
         let kids = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
         if kids.contains(where: { gameFolders.contains($0.lastPathComponent.lowercased()) }) { return }
+        if let game, game.engine == .renpy {
+            // Ren'Py mods are often loose .rpy/.rpyc/.rpa files (and pictures) meant for game/.
+            let gameDir = folder.appendingPathComponent("game", isDirectory: true)
+            try? fm.createDirectory(at: gameDir, withIntermediateDirectories: true)
+            for kid in kids where !isReadme(kid.lastPathComponent) {
+                try? fm.moveItem(at: kid, to: gameDir.appendingPathComponent(kid.lastPathComponent))
+            }
+            return
+        }
+        if let game, game.engine.isRuby || game.runtime == .windows || game.engine == .windows { return }
         let scripts = kids.filter { $0.pathExtension.lowercased() == "js" }
         guard !scripts.isEmpty else { return }
         let plugins = folder.appendingPathComponent("js/plugins", isDirectory: true)
@@ -499,51 +643,83 @@ enum ModStore {
         }
     }
 
+    /// 10.2.0: files lying loose at the top of a mod go where the game has a file of the same name (one only), e.g.
+    /// Actors.json → data/Actors.json, Actor1.png → img/faces/Actor1.png, Scripts.rvdata2 → Data/Scripts.rvdata2.
+    private static func placeLooseFiles(in folder: URL, game: Game) {
+        let fm = FileManager.default
+        let kids = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])) ?? []
+        let loose = kids.filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true && !isReadme($0.lastPathComponent) }
+        guard !loose.isEmpty else { return }
+        let base = Paths.entryDirectory(for: game)
+        var where_: [String: String] = [:]
+        var seen = Set<String>()
+        if let walker = fm.enumerator(at: base, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) {
+            var count = 0
+            for case let url as URL in walker {
+                count += 1
+                if count > 80_000 { break }
+                guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+                let relative = GameScanner.relativePath(of: url, in: base)
+                var names = [(url.lastPathComponent.lowercased(), relative)]
+                // An encrypted game has img/x.png_ where the mod has x.png: the plain name goes beside it.
+                let ext = url.pathExtension.lowercased()
+                if let plain = ModPlan.encryptedToPlain[ext] {
+                    let stem = (relative as NSString).deletingPathExtension
+                    names.append(((url.deletingPathExtension().lastPathComponent + "." + plain).lowercased(), stem + "." + plain))
+                }
+                for (name, path) in names {
+                    if seen.contains(name) {
+                        if where_[name] != path { where_[name] = "" }
+                    } else {
+                        seen.insert(name)
+                        where_[name] = path
+                    }
+                }
+            }
+        }
+        var placed = 0
+        for file in loose {
+            guard let relative = where_[file.lastPathComponent.lowercased()], !relative.isEmpty, relative.contains("/") else { continue }
+            let target = folder.appendingPathComponent(relative)
+            try? fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if (try? fm.moveItem(at: file, to: target)) != nil { placed += 1 }
+        }
+        if placed > 0 { AppLog.log("mod: put \(placed) loose file(s) where the game has them") }
+    }
+
+    /// Copies the readme(s) a mod came with to .nexplay-readme.txt before its files are moved up, so the Mods screen
+    /// can show them.
+    private static func collectReadme(_ folder: URL) -> String? {
+        let fm = FileManager.default
+        var texts: [String] = []
+        var level = [folder]
+        for _ in 0..<3 {
+            var next: [URL] = []
+            for dir in level {
+                let kids = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+                for kid in kids {
+                    if (try? kid.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                        next.append(kid)
+                    } else if isReadme(kid.lastPathComponent), let text = readText(kid), texts.count < 4 {
+                        texts.append("— \(kid.lastPathComponent) —\n" + text)
+                    }
+                }
+            }
+            level = next
+        }
+        return texts.isEmpty ? nil : texts.joined(separator: "\n\n")
+    }
+
     /// 10.1.0: one line per active mod for the game log at game start: how many of its files replace a game file,
     /// how many are new, and a warning when none match (wrong folder layout).
     static func summary(for game: Game) -> [String] {
-        let mods = active(for: game)
-        guard !mods.isEmpty else { return [] }
-        let gameRoot = Paths.folder(for: game)
-        let entryFolder = (game.entry as NSString).deletingLastPathComponent
-        let base = entryFolder.isEmpty ? gameRoot : gameRoot.appendingPathComponent(entryFolder, isDirectory: true)
-        let fm = FileManager.default
-        var lines: [String] = []
-        for mod in mods {
-            let root = contentRoot(of: mod.url)
-            let everything = SaveArchive.files(in: root).filter { !$0.relative.hasPrefix(".nexplay") }
-            let files = everything.filter { !isSaveFile($0.relative) }
-            let saves = everything.count - files.count
-            let replacing = files.filter { fm.fileExists(atPath: base.appendingPathComponent($0.relative).path) }.count
-            var line = "mod \(mod.name)\(mod.isGlobal ? " (global)" : ""): \(files.count) files, \(replacing) replace game files"
-            if saves > 0 { line += ", \(saves) save files left out (the game keeps its own saves)" }
-            if mod.isPlugin {
-                line += ", plugin"
-            } else if replacing == 0, let first = files.first {
-                line += ". None of them is in the game: check the mod's folders (first file: \(first.relative))"
-            }
-            lines.append(line)
-        }
-        return lines
+        ModPlan.make(for: game)?.summary() ?? []
     }
 
     /// Lowercased path relative to the game folder -> the mod file that replaces or adds it. Built once at
     /// game start; nil when no mod applies.
     static func overlay(for game: Game) -> ((String) -> String?)? {
-        let mods = active(for: game)
-        guard !mods.isEmpty else { return nil }
-        let entryFolder = (game.entry as NSString).deletingLastPathComponent
-        let prefix = entryFolder.isEmpty ? "" : entryFolder.lowercased() + "/"
-        var map: [String: String] = [:]
-        // Lowest priority first, so higher-priority mods overwrite.
-        for mod in mods.reversed() {
-            // 10.1.0: mods added before their folders were tidied still line up.
-            for file in SaveArchive.files(in: contentRoot(of: mod.url))
-            where !file.relative.hasPrefix(".nexplay") && !isSaveFile(file.relative) {
-                map[prefix + file.relative.lowercased()] = file.url.path
-            }
-        }
-        return { path in map[path] }
+        ModPlan.make(for: game)?.overlay
     }
 
     /// 10.1.5: save files inside a mod (save/, *.rpgsave, *.rmmzsave) are never laid over the game. The game writes
@@ -559,15 +735,6 @@ enum ModStore {
         SaveArchive.saveRoot(in: mod.url)
     }
 
-    /// Plugin names (file names without .js) of single-file plugin mods, to append to js/plugins.js.
-    static func pluginNames(for game: Game) -> [String] {
-        active(for: game).filter { $0.isPlugin }.flatMap { mod -> [String] in
-            let folder = mod.url.appendingPathComponent("js/plugins")
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-            return names.filter { $0.lowercased().hasSuffix(".js") }.map { String($0.dropLast(3)) }
-        }
-    }
-
     /// Script text of plugin mods for web games (no plugins.js there): injected at the end of the page.
     static func webScripts(for game: Game) -> [String] {
         guard !game.engine.isRPGMaker else { return [] }
@@ -581,5 +748,6 @@ enum ModStore {
     static func removeAll(for game: Game) {
         try? FileManager.default.removeItem(at: gameFolder(game))
         try? FileManager.default.removeItem(at: configURL(game))
+        try? FileManager.default.removeItem(at: ModPlan.cacheFolder(game.id))
     }
 }

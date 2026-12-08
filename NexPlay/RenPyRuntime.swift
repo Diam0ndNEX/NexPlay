@@ -292,6 +292,33 @@ enum RenPyRuntime {
         let relative: String
         let size: Int
         let date: Date
+        /// 10.2.0: a file a mod brings (always packed into game.zip: the server only serves the game's own folder).
+        var fromMod = false
+    }
+
+    /// 10.2.0: the game's files with the active mods laid over them (a mod's game/<path> replaces or adds that file).
+    private static func filesWithMods(_ gameDir: URL, game: Game, notes: inout [String]) -> [GameFile] {
+        var files = listFiles(gameDir)
+        guard let plan = ModPlan.make(for: game) else { return files }
+        let modFiles = plan.renpyFiles()
+        guard !modFiles.isEmpty else { return files }
+        var index: [String: Int] = [:]
+        for (i, file) in files.enumerated() { index[file.relative.lowercased()] = i }
+        var replaced = 0
+        for mod in modFiles {
+            let values = try? mod.url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            let file = GameFile(url: mod.url, relative: index[mod.relative.lowercased()].map { files[$0].relative } ?? mod.relative,
+                                size: values?.fileSize ?? 0, date: values?.contentModificationDate ?? Date.distantPast, fromMod: true)
+            if let i = index[mod.relative.lowercased()] {
+                files[i] = file
+                replaced += 1
+            } else {
+                index[mod.relative.lowercased()] = files.count
+                files.append(file)
+            }
+        }
+        notes.append("mods: \(modFiles.count) file(s) in game/ (\(replaced) replace the game's)")
+        return files.sorted { $0.relative < $1.relative }
     }
 
     private static func listFiles(_ gameDir: URL) -> [GameFile] {
@@ -402,8 +429,8 @@ enum RenPyRuntime {
         let zipURL = folder.appendingPathComponent("game.zip")
         let stampURL = folder.appendingPathComponent("stamp.txt")
         progress("Checking the game files…")
-        let files = listFiles(gameDir)
-        let stamp = signature(files, runtime: runtime)
+        let files = filesWithMods(gameDir, game: game, notes: &notes)
+        let stamp = signature(files, runtime: runtime) + "; mods \(ModPlan.fnv(files.filter { $0.fromMod }.map { $0.url.path }.joined(separator: ",")))"
         if fm.fileExists(atPath: zipURL.path),
            let old = try? String(contentsOf: stampURL, encoding: .utf8), old == stamp {
             notes.append("game.zip is up to date")
@@ -422,7 +449,7 @@ enum RenPyRuntime {
         var skipped = 0
         for (index, file) in files.enumerated() {
             if index % 200 == 0 { progress("Packing the game… \(index * 100 / max(files.count, 1)) %") }
-            switch placement(of: file) {
+            switch file.fromMod ? Placement.zip : placement(of: file) {
             case .skip:
                 skipped += 1
             case .zip:

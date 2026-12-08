@@ -100,7 +100,7 @@ struct RuntimeCapabilities: Equatable {
     // shows Ren'Py or RPG Maker options).
     /// Manage Saves (RPG Maker save files, backups, profiles).
     var fileSaves = false
-    /// Mods (overlay files and plugin .js, web-view games).
+    /// Mods (every runtime since 10.2.0).
     var mods = false
     /// RPG Maker MV/MZ options: NW.js mode, plugins, screen scaling, fast forward.
     var rpgMakerOptions = false
@@ -176,7 +176,10 @@ enum GameRuntimes {
     }
 
     static func capabilities(for game: Game) -> RuntimeCapabilities {
-        runtime(for: game).capabilities(for: game)
+        var caps = runtime(for: game).capabilities(for: game)
+        // 10.2.0: every runtime takes mods (web games through the overlay, the others through ModInstaller).
+        caps.mods = true
+        return caps
     }
 }
 
