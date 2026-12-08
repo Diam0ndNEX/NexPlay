@@ -65,6 +65,9 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
     private var currentFPS = 0
     /// 8.3.2: the longest frame of the last second (ms), for the HUD's Report layout.
     private var worstFrameMs: Double?
+    /// 10.3.0: the page's last report (frame times, scene, memory), while Show Stats is on.
+    private var pageStats: HUDPageStats?
+    private var pageStatsLogged = Date.distantPast
     private var statsTimer: Timer?
     private var bannerTimer: Timer?
     private var sessionStart: Date?
@@ -256,6 +259,7 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
         }
         statsReceiver.onFPS = { [weak self] fps in self?.currentFPS = fps }
         statsReceiver.onWorstFrame = { [weak self] ms in self?.worstFrameMs = ms }
+        statsReceiver.onStats = { [weak self] stats in self?.pageStats = stats }
         logReceiver.onLine = { [weak self] line in self?.noteLine(line) }
         sizeReceiver.onMessage = { [weak self] body in
             // 8.18.0: the game changed its resolution; the picture is measured again.
@@ -1534,6 +1538,7 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
         webView.evaluateJavaScript("window.__nexStats && window.__nexStats(\(on))")
         statsTimer?.invalidate()
         statsTimer = nil
+        if !on { pageStats = nil }
         if on {
             UIDevice.current.isBatteryMonitoringEnabled = true
             refreshStats()
@@ -1554,7 +1559,16 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
             let size = webView.bounds.size
             hud.context = "\(game.engine.badge) · \(Int(size.width))×\(Int(size.height)) pt"
         }
-        hud.update(fps: currentFPS, worstMs: worstFrameMs)
+        if let pageStats {
+            hud.update(page: pageStats)
+            // One line a minute in the game log, so a report has the numbers from before a slowdown or a crash.
+            if Date().timeIntervalSince(pageStatsLogged) >= 60 {
+                pageStatsLogged = Date()
+                gameLog.add("performance: " + pageStats.logLine)
+            }
+        } else {
+            hud.update(fps: currentFPS, worstMs: worstFrameMs)
+        }
         hud.place(in: view.bounds, insets: view.safeAreaInsets)
         view.bringSubviewToFront(hud)
     }

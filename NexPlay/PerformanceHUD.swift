@@ -15,7 +15,7 @@ extension SettingsKey {
 
 /// BCD's four finished layouts (BCDHUDLayout 1-4), same names and meaning.
 enum HUDLayout: String, CaseIterable, Identifiable {
-    case pulse, strip, tune, report
+    case pulse, strip, tune, report, detail
 
     var id: String { rawValue }
 
@@ -25,15 +25,17 @@ enum HUDLayout: String, CaseIterable, Identifiable {
         case .strip: return "Strip"
         case .tune: return "Tune"
         case .report: return "Report"
+        case .detail: return "Detail"
         }
     }
 
     var summary: String {
         switch self {
         case .pulse: return "One small number: the frame rate. A dot appears only if something is wrong."
-        case .strip: return "One line: frame rate, frame time, memory and heat."
-        case .tune: return "Three short lines and a 15 second graph: frame rate and its low, processor, memory, heat."
-        case .report: return "The whole picture for a bug report: engine and size, frame rate with its lows, a 30 second graph, load, memory, heat, battery and time."
+        case .strip: return "One line: frame rate, frame time, the game's memory and heat."
+        case .tune: return "Three short lines and a 15 second graph: frame rate against its cap and its 1% low, hitches, memory, heat, processor."
+        case .report: return "The whole picture for a bug report: engine and size, frame rate against its cap with the 1% low, worst frame, hitches and pacing, a 30 second graph, load, memory, heat, battery and time."
+        case .detail: return "Everything Report has plus the game side: scene, renderer, pictures and textures in memory and how close the game is to iOS's memory limit, with a 60 second graph of the frame rate and its 1% low."
         }
     }
 
@@ -43,7 +45,7 @@ enum HUDLayout: String, CaseIterable, Identifiable {
         case .pulse: return "1"
         case .strip: return "2"
         case .tune: return "3"
-        case .report: return "4"
+        case .report, .detail: return "4"
         }
     }
 
@@ -137,18 +139,90 @@ enum PerfSampler {
     }
 }
 
+/// 10.3.0: what a web game's page reports once a second (PageScripts.stats). Every field is optional: native cores
+/// only give a frame rate, pages without PIXI or RPG Maker give no game memory.
+struct HUDPageStats {
+    var fps: Int?
+    /// Average frame time of the second, ms.
+    var averageMs: Double?
+    /// The 99th percentile frame time (the "1 % low" as a frame rate is 1000 / this).
+    var p99Ms: Double?
+    var worstMs: Double?
+    /// Frames longer than 1.5 frame budgets in the second (visible hitches).
+    var janks: Int?
+    /// Standard deviation of the frame times: how even the pacing is.
+    var spreadMs: Double?
+    /// The frame rate the game can reach now: the Power cap, else 60.
+    var target: Int?
+    var scene: String?
+    var width: Int?
+    var height: Int?
+    var renderer: String?
+    /// RPG Maker's picture cache (decoded pictures kept in memory).
+    var images: Int?
+    var imagesMB: Int?
+    /// PIXI textures created from files (BaseTextureCache).
+    var textures: Int?
+    var texturesMB: Int?
+    var canvases: Int?
+    var speed: Double?
+
+    init(fps: Int? = nil, worstMs: Double? = nil) {
+        self.fps = fps
+        self.worstMs = worstMs
+    }
+
+    init(dictionary d: [String: Any]) {
+        func int(_ k: String) -> Int? { (d[k] as? NSNumber)?.intValue }
+        func dbl(_ k: String) -> Double? { (d[k] as? NSNumber)?.doubleValue }
+        fps = int("fps"); averageMs = dbl("avg"); p99Ms = dbl("p99"); worstMs = dbl("worst"); janks = int("jank")
+        spreadMs = dbl("sd"); target = int("target"); scene = d["scene"] as? String; width = int("w"); height = int("h")
+        renderer = d["gl"] as? String; images = int("img"); imagesMB = int("imgMB"); textures = int("tex")
+        texturesMB = int("texMB"); canvases = int("canvases"); speed = dbl("speed")
+    }
+
+    /// Pictures the game holds in memory (cache + textures), the part of the web process NexPlay can see.
+    var gameMemoryMB: Int? {
+        if imagesMB == nil && texturesMB == nil { return nil }
+        return (imagesMB ?? 0) + (texturesMB ?? 0)
+    }
+
+    var lowFPS: Int? { p99Ms.flatMap { $0 > 0 ? Int((1000 / $0).rounded()) : nil } }
+
+    /// One line for the game log (when the page stops, and on request).
+    var logLine: String {
+        var parts: [String] = []
+        if let fps { parts.append("\(fps) FPS" + (target.map { "/\($0)" } ?? "")) }
+        if let low = lowFPS { parts.append("1% low \(low)") }
+        if let worstMs { parts.append(String(format: "worst %.0f ms", worstMs)) }
+        if let scene { parts.append(scene) }
+        if let images { parts.append("\(images) pictures \(imagesMB ?? 0) MB") }
+        if let textures { parts.append("\(textures) textures \(texturesMB ?? 0) MB") }
+        if let width, let height { parts.append("\(width)×\(height)") }
+        return parts.joined(separator: " · ")
+    }
+}
+
 /// The HUD's plate (UIKit, over the game; takes no touches). Call `update` about once a second.
+/// 10.3.0: rebuilt. Values are coloured against what they should be (frame rate against the frame cap, frame times
+/// against the frame budget, memory against what iOS lets the web process use), Tune and Report show the 1 % low,
+/// hitches and pacing, and the new Detail layout adds the game side: scene, pictures and textures in memory, render
+/// size and renderer, with a frame-time graph that marks every hitch.
 final class PerformanceHUDView: UIView {
-    private let labels: [UILabel] = (0..<4).map { _ in UILabel() }
+    private var labels: [UILabel] = []
     private let dot = UIView()
     private let graph = CAShapeLayer()
+    private let graphLow = CAShapeLayer()
     private let graphBase = CAShapeLayer()
-    private var samples: [Int] = []
+    private let graphBase2 = CAShapeLayer()
+    private var fpsSamples: [Int] = []
+    private var lowSamples: [Int] = []
     private var layoutNow = HUDLayout.tune
     private var showsGraph = false
     private var lineCount = 1
     private var plate = CGSize(width: 60, height: 22)
-    /// The engine and the game's size, for Report ("MV · 816×624").
+    private var lastTarget = 60
+    /// The engine and the game's size, for Report and Detail ("MV · 816×624").
     var context: String?
 
     private static let clock: DateFormatter = {
@@ -163,27 +237,34 @@ final class PerformanceHUDView: UIView {
         return base
     }
 
+    static let good = UIColor(red: 0.45, green: 0.92, blue: 0.55, alpha: 1)
+    static let fair = UIColor(red: 1.0, green: 0.84, blue: 0.35, alpha: 1)
+    static let bad = UIColor(red: 1.0, green: 0.45, blue: 0.42, alpha: 1)
+    static let dim = UIColor(white: 1, alpha: 0.6)
+
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(white: 0, alpha: 0.55)
-        layer.cornerRadius = 8
+        backgroundColor = UIColor(white: 0.02, alpha: 0.62)
+        layer.cornerRadius = 9
         layer.borderWidth = 1
         layer.borderColor = UIColor(white: 1, alpha: 0.12).cgColor
         clipsToBounds = true
         isUserInteractionEnabled = false
         accessibilityElementsHidden = true
-        for label in labels {
-            label.textColor = .white
-            label.font = Self.font(11, .semibold)
-            addSubview(label)
-        }
         dot.layer.cornerRadius = 3
         dot.isHidden = true
         addSubview(dot)
-        graphBase.strokeColor = UIColor(white: 1, alpha: 0.15).cgColor
-        graphBase.lineWidth = 1
-        layer.addSublayer(graphBase)
-        graph.strokeColor = UIColor(NexColor.dark(.accent)).cgColor
+        for line in [graphBase, graphBase2] {
+            line.strokeColor = UIColor(white: 1, alpha: 0.16).cgColor
+            line.lineWidth = 1
+            line.lineDashPattern = [2, 3]
+            layer.addSublayer(line)
+        }
+        graphLow.strokeColor = Self.fair.withAlphaComponent(0.55).cgColor
+        graphLow.fillColor = UIColor.clear.cgColor
+        graphLow.lineWidth = 1
+        layer.addSublayer(graphLow)
+        graph.strokeColor = Self.good.cgColor
         graph.fillColor = UIColor.clear.cgColor
         graph.lineWidth = 1.5
         graph.lineJoin = .round
@@ -192,108 +273,248 @@ final class PerformanceHUDView: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Called once a second with the page's frame rate (nil when NexPlay can't measure it) and, when known, the
-    /// longest frame of that second in ms.
+    private func label(_ index: Int) -> UILabel {
+        while labels.count <= index {
+            let label = UILabel()
+            label.numberOfLines = 1
+            addSubview(label)
+            labels.append(label)
+        }
+        return labels[index]
+    }
+
+    /// Older callers (XP/VX/Ace, 2000/2003, Windows panel): a frame rate and the longest frame.
     func update(fps: Int?, worstMs: Double? = nil) {
+        update(page: fps == nil && worstMs == nil ? nil : HUDPageStats(fps: fps, worstMs: worstMs))
+    }
+
+    // MARK: Text helpers
+
+    private static func rateColor(_ fps: Int, target: Int) -> UIColor {
+        let ratio = Double(fps) / Double(max(1, target))
+        if ratio >= 0.92 { return good }
+        if ratio >= 0.7 { return fair }
+        return bad
+    }
+
+    private static func msColor(_ ms: Double, target: Int) -> UIColor {
+        let budget = 1000 / Double(max(1, target))
+        if ms <= budget * 1.25 { return good }
+        if ms <= budget * 2.2 { return fair }
+        return bad
+    }
+
+    private static func memoryColor(gameMB: Int) -> UIColor {
+        if gameMB < 900 { return .white }
+        if gameMB < 1500 { return fair }
+        return bad
+    }
+
+    private static func freeColor(_ mb: Int) -> UIColor {
+        if mb < 250 { return bad }
+        if mb < 600 { return fair }
+        return .white
+    }
+
+    /// Key in grey, value in its colour, pieces joined with " · ".
+    private final class Line {
+        let text = NSMutableAttributedString()
+        let size: CGFloat
+        init(size: CGFloat = 11) { self.size = size }
+        @discardableResult
+        func add(_ key: String?, _ value: String, _ color: UIColor = .white, bold: Bool = false) -> Line {
+            if text.length > 0 {
+                text.append(NSAttributedString(string: "  ", attributes: [.font: PerformanceHUDView.font(size, .regular)]))
+            }
+            if let key {
+                text.append(NSAttributedString(string: key + " ", attributes: [.font: PerformanceHUDView.font(size - 1, .medium),
+                                                                               .foregroundColor: PerformanceHUDView.dim]))
+            }
+            text.append(NSAttributedString(string: value, attributes: [.font: PerformanceHUDView.font(size, bold ? .bold : .semibold),
+                                                                       .foregroundColor: color]))
+            return self
+        }
+        var isEmpty: Bool { text.length == 0 }
+    }
+
+    private static func mb(_ value: Int) -> String {
+        value >= 1024 ? String(format: "%.1f GB", Double(value) / 1024) : "\(value) MB"
+    }
+
+    private static func played() -> String? {
+        guard let started = NexPlaySession.started else { return nil }
+        let minutes = Int(Date().timeIntervalSince(started) / 60)
+        return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
+    }
+
+    // MARK: Update
+
+    /// Called once a second. `page` is nil when nothing measures the frame rate (the HUD then shows the device side).
+    func update(page: HUDPageStats?) {
         layoutNow = HUDLayout.current
+        let fps = page?.fps
+        let target = page?.target ?? lastTarget
+        lastTarget = target
         if let fps {
-            samples.append(fps)
-            if samples.count > 30 { samples.removeFirst(samples.count - 30) }
+            fpsSamples.append(fps)
+            lowSamples.append(page?.lowFPS ?? fps)
+            if fpsSamples.count > 60 { fpsSamples.removeFirst(fpsSamples.count - 60) }
+            if lowSamples.count > 60 { lowSamples.removeFirst(lowSamples.count - 60) }
         }
         let cpu = Int(PerfSampler.cpuPercent().rounded())
         let used = PerfSampler.footprintMB()
         let free = DeviceInfo.availableMemoryMB
         let thermal = ProcessInfo.processInfo.thermalState
-        let window = layoutNow == .report ? 30 : 15
-        let low = fps == nil ? nil : samples.suffix(window).min()
-        let frameMs = fps.flatMap { $0 > 0 ? 1000 / Double($0) : nil }
-        let rate = fps.map { "\($0) FPS" }
-        let memory = "\(used) MB"
-        let freeText = free >= 1024 ? String(format: "%.1f GB free", Double(free) / 1024) : "\(free) MB free"
+        let window = layoutNow == .report || layoutNow == .detail ? 30 : 15
+        let low = page?.lowFPS ?? (fps == nil ? nil : fpsSamples.suffix(window).min())
+        let frameMs = page?.averageMs ?? fps.flatMap { $0 > 0 ? 1000 / Double($0) : nil }
         let level = UIDevice.current.batteryLevel
-        let battery = level < 0 ? nil : "\(Int(level * 100))%"
-        let warn = thermal == .serious || thermal == .critical || (fps.map { $0 > 0 && $0 < 24 } ?? false) || free < 300
+        let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
+        let battery = level < 0 ? nil : "\(Int(level * 100))%" + (charging ? "⚡︎" : "")
+        let gameMB = page?.gameMemoryMB
+        let warn = thermal == .serious || thermal == .critical || (fps.map { $0 > 0 && Double($0) < Double(target) * 0.7 } ?? false)
+            || free < 300 || (gameMB ?? 0) >= 1500
 
-        var lines: [(String, UIColor)] = []
+        var lines: [Line] = []
         switch layoutNow {
         case .pulse:
-            lines = [(fps.map { String($0) } ?? "CPU \(cpu)%", .white)]
+            let line = Line(size: 13)
+            if let fps { line.add(nil, "\(fps)", Self.rateColor(fps, target: target), bold: true) } else { line.add("CPU", "\(cpu)%") }
+            lines = [line]
         case .strip:
-            let parts = [rate, frameMs.map { String(format: "%.1f ms", $0) }, memory, PerfSampler.thermalText].compactMap { $0 }
-            lines = [(parts.joined(separator: " · "), .white)]
+            let line = Line()
+            if let fps { line.add(nil, "\(fps) FPS", Self.rateColor(fps, target: target)) }
+            if let frameMs { line.add(nil, String(format: "%.1f ms", frameMs), Self.msColor(frameMs, target: target)) }
+            if let gameMB { line.add("game", Self.mb(gameMB), Self.memoryColor(gameMB: gameMB)) } else { line.add(nil, Self.mb(used)) }
+            line.add(nil, PerfSampler.thermalText, PerfSampler.thermalColor)
+            lines = [line]
         case .tune:
-            let first = [rate, low.map { "low \($0)" }, frameMs.map { String(format: "%.1f ms", $0) }].compactMap { $0 }
-            lines = [
-                (first.isEmpty ? "CPU \(cpu)% · \(memory)" : first.joined(separator: " · "), .white),
-                (first.isEmpty ? freeText : "CPU \(cpu)% · \(memory) · \(freeText)", UIColor(white: 1, alpha: 0.85)),
-                (PerfSampler.thermalText, PerfSampler.thermalColor),
-            ]
-        case .report:
-            let first = [rate, low.map { "low \($0)" }, worstMs.map { String(format: "worst %.0f ms", $0) }].compactMap { $0 }
-            let last = [PerfSampler.thermalText, battery, ProcessInfo.processInfo.isLowPowerModeEnabled ? "Low Power" : nil,
-                        Self.clock.string(from: Date())].compactMap { $0 }
-            lines = [(context ?? "NexPlay", UIColor(white: 1, alpha: 0.7))]
-            if !first.isEmpty { lines.append((first.joined(separator: " · "), .white)) }
-            lines.append(("CPU \(cpu)% · \(memory) · \(freeText)", UIColor(white: 1, alpha: 0.85)))
-            lines.append((last.joined(separator: " · "), PerfSampler.thermalColor))
-        }
-        lineCount = lines.count
-        for (index, label) in labels.enumerated() {
-            if index < lines.count {
-                label.text = lines[index].0
-                label.textColor = lines[index].1
-                label.font = layoutNow == .pulse ? Self.font(13, .bold) : Self.font(11, .semibold)
-                label.isHidden = false
+            let first = Line()
+            if let fps {
+                first.add(nil, "\(fps)/\(target) FPS", Self.rateColor(fps, target: target))
+                if let low { first.add("low", "\(low)", Self.rateColor(low, target: target)) }
+                if let frameMs { first.add(nil, String(format: "%.1f ms", frameMs), Self.msColor(frameMs, target: target)) }
             } else {
-                label.isHidden = true
+                first.add("CPU", "\(cpu)%")
             }
+            let second = Line()
+            if let janks = page?.janks { second.add("hitches", "\(janks)", janks == 0 ? Self.good : janks < 4 ? Self.fair : Self.bad) }
+            if let gameMB { second.add("game", Self.mb(gameMB), Self.memoryColor(gameMB: gameMB)) }
+            second.add("free", Self.mb(free), Self.freeColor(free))
+            let third = Line().add(nil, PerfSampler.thermalText, PerfSampler.thermalColor).add("CPU", "\(cpu)%")
+            if ProcessInfo.processInfo.isLowPowerModeEnabled { third.add(nil, "Low Power", Self.fair) }
+            lines = [first, second, third]
+        case .report, .detail:
+            let detail = layoutNow == .detail
+            let head = Line(size: 10)
+            var headText = [context ?? "NexPlay"]
+            if detail, let renderer = page?.renderer { headText.append(renderer) }
+            if let w = page?.width, let h = page?.height { headText.append("\(w)×\(h)") }
+            head.add(nil, headText.joined(separator: " · "), Self.dim)
+            lines.append(head)
+            if let fps {
+                let rate = Line()
+                rate.add("FPS", "\(fps)/\(target)", Self.rateColor(fps, target: target), bold: true)
+                if let low { rate.add("1% low", "\(low)", Self.rateColor(low, target: target)) }
+                if let frameMs { rate.add("avg", String(format: "%.1f ms", frameMs), Self.msColor(frameMs, target: target)) }
+                lines.append(rate)
+                let pacing = Line()
+                if let worst = page?.worstMs { pacing.add("worst", String(format: "%.0f ms", worst), Self.msColor(worst, target: target)) }
+                if let janks = page?.janks { pacing.add("hitches", "\(janks)", janks == 0 ? Self.good : janks < 4 ? Self.fair : Self.bad) }
+                if let spread = page?.spreadMs { pacing.add("pacing", String(format: "±%.1f ms", spread), spread < 2 ? Self.good : spread < 6 ? Self.fair : Self.bad) }
+                if let speed = page?.speed, abs(speed - 1) > 0.01 { pacing.add("speed", String(format: "%g×", speed), Self.fair) }
+                if !pacing.isEmpty { lines.append(pacing) }
+            }
+            if detail {
+                if let scene = page?.scene { lines.append(Line().add("scene", scene)) }
+                let memory = Line()
+                if let images = page?.images { memory.add("pictures", "\(images) · \(Self.mb(page?.imagesMB ?? 0))") }
+                if let textures = page?.textures { memory.add("textures", "\(textures) · \(Self.mb(page?.texturesMB ?? 0))") }
+                if !memory.isEmpty { lines.append(memory) }
+                if let gameMB {
+                    // iOS gives the web process about 2-3 GB on this kind of device; it closes the game above that.
+                    let share = Line().add("game memory", "≈ " + Self.mb(gameMB), Self.memoryColor(gameMB: gameMB))
+                    if gameMB >= 1500 { share.add(nil, "may run out", Self.bad) } else if gameMB >= 900 { share.add(nil, "high", Self.fair) }
+                    lines.append(share)
+                }
+            }
+            lines.append(Line().add("NexPlay CPU", "\(cpu)%", cpu > 150 ? Self.fair : .white).add("mem", Self.mb(used))
+                .add("free", Self.mb(free), Self.freeColor(free)))
+            let last = Line().add(nil, PerfSampler.thermalText, PerfSampler.thermalColor)
+            if let battery { last.add(nil, battery, level < 0.15 && !charging ? Self.bad : .white) }
+            if ProcessInfo.processInfo.isLowPowerModeEnabled { last.add(nil, "Low Power", Self.fair) }
+            last.add(nil, Self.clock.string(from: Date()), Self.dim)
+            if let played = Self.played() { last.add("played", played, Self.dim) }
+            lines.append(last)
         }
-        dot.isHidden = !(layoutNow == .pulse && warn)
-        dot.backgroundColor = PerfSampler.thermalColor == .systemGreen ? .systemOrange : PerfSampler.thermalColor
-        showsGraph = (layoutNow == .tune || layoutNow == .report) && samples.count > 1 && fps != nil
-        graph.isHidden = !showsGraph
-        graphBase.isHidden = !showsGraph
 
-        let widest = labels.prefix(lines.count).map { $0.sizeThatFits(CGSize(width: 400, height: 20)).width }.max() ?? 40
-        let lineHeight: CGFloat = layoutNow == .pulse ? 18 : 15
-        var width = ceil(widest) + 14 + (dot.isHidden ? 0 : 10)
-        if showsGraph { width = max(width, 190) }
-        let height = CGFloat(lines.count) * lineHeight + 6 + (showsGraph ? 30 : 0)
+        lineCount = lines.count
+        for (index, line) in lines.enumerated() {
+            let label = label(index)
+            label.attributedText = line.text
+            label.isHidden = false
+        }
+        for index in lines.count..<labels.count { labels[index].isHidden = true }
+        dot.isHidden = !(layoutNow == .pulse && warn)
+        dot.backgroundColor = (gameMB ?? 0) >= 1500 || free < 300 ? Self.bad : (PerfSampler.thermalColor == .systemGreen ? Self.fair : PerfSampler.thermalColor)
+        showsGraph = (layoutNow == .tune || layoutNow == .report || layoutNow == .detail) && fpsSamples.count > 1 && fps != nil
+        for shape in [graph, graphLow, graphBase, graphBase2] { shape.isHidden = !showsGraph }
+        graphLow.isHidden = !showsGraph || layoutNow == .tune
+
+        let widest = labels.prefix(lines.count).map { $0.sizeThatFits(CGSize(width: 600, height: 20)).width }.max() ?? 40
+        var width = ceil(widest) + 16 + (dot.isHidden ? 0 : 10)
+        if showsGraph { width = max(width, layoutNow == .detail ? 240 : 200) }
+        let height = lines.reduce(CGFloat(6)) { $0 + lineHeight(for: $1) } + (showsGraph ? (layoutNow == .detail ? 40 : 30) : 0)
         plate = CGSize(width: width, height: height)
         setNeedsLayout()
     }
+
+    private func lineHeight(for line: Line) -> CGFloat { line.size >= 13 ? 18 : (line.size <= 10 ? 13 : 15) }
 
     var preferredSize: CGSize { plate }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let lineHeight: CGFloat = layoutNow == .pulse ? 18 : 15
-        let width = bounds.width - 14
-        for (index, label) in labels.enumerated() where index < lineCount {
-            label.frame = CGRect(x: 7, y: 3 + CGFloat(index) * lineHeight, width: width - (dot.isHidden ? 0 : 10), height: lineHeight)
+        let width = bounds.width - 16
+        var y: CGFloat = 3
+        for index in 0..<min(lineCount, labels.count) {
+            let label = labels[index]
+            let height: CGFloat = layoutNow == .pulse ? 18 : (index == 0 && (layoutNow == .report || layoutNow == .detail) ? 13 : 15)
+            label.frame = CGRect(x: 8, y: y, width: width - (dot.isHidden ? 0 : 10), height: height)
+            y += height
         }
         dot.frame = CGRect(x: bounds.width - 13, y: (bounds.height - 6) / 2, width: 6, height: 6)
         guard showsGraph else {
-            graph.path = nil
-            graphBase.path = nil
+            for shape in [graph, graphLow, graphBase, graphBase2] { shape.path = nil }
             return
         }
-        let window = layoutNow == .report ? 30 : 15
-        let shown = Array(samples.suffix(window))
-        let rect = CGRect(x: 7, y: 6 + CGFloat(lineCount) * lineHeight, width: width, height: 22)
-        let top = CGFloat(max(60, shown.max() ?? 60))
-        let base = UIBezierPath()
-        let sixty = rect.maxY - rect.height * 60 / top
-        base.move(to: CGPoint(x: rect.minX, y: sixty))
-        base.addLine(to: CGPoint(x: rect.maxX, y: sixty))
-        graphBase.path = base.cgPath
-        let path = UIBezierPath()
-        for (index, value) in shown.enumerated() {
-            let x = rect.minX + rect.width * CGFloat(index) / CGFloat(max(1, window - 1))
-            let y = rect.maxY - rect.height * CGFloat(value) / top
-            if index == 0 { path.move(to: CGPoint(x: x, y: y)) } else { path.addLine(to: CGPoint(x: x, y: y)) }
+        let window = layoutNow == .tune ? 15 : (layoutNow == .detail ? 60 : 30)
+        let shown = Array(fpsSamples.suffix(window))
+        let lows = Array(lowSamples.suffix(window))
+        let rect = CGRect(x: 8, y: y + 4, width: width, height: layoutNow == .detail ? 30 : 22)
+        let top = CGFloat(max(lastTarget, shown.max() ?? lastTarget, 30)) * 1.05
+        func line(at value: CGFloat) -> UIBezierPath {
+            let yy = rect.maxY - rect.height * value / top
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: rect.minX, y: yy))
+            path.addLine(to: CGPoint(x: rect.maxX, y: yy))
+            return path
         }
-        graph.path = path.cgPath
+        graphBase.path = line(at: CGFloat(lastTarget)).cgPath
+        graphBase2.path = line(at: CGFloat(lastTarget) / 2).cgPath
+        func path(_ values: [Int]) -> UIBezierPath {
+            let path = UIBezierPath()
+            for (index, value) in values.enumerated() {
+                let x = rect.minX + rect.width * CGFloat(index) / CGFloat(max(1, window - 1))
+                let yy = rect.maxY - rect.height * CGFloat(value) / top
+                if index == 0 { path.move(to: CGPoint(x: x, y: yy)) } else { path.addLine(to: CGPoint(x: x, y: yy)) }
+            }
+            return path
+        }
+        graph.path = path(shown).cgPath
+        graphLow.path = path(lows).cgPath
+        let current = shown.last ?? lastTarget
+        graph.strokeColor = Self.rateColor(current, target: lastTarget).cgColor
     }
 
     /// Puts the HUD in its place (one of six) in the safe area.
@@ -336,7 +557,7 @@ struct HUDSettingsSection: View {
         } header: {
             SettingsHeader(title: "Performance HUD", symbol: "speedometer", color: .green)
         } footer: {
-            Text("Turn it on in a game with Show Stats (Game Panel › Display). Layout and place apply to every game. In web games, CPU and memory count NexPlay itself, not the game's page.")
+            Text("Turn it on in a game with Show Stats (Game Panel › Display). Layout and place apply to every game. Colours: green is as it should be, yellow is worth watching, red is a problem. The frame rate is measured against the game's cap (Power). \"Game memory\" is what the game's pictures take in the web process, which iOS closes at about 2-3 GB; \"NexPlay\" CPU and memory are the app itself.")
         }
     }
 }

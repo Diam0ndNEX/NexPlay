@@ -184,20 +184,119 @@ enum PageScripts {
     /// window.__nexStats(true/false) starts or stops frame-rate reporting to the app.
     static let stats = #"""
     (function () {
-        var on = false, frames = 0, last = 0, prev = 0, worst = 0;
+        // 10.3.0: every frame time of the second is kept, so the app gets the average, the 99th percentile (1 % low),
+        // the worst frame, hitches (frames over 1.5 budgets) and the spread, plus what the game holds in memory.
+        var on = false, last = 0, prev = 0, times = [];
+        try {
+            var origGet = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function (type) {
+                var ctx = origGet.apply(this, arguments);
+                if (ctx && !this.__nexCtx) { try { this.__nexCtx = String(type); } catch (e) {} }
+                return ctx;
+            };
+        } catch (e) {}
+        function target() {
+            try { var iv = window.__nexPower && window.__nexPower.interval; if (iv > 0) return Math.round(1000 / iv); } catch (e) {}
+            return 60;
+        }
+        function mainCanvas() {
+            var list = document.getElementsByTagName('canvas'), best = null, area = 0;
+            for (var i = 0; i < list.length; i++) {
+                var c = list[i], a = c.width * c.height;
+                if (a > area) { area = a; best = c; }
+            }
+            return best;
+        }
+        function rendererName(c) {
+            try {
+                if (window.Graphics && Graphics._app && Graphics._app.renderer) return Graphics._app.renderer.type === 1 ? 'WebGL' : 'Canvas';
+                if (window.Graphics && typeof Graphics.isWebGL === 'function') return Graphics.isWebGL() ? 'WebGL' : 'Canvas';
+            } catch (e) {}
+            var t = c && c.__nexCtx;
+            if (!t) return null;
+            if (t === 'webgl2') return 'WebGL 2';
+            if (t.indexOf('webgl') >= 0) return 'WebGL';
+            if (t === '2d') return 'Canvas 2D';
+            if (t === 'webgpu') return 'WebGPU';
+            return t;
+        }
+        function bitmapBytes(b) {
+            if (!b) return 0;
+            var w = b.width || (b._canvas && b._canvas.width) || (b._image && b._image.width) || 0;
+            var h = b.height || (b._canvas && b._canvas.height) || (b._image && b._image.height) || 0;
+            return w * h * 4;
+        }
+        function memory(out) {
+            var seen = typeof Set === 'function' ? new Set() : null;
+            try {
+                var count = 0, bytes = 0, store = null;
+                if (window.ImageManager) {
+                    if (ImageManager._imageCache && ImageManager._imageCache._items) store = ImageManager._imageCache._items;   // MV
+                    else if (ImageManager._cache) store = ImageManager._cache;                                                  // MZ
+                }
+                if (store) {
+                    for (var k in store) {
+                        var item = store[k], b = item && item.bitmap ? item.bitmap : item;
+                        if (!b) continue;
+                        count++; bytes += bitmapBytes(b);
+                        var bt = b._baseTexture || b.baseTexture;
+                        if (bt && seen) seen.add(bt);
+                    }
+                    out.img = count; out.imgMB = Math.round(bytes / 1048576);
+                }
+            } catch (e) {}
+            try {
+                var cache = window.PIXI && PIXI.utils && PIXI.utils.BaseTextureCache;
+                if (cache) {
+                    var n = 0, tb = 0, done = typeof Set === 'function' ? new Set() : null;
+                    for (var key in cache) {
+                        var t = cache[key];
+                        if (!t || (seen && seen.has(t)) || (done && done.has(t))) continue;
+                        if (done) done.add(t);
+                        var w = t.realWidth || t.width || 0, h = t.realHeight || t.height || 0;
+                        n++; tb += w * h * 4;
+                    }
+                    out.tex = n; out.texMB = Math.round(tb / 1048576);
+                }
+            } catch (e) {}
+            try { out.canvases = document.getElementsByTagName('canvas').length; } catch (e) {}
+        }
+        function report(span) {
+            var n = times.length, out = { fps: Math.round(n * 1000 / span), target: target() };
+            if (n > 0) {
+                var sorted = times.slice().sort(function (a, b) { return a - b; }), sum = 0, jank = 0;
+                var budget = 1000 / out.target;
+                for (var i = 0; i < n; i++) { sum += times[i]; if (times[i] > budget * 1.5) jank++; }
+                var avg = sum / n, sq = 0;
+                for (var j = 0; j < n; j++) sq += (times[j] - avg) * (times[j] - avg);
+                out.avg = Math.round(avg * 10) / 10;
+                out.p99 = Math.round(sorted[Math.min(n - 1, Math.floor(n * 0.99))] * 10) / 10;
+                out.worst = Math.round(sorted[n - 1]);
+                out.jank = jank;
+                out.sd = Math.round(Math.sqrt(sq / n) * 10) / 10;
+            }
+            try {
+                if (window.SceneManager && SceneManager._scene) out.scene = SceneManager._scene.constructor.name;
+            } catch (e) {}
+            var c = mainCanvas();
+            try {
+                if (window.Graphics && Graphics.width && Graphics.height && window.SceneManager) { out.w = Graphics.width; out.h = Graphics.height; }
+                else if (c) { out.w = c.width; out.h = c.height; }
+            } catch (e) {}
+            var r = rendererName(c);
+            if (r) out.gl = r;
+            memory(out);
+            try { window.webkit.messageHandlers.nexStats.postMessage(out); } catch (e) {}
+        }
         function loop(t) {
             if (!on) return;
-            frames++;
-            if (prev > 0 && t - prev > worst) worst = t - prev;
+            if (prev > 0) times.push(t - prev);
             prev = t;
-            if (t - last >= 1000) {
-                try { window.webkit.messageHandlers.nexStats.postMessage([Math.round(frames * 1000 / (t - last)), Math.round(worst)]); } catch (e) {}
-                frames = 0; last = t; worst = 0;
-            }
+            if (t - last >= 1000) { report(t - last); times = []; last = t; }
             requestAnimationFrame(loop);
         }
         window.__nexStats = function (v) {
-            if (v && !on) { on = true; frames = 0; worst = 0; prev = 0; last = performance.now(); requestAnimationFrame(loop); }
+            if (v && !on) { on = true; times = []; prev = 0; last = performance.now(); requestAnimationFrame(loop); }
             else if (!v) { on = false; }
         };
     })();
@@ -2292,9 +2391,16 @@ final class StatsReceiver: NSObject, WKScriptMessageHandler {
     var onFPS: ((Int) -> Void)?
     /// 8.3.2: the longest frame of the last second, in ms.
     var onWorstFrame: ((Double) -> Void)?
+    /// 10.3.0: everything the page measured in the last second.
+    var onStats: ((HUDPageStats) -> Void)?
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        if let number = message.body as? NSNumber {
+        if let dictionary = message.body as? [String: Any] {
+            let stats = HUDPageStats(dictionary: dictionary)
+            if let fps = stats.fps { onFPS?(fps) }
+            if let worst = stats.worstMs { onWorstFrame?(worst) }
+            onStats?(stats)
+        } else if let number = message.body as? NSNumber {
             onFPS?(number.intValue)
         } else if let list = message.body as? [NSNumber], let first = list.first {
             onFPS?(first.intValue)
