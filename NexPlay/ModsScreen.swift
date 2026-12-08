@@ -366,8 +366,7 @@ struct ModsView: View {
                 for name in added {
                     guard let mod = mods.first(where: { $0.name == name && !$0.isGlobal || (target == nil && $0.name == name) }) else { continue }
                     if let report = reports[mod.id] {
-                        if report.replaces == 0 && report.converted == 0 && report.plugins.isEmpty && report.scripts == 0 && report.merged.isEmpty
-                            && report.adds > 0 {
+                        if report.looksUnrelated {
                             notes.append("\(name): none of its files is in the game. Check that it is made for this game and this version.")
                         }
                         if report.saves > 0 {

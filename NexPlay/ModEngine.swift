@@ -38,6 +38,12 @@ struct ModReport {
     /// Other mod -> how many of its files this mod overrides.
     var overrides: [String: Int] = [:]
     var firstFiles: [String] = []
+    /// New files that go into a folder the game already has (e.g. www/mods/ for games with their own mod loader).
+    var addsIntoGameFolders = 0
+    /// True when nothing of the mod lands in or next to the game's own files.
+    var looksUnrelated: Bool {
+        replaces == 0 && converted == 0 && plugins.isEmpty && scripts == 0 && merged.isEmpty && adds > 0 && addsIntoGameFolders == 0
+    }
 
     var kind: String {
         if !plugins.isEmpty && replaces + adds <= plugins.count { return "Plugin" }
@@ -74,6 +80,9 @@ final class ModPlan: @unchecked Sendable {
     /// Save files the mods carry (never laid over the game).
     private(set) var saveCounts: [String: Int] = [:]
     let cryptoKey: [UInt8]?
+    /// Files ModInstaller put into the game folder where the game had none (lowercased, relative to the game folder):
+    /// for the plan they are still the mod's, not the game's.
+    private let installedAdds: Set<String>
 
     private let lock = NSLock()
     private var generated: [String: String] = [:]
@@ -90,6 +99,7 @@ final class ModPlan: @unchecked Sendable {
         base = Paths.entryDirectory(for: game)
         self.mods = mods
         cryptoKey = game.engine.isRPGMaker ? RPGMakerCrypto.key(for: game) : nil
+        installedAdds = ModInstaller.installedAdds(game)
         build()
     }
 
@@ -128,9 +138,10 @@ final class ModPlan: @unchecked Sendable {
                 }
             }
         }
-        // Encrypted games ask for img/x.rpgmvp (MV) or img/x.png_ (MZ); a mod made from a decrypted copy has
-        // img/x.png. The other way round for a game that isn't encrypted and a mod that is.
-        guard engine.isRPGMaker else { return }
+        // 10.2.1: the encryption bridge (mod's img/x.png served for the game's img/x.rpgmvp) is off: on a PC such a
+        // file is not used either, and mods like CC_Mod ship plain pictures that their own plugins (ImageReplacer)
+        // use only in some scenes. Forcing them in everywhere showed wrong or broken CGs (Karryn's Prison).
+        guard engine.isRPGMaker, ModPlan.bridgeEncryption else { return }
         for (key, sources) in files {
             guard let source = sources.last else { continue }
             for alias in ModPlan.cryptoAliases(of: key) where files[alias] == nil && aliases[alias] == nil {
@@ -145,6 +156,8 @@ final class ModPlan: @unchecked Sendable {
         if lower.hasPrefix("__macosx/") || name == ".ds_store" || name == "thumbs.db" || name == "desktop.ini" { return true }
         return false
     }
+
+    static let bridgeEncryption = false
 
     static let plainToEncrypted: [String: [String]] = ["png": ["rpgmvp", "png_"], "ogg": ["rpgmvo", "ogg_"], "m4a": ["rpgmvm", "m4a_"]]
     static let encryptedToPlain: [String: String] = ["rpgmvp": "png", "png_": "png", "rpgmvo": "ogg", "ogg_": "ogg", "rpgmvm": "m4a", "m4a_": "m4a"]
@@ -247,7 +260,9 @@ final class ModPlan: @unchecked Sendable {
             return known
         }
         lock.unlock()
-        let found = ModPlan.locate(relative, in: base)
+        var found = ModPlan.locate(relative, in: base)
+        let gameRelative = (entryFolder.isEmpty ? relative : entryFolder + "/" + relative).lowercased()
+        if found != nil, installedAdds.contains(gameRelative) { found = nil }
         lock.lock()
         located[relative.lowercased()] = found
         lock.unlock()
@@ -455,10 +470,13 @@ final class ModPlan: @unchecked Sendable {
     // MARK: - Games that read from disk
 
     /// Path relative to the game folder (lowercased) -> (path to write, mod file), for ModInstaller.
-    func installFiles() -> [String: (relative: String, url: URL)] {
+    func installFiles(addsOnly: Bool = false) -> [String: (relative: String, url: URL)] {
         var out: [String: (relative: String, url: URL)] = [:]
         for (key, sources) in files {
             guard let top = sources.last else { continue }
+            // Web games: only files the game doesn't have go into its folder (so the game's own mod loader, folder
+            // listings and fs calls see them, as on a PC); replaced and merged files stay served by the overlay.
+            if addsOnly && locate(top.relative) != nil { continue }
             let relative = entryFolder.isEmpty ? top.relative : entryFolder + "/" + top.relative
             out[key] = (relative, top.url)
         }
@@ -542,7 +560,13 @@ final class ModPlan: @unchecked Sendable {
             let exists = locate(top.relative) != nil
             for source in sources {
                 var report = out[source.modID] ?? ModReport()
-                if exists { report.replaces += 1 } else { report.adds += 1 }
+                if exists {
+                    report.replaces += 1
+                } else {
+                    report.adds += 1
+                    let parent = (source.relative as NSString).deletingLastPathComponent
+                    if !parent.isEmpty, locate(parent) != nil { report.addsIntoGameFolders += 1 }
+                }
                 if report.firstFiles.count < 400 { report.firstFiles.append(source.relative) }
                 if mergedFile || (needsMerge(key) && exists) {
                     report.merged.append(source.relative)
@@ -588,7 +612,7 @@ final class ModPlan: @unchecked Sendable {
             if !report.overriddenBy.isEmpty {
                 line += "; loses \(report.overriddenBy.values.reduce(0, +)) file(s) to " + report.overriddenBy.keys.sorted().joined(separator: ", ")
             }
-            if report.replaces == 0 && report.converted == 0 && report.adds > 0 && report.plugins.isEmpty && report.scripts == 0 {
+            if report.looksUnrelated {
                 line += ". None of its files is in the game: check the mod is for this game (first file: \(report.firstFiles.first ?? "-"))"
             }
             lines.append(line)
@@ -608,12 +632,21 @@ enum ModInstaller {
         var hadOriginal: Bool
     }
 
+    /// Files put in where the game had none, lowercased and relative to the game folder.
+    static func installedAdds(_ game: Game) -> Set<String> {
+        let url = stateFolder(game).appendingPathComponent("installed.json")
+        guard let data = try? Data(contentsOf: url),
+              let state = try? JSONDecoder().decode([String: Installed].self, from: data) else { return [] }
+        return Set(state.filter { !$0.value.hadOriginal }.map { $0.key })
+    }
+
     private static func stateFolder(_ game: Game) -> URL {
         Paths.folder(for: game).appendingPathComponent(".nexplay-mods", isDirectory: true)
     }
 
-    /// Brings the game folder in line with the mods (install = false only puts originals back). Safe to repeat.
-    static func sync(game: Game, install: Bool) {
+    /// Brings the game folder in line with the mods. Safe to repeat. Web games (addsOnly) get only the files the game
+    /// doesn't have; games that read from disk get every file.
+    static func sync(game: Game, install: Bool, addsOnly: Bool = false) {
         let fm = FileManager.default
         let root = Paths.folder(for: game)
         let folder = stateFolder(game)
@@ -625,7 +658,7 @@ enum ModInstaller {
         }
         var desired: [String: (relative: String, url: URL)] = [:]
         if install, let plan = ModPlan.make(for: game) {
-            for (_, file) in plan.installFiles() { desired[file.relative.lowercased()] = file }
+            for (_, file) in plan.installFiles(addsOnly: addsOnly) { desired[file.relative.lowercased()] = file }
         }
         if state.isEmpty && desired.isEmpty { return }
         var restored = 0
