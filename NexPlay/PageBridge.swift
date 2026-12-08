@@ -404,60 +404,67 @@ enum PageScripts {
     })();
     """#
 
-    /// 10.4.2 (replaces 10.4.1's "keep every ImageBitmap texture"): Karryn's Prison's CGs (FastCutIns sprite sheets,
-    /// loaded through PIXI.Assets) vanished after minutes. Two WebKit facts: a texture made from an ImageBitmap comes
-    /// back blank when PIXI uploads it again (after its texture cleanup, or after iOS takes the WebGL context away when
-    /// GPU memory runs high: "webgl: context lost" at ~600 MB in the 10.4.1 log), and keeping them all on the GPU
-    /// only made the context loss come sooner. PIXI.Assets is told to load pictures as <img> elements instead of
-    /// ImageBitmaps (setPreferences preferCreateImageBitmap/preferWorkers false), which WebKit can upload any number
-    /// of times; texture cleanup runs normally again. Textures still made from an ImageBitmap (loaded before this ran)
-    /// are kept on the GPU. Also logs WebGL context loss and restore.
+    /// 10.5.2: diagnostics only. 10.4.1 kept ImageBitmap textures on the GPU (memory grew until iOS took the WebGL
+    /// context away) and 10.4.2 made PIXI.Assets load pictures as <img> (Karryn's Prison then ran out of memory in
+    /// Scene_Boot every time); both are gone, PIXI loads and cleans up as the game intends. This logs what is needed
+    /// to find why CGs vanish: PIXI's texture cleanup (how many textures and MB it freed, at most once a minute),
+    /// PIXI.Assets.unload, and WebGL context loss/restore.
     static let pixiKeep = #"""
     (function () {
         if (window.__nexPixiKeep) return;
         window.__nexPixiKeep = true;
-        var tries = 0, logged = false, prefsDone = false, gcDone = false;
-        function patchGC(GC) {
-            if (!GC || !GC.prototype || !GC.prototype.run || GC.prototype.__nexKeep) return false;
+        var tries = 0, gcDone = false, unloadDone = false, lastLog = 0;
+        function bytes(t) { return (t && (t.realWidth || t.width || 0) * (t.realHeight || t.height || 0) * 4) || 0; }
+        function watchGC(GC) {
+            if (!GC || !GC.prototype || !GC.prototype.run || GC.prototype.__nexWatch) return false;
             var run = GC.prototype.run;
-            GC.prototype.__nexKeep = true;
+            GC.prototype.__nexWatch = true;
             GC.prototype.run = function () {
+                var list = null, before = 0, beforeBytes = 0;
                 try {
-                    var list = this.renderer && this.renderer.texture && this.renderer.texture.managedTextures, kept = 0;
-                    if (list) for (var i = 0; i < list.length; i++) {
-                        var t = list[i], src = t && t.resource && t.resource.source;
-                        if (typeof ImageBitmap !== 'undefined' && src instanceof ImageBitmap) { t.touched = this.count; kept++; }
-                    }
-                    if (kept && !logged) { logged = true; console.log('speed-ups: keeping ' + kept + ' ImageBitmap textures on the GPU (loaded before images were preferred)'); }
+                    list = this.renderer && this.renderer.texture && this.renderer.texture.managedTextures;
+                    if (list) { before = list.length; for (var i = 0; i < list.length; i++) beforeBytes += bytes(list[i]); }
                 } catch (e) {}
-                return run.apply(this, arguments);
+                var r = run.apply(this, arguments);
+                try {
+                    if (list && list.length < before) {
+                        var after = 0;
+                        for (var j = 0; j < list.length; j++) after += bytes(list[j]);
+                        var now = Date.now();
+                        if (now - lastLog > 60000) {
+                            lastLog = now;
+                            console.log('pixi: texture cleanup took ' + (before - list.length) + ' unused textures off the GPU (' + Math.round((beforeBytes - after) / 1048576) + ' MB); they are uploaded again when drawn');
+                        }
+                    }
+                } catch (e) {}
+                return r;
             };
             return true;
         }
-        function setPrefs(P) {
+        function watchUnload(P) {
             try {
-                if (P.Assets && typeof P.Assets.setPreferences === 'function') {
-                    P.Assets.setPreferences({ preferCreateImageBitmap: false, preferWorkers: false });
-                    console.log('speed-ups: PIXI loads pictures as images, not ImageBitmaps (WebKit shows re-uploaded ImageBitmaps blank)');
-                    return true;
-                }
-                if (P.loadTextures && P.loadTextures.config) {
-                    P.loadTextures.config.preferCreateImageBitmap = false;
-                    P.loadTextures.config.preferWorkers = false;
-                    console.log('speed-ups: PIXI loads pictures as images, not ImageBitmaps');
-                    return true;
-                }
-            } catch (e) {}
-            return false;
+                if (!P.Assets || typeof P.Assets.unload !== 'function' || P.Assets.__nexWatch) return !!(P.Assets && P.Assets.__nexWatch);
+                var unload = P.Assets.unload;
+                P.Assets.__nexWatch = true;
+                P.Assets.unload = function (urls) {
+                    try {
+                        var n = Array.isArray(urls) ? urls.length : 1;
+                        var first = Array.isArray(urls) ? urls[0] : urls;
+                        console.log('pixi: Assets.unload ' + n + ' (' + String(first && (first.src || first)).slice(-80) + ')');
+                    } catch (e) {}
+                    return unload.apply(this, arguments);
+                };
+                return true;
+            } catch (e) { return false; }
         }
         function look() {
             var P = window.PIXI;
             if (P) {
-                if (!prefsDone) prefsDone = setPrefs(P);
-                if (!gcDone) gcDone = !!(patchGC(P.TextureGCSystem) | patchGC(P.systems && P.systems.TextureGCSystem));
-                if (prefsDone && gcDone) return;
+                if (!gcDone) gcDone = !!(watchGC(P.TextureGCSystem) | watchGC(P.systems && P.systems.TextureGCSystem));
+                if (!unloadDone) unloadDone = watchUnload(P);
+                if (gcDone && unloadDone) return;
             }
-            if (++tries < 240) setTimeout(look, tries < 40 ? 50 : 500);
+            if (++tries < 240) setTimeout(look, 500);
         }
         look();
         document.addEventListener('webglcontextlost', function (e) { console.log('webgl: context lost on a ' + (e.target && e.target.tagName) + ' (iOS took the GPU back, usually when memory runs high)'); }, true);
