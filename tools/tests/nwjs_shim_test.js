@@ -191,6 +191,7 @@ const run = (code) => vm.runInContext(code, context);
 // Basics MV/MZ rely on (must keep working).
 check('Utils.isNwjs condition', () => run("typeof require === 'function' && typeof process === 'object'"));
 check('process.versions has no node', () => run('process.versions.node') === undefined);
+check('page require has no main (Text2Frame CLI check)', () => eq(run("typeof require !== 'undefined' && typeof require.main !== 'undefined' && require.main === module"), false));
 check('mainModule is the page', () => eq(run('process.mainModule.filename'), '/www/index.html'));
 check('MV save dir = www/save', () => eq(run("require('path').join(require('path').dirname(process.mainModule.filename), 'save/')"), '/www/save/'));
 check('read MV save', () => eq(run("require('fs').readFileSync('/www/save/global.rpgsave', { encoding: 'utf8' })"), 'SAVEDATA'));

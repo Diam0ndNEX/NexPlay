@@ -2230,6 +2230,10 @@ enum PageScripts {
         var pageRequire = makeRequire(path.dirname(proc.mainModule.filename), proc.mainModule);
         nwGui.require = pageRequire;
         proc.mainModule.require = pageRequire;
+        // 10.1.9: in NW.js the page's own require has no main module (only modules loaded through it do). Plugins
+        // such as Text2Frame end with "typeof require.main !== 'undefined' && require.main === module", which then
+        // read the missing global `module`, threw, and MZ's main.js refused to start the game (black screen).
+        pageRequire.main = undefined;
 
         // 9.4.0: TyranoScript v6 (TyranoStudio's PC export) takes "require exists" as "running on a PC" and then
         // reads and writes files through TyranoStudio's desktop bridge, window.studio_api. Without it the game
