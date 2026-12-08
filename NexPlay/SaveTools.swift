@@ -13,14 +13,12 @@ enum DataStores {
 
     @MainActor static func wipe(for game: Game) async {
         if #available(iOS 17.0, *) {
-            // 8.14.0: only a store that exists is removed (WebKit can stop the app for an unknown or busy one).
-            let known = await WKWebsiteDataStore.allDataStoreIdentifiers
-            guard known.contains(game.id) else { return }
-            do {
-                try await WKWebsiteDataStore.remove(forIdentifier: game.id)
-            } catch {
-                AppLog.log("delete: web data of \(game.name) not removed: \(error.localizedDescription)")
-            }
+            // 10.1.7: WebKit's WKWebsiteDataStore.remove(forIdentifier:) stopped the app on the owner's iPad every time
+            // (12-03 and twice on 12-08, also right after a fresh launch with no game open), so it is not called any
+            // more. The store is a folder of its own (Library/WebKit/WebsiteDataStore/<id>); NexPlay removes that
+            // folder itself, off the main thread. No web view of a deleted game is open at this point.
+            let removed = await Task.detached(priority: .userInitiated) { removeStoreFolders(for: game.id) }.value
+            AppLog.log("delete: web data of \(game.name): \(removed == 0 ? "none found" : "\(removed) folder(s) removed")")
         } else {
             let store = WKWebsiteDataStore.default()
             let types = WKWebsiteDataStore.allWebsiteDataTypes()
@@ -28,6 +26,27 @@ enum DataStores {
             let mine = records.filter { $0.displayName == game.host }
             if !mine.isEmpty { await store.removeData(ofTypes: types, for: mine) }
         }
+    }
+
+    /// The folders WebKit keeps a per-game store in (the id in upper and lower case, under Library/WebKit and
+    /// Library/WebKit/<bundle id>). Returns how many were removed.
+    nonisolated static func removeStoreFolders(for id: UUID) -> Int {
+        let fm = FileManager.default
+        guard let library = fm.urls(for: .libraryDirectory, in: .userDomainMask).first else { return 0 }
+        let webKit = library.appendingPathComponent("WebKit", isDirectory: true)
+        var parents = [webKit.appendingPathComponent("WebsiteDataStore", isDirectory: true)]
+        if let bundle = Bundle.main.bundleIdentifier {
+            parents.append(webKit.appendingPathComponent(bundle, isDirectory: true)
+                .appendingPathComponent("WebsiteDataStore", isDirectory: true))
+        }
+        var removed = 0
+        for parent in parents {
+            for name in Set([id.uuidString, id.uuidString.lowercased()]) {
+                let folder = parent.appendingPathComponent(name, isDirectory: true)
+                if fm.fileExists(atPath: folder.path), (try? fm.removeItem(at: folder)) != nil { removed += 1 }
+            }
+        }
+        return removed
     }
 }
 
