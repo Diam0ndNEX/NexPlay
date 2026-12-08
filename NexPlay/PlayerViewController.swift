@@ -150,6 +150,7 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
             Task { @MainActor in self?.gameLog.add(text) }
         })
         schemeHandler = handler
+        handler.log = { [weak self] line in Task { @MainActor in self?.gameLog.add(line) } }
         applyMods(log: true)
         config.setURLSchemeHandler(handler, forURLScheme: NexSchemeHandler.scheme)
         config.websiteDataStore = DataStores.store(for: game)

@@ -47,6 +47,9 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
     /// 10.2.2: told about every file the game writes, deletes or moves (lowercased, relative to the game folder),
     /// so a mod's copy of that file stops hiding the game's changes.
     var onWrite: ((String) -> Void)?
+    /// 10.2.4: game log lines about files the game writes (empty pictures, the first large writes).
+    var log: ((String) -> Void)?
+    private var largeWritesLogged = 0
 
     init(rootDirectory: URL, protectedDirectories: [URL] = []) {
         let standard = rootDirectory.standardizedFileURL.path
@@ -103,7 +106,9 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
         let size = 64 * 1024
         let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
         defer { buffer.deallocate() }
-        while stream.hasBytesAvailable {
+        // 10.2.4: read until the stream says it has ended (read returns 0) or fails. hasBytesAvailable can be false
+        // for a moment in the middle of a large body (FastCutIns sprite sheets of several MB), which cut files short.
+        while true {
             let read = stream.read(buffer, maxLength: size)
             if read <= 0 { break }
             data.append(buffer, count: read)
@@ -213,7 +218,20 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
         do {
             let folder = (path as NSString).deletingLastPathComponent
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-            try (request.body ?? Data()).write(to: URL(fileURLWithPath: path), options: .atomic)
+            let data = request.body ?? Data()
+            try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+            let ext = (path as NSString).pathExtension.lowercased()
+            let name = relative(path)
+            if ["png", "webp", "jpg", "jpeg", "rpgmvp", "png_"].contains(ext) {
+                let magicOK = data.count >= 4 && (data.starts(with: [0x89, 0x50, 0x4E, 0x47]) || data.starts(with: [0x52, 0x49, 0x46, 0x46])
+                    || data.starts(with: [0xFF, 0xD8]) || data.starts(with: [0x52, 0x50, 0x47, 0x4D]))
+                if !magicOK {
+                    log?("game wrote a picture that isn't one: \(name), \(data.count) bytes, starts \(String(decoding: data.prefix(16), as: UTF8.self).debugDescription)")
+                } else if data.count > 512_000, largeWritesLogged < 5 {
+                    largeWritesLogged += 1
+                    log?("game wrote \(name): \(data.count / 1024) KB")
+                }
+            }
             return empty(url, 204)
         } catch {
             return failure(url, 500, error.localizedDescription)

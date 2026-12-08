@@ -1414,6 +1414,11 @@ enum PageScripts {
                 return e === 'utf8' ? data : bytesFromString(data, e);
             }
             if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) return data;
+            // 10.2.4: a Blob (canvas.convertToBlob, fetch().blob()) goes out as its bytes; String(blob) would
+            // write the 13 characters "[object Blob]" instead of the picture.
+            if (typeof Blob !== 'undefined' && data instanceof Blob) return data;
+            if (data && typeof data === 'object' && data.buffer instanceof ArrayBuffer) return new Uint8Array(data.buffer);
+            try { window.webkit.messageHandlers.nexLog.postMessage('nw: fs write got ' + Object.prototype.toString.call(data) + ', written as text'); } catch (e) {}
             return String(data);
         }
         function Dirent(name, directory) { this.name = name; this._dir = directory; }
