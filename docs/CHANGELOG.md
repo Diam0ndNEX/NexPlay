@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**10.1.8: Settings › Advanced › Storage › Remove Leftover Web Data: removes the web storage folders (Library/WebKit/.../WebsiteDataStore/<uuid>) of games that are no longer in the library, e.g. left by deletes that skipped the web data step before 10.1.7. Shows their size; disabled when there are none.**
+
 **10.1.7: owner: deleting a game closes the app ("always after a while"), and after reopening the game is gone. Logs: the app closed right after "delete: web data" on 12-03 and twice on 12-08, the second time 2 s after a fresh launch with no game open, so WebKit's WKWebsiteDataStore.remove(forIdentifier:) itself stops the app (no Objective-C exception in the log). The pending-delete retry then skipped that step and finished the delete (that is why the game was gone: the delete had been asked for; its saves were rescued first). NexPlay no longer calls that API: it removes the store's own folder under Library/WebKit itself, off the main thread, and logs how many folders it removed.**
 
 **10.1.6: owner wants the saves that come with mods. A mod with save files shows "has saves" and a Use Saves button (also in its context menu, and offered right after adding it): the mod's save folder is copied into the game's own save folder through SaveArchive.importSaves (the game's saves are backed up first; slots the mod doesn't have stay), so they show up in the game's Load menu and later saves stick.**

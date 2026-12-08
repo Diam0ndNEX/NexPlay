@@ -18,6 +18,7 @@ struct StorageView: View {
     @State private var backupsBytes: Int64 = 0
     @State private var runtimeBytes: Int64 = 0
     @State private var tempBytes: Int64 = 0
+    @State private var leftoverWebBytes: Int64 = 0
     @State private var freeBytes: Int64?
     @State private var loading = true
     @State private var pendingRescued: Item?
@@ -61,8 +62,15 @@ struct StorageView: View {
                     Label("Clear Temporary Files", systemImage: "trash")
                 }
                 .disabled(tempBytes == 0 || store.isImporting)
+                Button {
+                    clearLeftoverWebData()
+                } label: {
+                    Label(leftoverWebBytes > 0 ? "Remove Leftover Web Data (\(format(leftoverWebBytes)))" : "No Leftover Web Data",
+                          systemImage: "globe.badge.chevron.backward")
+                }
+                .disabled(leftoverWebBytes == 0)
             } footer: {
-                Text("Runtimes are unpacked again and Ren'Py games are packed again on their next start. Temporary files are leftovers from imports, exports and shared files. Neither holds saves.")
+                Text("Runtimes are unpacked again and Ren'Py games are packed again on their next start. Temporary files are leftovers from imports, exports and shared files. Leftover web data belongs to games that were deleted. None of these hold saves of games in your library.")
             }
 
             if !games.isEmpty {
@@ -181,10 +189,25 @@ struct StorageView: View {
         }
     }
 
+    private func clearLeftoverWebData() {
+        let ids = Set(store.games.map(\.id))
+        Task {
+            let count = await Task.detached(priority: .userInitiated) { () -> Int in
+                let folders = DataStores.leftoverStoreFolders(keeping: ids)
+                var removed = 0
+                for url in folders where (try? FileManager.default.removeItem(at: url)) != nil { removed += 1 }
+                return removed
+            }.value
+            AppLog.log("storage: removed \(count) leftover web data folder(s)")
+            await measure()
+        }
+    }
+
     private func measure() async {
         let list = store.games
+        let ids = Set(list.map(\.id))
         let runtime = runtimeFolders
-        let result = await Task.detached(priority: .utility) { () -> ([Item], [Item], Int64, Int64, Int64, Int64?) in
+        let result = await Task.detached(priority: .utility) { () -> ([Item], [Item], Int64, Int64, Int64, Int64?, Int64) in
             let fm = FileManager.default
             let gameItems = list.map { game in
                 Item(id: game.id.uuidString, title: game.name, detail: game.engine.title, url: Paths.folder(for: game),
@@ -200,9 +223,10 @@ struct StorageView: View {
             let backups = GameScanner.size(of: Paths.backups)
             let runtimes = runtime.reduce(Int64(0)) { $0 + GameScanner.size(of: $1) }
             let temp = GameScanner.size(of: fm.temporaryDirectory)
+            let leftoverWeb = DataStores.leftoverStoreFolders(keeping: ids).reduce(Int64(0)) { $0 + GameScanner.size(of: $1) }
             let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             let free = values?.volumeAvailableCapacityForImportantUsage
-            return (gameItems, rescuedItems, backups, runtimes, temp, free)
+            return (gameItems, rescuedItems, backups, runtimes, temp, free, leftoverWeb)
         }.value
         games = result.0
         rescued = result.1
@@ -210,6 +234,7 @@ struct StorageView: View {
         runtimeBytes = result.3
         tempBytes = result.4
         freeBytes = result.5
+        leftoverWebBytes = result.6
         loading = false
     }
 }

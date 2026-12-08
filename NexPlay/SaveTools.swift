@@ -30,15 +30,36 @@ enum DataStores {
 
     /// The folders WebKit keeps a per-game store in (the id in upper and lower case, under Library/WebKit and
     /// Library/WebKit/<bundle id>). Returns how many were removed.
-    nonisolated static func removeStoreFolders(for id: UUID) -> Int {
+    nonisolated static func storeParents() -> [URL] {
         let fm = FileManager.default
-        guard let library = fm.urls(for: .libraryDirectory, in: .userDomainMask).first else { return 0 }
+        guard let library = fm.urls(for: .libraryDirectory, in: .userDomainMask).first else { return [] }
         let webKit = library.appendingPathComponent("WebKit", isDirectory: true)
         var parents = [webKit.appendingPathComponent("WebsiteDataStore", isDirectory: true)]
         if let bundle = Bundle.main.bundleIdentifier {
             parents.append(webKit.appendingPathComponent(bundle, isDirectory: true)
                 .appendingPathComponent("WebsiteDataStore", isDirectory: true))
         }
+        return parents
+    }
+
+    /// 10.1.8: per-game store folders whose game is no longer in the library (left by deletes that skipped
+    /// the web data step). Only folders named with a UUID are considered.
+    nonisolated static func leftoverStoreFolders(keeping ids: Set<UUID>) -> [URL] {
+        let fm = FileManager.default
+        var result: [URL] = []
+        for parent in storeParents() {
+            let items = (try? fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil)) ?? []
+            for url in items {
+                guard let id = UUID(uuidString: url.lastPathComponent), !ids.contains(id) else { continue }
+                result.append(url)
+            }
+        }
+        return result
+    }
+
+    nonisolated static func removeStoreFolders(for id: UUID) -> Int {
+        let fm = FileManager.default
+        let parents = storeParents()
         var removed = 0
         for parent in parents {
             for name in Set([id.uuidString, id.uuidString.lowercased()]) {
