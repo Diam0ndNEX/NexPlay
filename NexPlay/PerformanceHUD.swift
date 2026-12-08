@@ -166,6 +166,11 @@ struct HUDPageStats {
     var texturesMB: Int?
     var canvases: Int?
     var speed: Double?
+    /// 10.3.2: counted as the game makes and frees them: GPU textures, 2D canvases, decoded sounds.
+    var gpuMB: Int?
+    var gpuTextures: Int?
+    var canvasMB: Int?
+    var audioMB: Int?
     /// 10.3.1: native cores that draw in software (EasyRPG): how long the core took per frame, logic and drawing.
     var workMs: Double?
     var worstWorkMs: Double?
@@ -182,10 +187,14 @@ struct HUDPageStats {
         spreadMs = dbl("sd"); target = int("target"); scene = d["scene"] as? String; width = int("w"); height = int("h")
         renderer = d["gl"] as? String; images = int("img"); imagesMB = int("imgMB"); textures = int("tex")
         texturesMB = int("texMB"); canvases = int("canvases"); speed = dbl("speed")
+        gpuMB = int("gpuMB"); gpuTextures = int("gpuTex"); canvasMB = int("c2dMB"); audioMB = int("audioMB")
     }
 
     /// Pictures the game holds in memory (cache + textures), the part of the web process NexPlay can see.
     var gameMemoryMB: Int? {
+        if gpuMB != nil || canvasMB != nil || audioMB != nil {
+            return (gpuMB ?? 0) + (canvasMB ?? 0) + (audioMB ?? 0)
+        }
         if imagesMB == nil && texturesMB == nil { return nil }
         return (imagesMB ?? 0) + (texturesMB ?? 0)
     }
@@ -199,6 +208,9 @@ struct HUDPageStats {
         if let low = lowFPS { parts.append("1% low \(low)") }
         if let worstMs { parts.append(String(format: "worst %.0f ms", worstMs)) }
         if let scene { parts.append(scene) }
+        if let gpuMB { parts.append("GPU textures \(gpuTextures ?? 0) \(gpuMB) MB") }
+        if let canvasMB { parts.append("canvases \(canvasMB) MB") }
+        if let audioMB { parts.append("sounds \(audioMB) MB") }
         if let images { parts.append("\(images) pictures \(imagesMB ?? 0) MB") }
         if let textures { parts.append("\(textures) textures \(texturesMB ?? 0) MB") }
         if let width, let height { parts.append("\(width)×\(height)") }
@@ -434,9 +446,14 @@ final class PerformanceHUDView: UIView {
             }
             if detail {
                 if let scene = page?.scene { lines.append(Line().add("scene", scene)) }
+                let counted = Line()
+                if let gpu = page?.gpuMB { counted.add("GPU", "\(page?.gpuTextures ?? 0) tex · \(Self.mb(gpu))") }
+                if let canvas = page?.canvasMB { counted.add("canvas", Self.mb(canvas)) }
+                if let audio = page?.audioMB { counted.add("sound", Self.mb(audio)) }
+                if !counted.isEmpty { lines.append(counted) }
                 let memory = Line()
-                if let images = page?.images { memory.add("pictures", "\(images) · \(Self.mb(page?.imagesMB ?? 0))") }
-                if let textures = page?.textures { memory.add("textures", "\(textures) · \(Self.mb(page?.texturesMB ?? 0))") }
+                if let images = page?.images { memory.add("picture cache", "\(images) · \(Self.mb(page?.imagesMB ?? 0))") }
+                if let textures = page?.textures { memory.add("PIXI", "\(textures) · \(Self.mb(page?.texturesMB ?? 0))") }
                 if !memory.isEmpty { lines.append(memory) }
                 if let gameMB {
                     // iOS gives the web process about 2-3 GB on this kind of device; it closes the game above that.

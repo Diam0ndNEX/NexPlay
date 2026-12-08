@@ -191,10 +191,108 @@ enum PageScripts {
             var origGet = HTMLCanvasElement.prototype.getContext;
             HTMLCanvasElement.prototype.getContext = function (type) {
                 var ctx = origGet.apply(this, arguments);
-                if (ctx && !this.__nexCtx) { try { this.__nexCtx = String(type); } catch (e) {} }
+                if (ctx && !this.__nexCtx) {
+                    try {
+                        this.__nexCtx = String(type);
+                        if (type === '2d') canvases.push(typeof WeakRef === 'function' ? new WeakRef(this) : this);
+                    } catch (e) {}
+                }
                 return ctx;
             };
         } catch (e) {}
+        // 10.3.2: real memory counters. MV's picture cache is capped (~10 M pixels), so it can't show what a game
+        // holds; most of it is GPU textures, 2D canvases and decoded sounds, counted here as they are made and freed.
+        var mem = { tex: 0, texCount: 0, audio: 0 };
+        var canvases = [];
+        try {
+            var sizes = new WeakMap();
+            function hookGL(proto) {
+                if (!proto || proto.__nexMem) return;
+                proto.__nexMem = true;
+                var bind = proto.bindTexture, active = proto.activeTexture, img = proto.texImage2D,
+                    storage = proto.texStorage2D, del = proto.deleteTexture, mip = proto.generateMipmap;
+                function key(gl, target) {
+                    return (gl.__nexUnit || 0) + ':' + target;
+                }
+                function setSize(gl, target, bytes, replaceLevel0) {
+                    var bound = gl.__nexBound && gl.__nexBound[key(gl, target)];
+                    if (!bound) return;
+                    var old = sizes.get(bound) || 0;
+                    if (!old) mem.texCount++;
+                    var next = replaceLevel0 ? bytes : old + bytes;
+                    sizes.set(bound, next);
+                    mem.tex += next - old;
+                }
+                proto.activeTexture = function (unit) { this.__nexUnit = unit; return active.apply(this, arguments); };
+                proto.bindTexture = function (target, tex) {
+                    (this.__nexBound || (this.__nexBound = {}))[key(this, target)] = tex;
+                    return bind.apply(this, arguments);
+                };
+                proto.texImage2D = function () {
+                    var r = img.apply(this, arguments);
+                    try {
+                        var a = arguments, w = 0, h = 0;
+                        if (a.length >= 8) { w = a[3]; h = a[4]; }
+                        else { var src = a[5]; if (src) { w = src.videoWidth || src.naturalWidth || src.width || 0; h = src.videoHeight || src.naturalHeight || src.height || 0; } }
+                        if (a[1] === 0) setSize(this, a[0], w * h * 4, true);
+                    } catch (e) {}
+                    return r;
+                };
+                if (storage) proto.texStorage2D = function (target, levels, fmt, w, h) {
+                    var r = storage.apply(this, arguments);
+                    try { setSize(this, target, w * h * 4 * (levels > 1 ? 1.33 : 1), true); } catch (e) {}
+                    return r;
+                };
+                if (mip) proto.generateMipmap = function (target) {
+                    var r = mip.apply(this, arguments);
+                    try {
+                        var bound = this.__nexBound && this.__nexBound[key(this, target)], old = bound && sizes.get(bound);
+                        if (old && !bound.__nexMip) { bound.__nexMip = true; sizes.set(bound, old * 1.33); mem.tex += old * 0.33; }
+                    } catch (e) {}
+                    return r;
+                };
+                proto.deleteTexture = function (tex) {
+                    try { var old = tex && sizes.get(tex); if (old) { mem.tex -= old; mem.texCount--; sizes.delete(tex); } } catch (e) {}
+                    return del.apply(this, arguments);
+                };
+            }
+            hookGL(window.WebGLRenderingContext && WebGLRenderingContext.prototype);
+            hookGL(window.WebGL2RenderingContext && WebGL2RenderingContext.prototype);
+        } catch (e) {}
+        try {
+            var AC = window.BaseAudioContext || window.AudioContext || window.webkitAudioContext;
+            var gone = typeof FinalizationRegistry === 'function' ? new FinalizationRegistry(function (b) { mem.audio -= b; }) : null;
+            var noteBuffer = function (buf) {
+                try {
+                    if (!buf || buf.__nexMem) return buf;
+                    buf.__nexMem = true;
+                    var b = buf.length * buf.numberOfChannels * 4;
+                    mem.audio += b;
+                    if (gone) gone.register(buf, b);
+                } catch (e) {}
+                return buf;
+            };
+            if (AC && AC.prototype.decodeAudioData) {
+                var decode = AC.prototype.decodeAudioData;
+                AC.prototype.decodeAudioData = function (data, ok, fail) {
+                    var wrapped = typeof ok === 'function' ? function (buf) { noteBuffer(buf); return ok.apply(this, arguments); } : ok;
+                    var p = decode.call(this, data, wrapped, fail);
+                    if (p && typeof p.then === 'function') return p.then(noteBuffer);
+                    return p;
+                };
+            }
+        } catch (e) {}
+        function canvasBytes() {
+            var total = 0, keep = [];
+            for (var i = 0; i < canvases.length; i++) {
+                var c = canvases[i].deref ? canvases[i].deref() : canvases[i];
+                if (!c) continue;
+                keep.push(canvases[i]);
+                if (c.__nexCtx === '2d') total += (c.width || 0) * (c.height || 0) * 4;
+            }
+            canvases = keep;
+            return total;
+        }
         function target() {
             try { var iv = window.__nexPower && window.__nexPower.interval; if (iv > 0) return Math.round(1000 / iv); } catch (e) {}
             return 60;
@@ -259,7 +357,11 @@ enum PageScripts {
                     out.tex = n; out.texMB = Math.round(tb / 1048576);
                 }
             } catch (e) {}
-            try { out.canvases = document.getElementsByTagName('canvas').length; } catch (e) {}
+            try { out.canvases = canvases.length; } catch (e) {}
+            out.gpuMB = Math.round(mem.tex / 1048576);
+            out.gpuTex = mem.texCount;
+            out.c2dMB = Math.round(canvasBytes() / 1048576);
+            out.audioMB = Math.round(mem.audio / 1048576);
         }
         function report(span) {
             var n = times.length, out = { fps: Math.round(n * 1000 / span), target: target() };
