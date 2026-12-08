@@ -404,6 +404,48 @@ enum PageScripts {
     })();
     """#
 
+    /// 10.4.1: PIXI's texture GC takes textures nobody drew for ~60 s off the GPU and uploads them again when they
+    /// are drawn next. A texture made from an ImageBitmap (PIXI.Assets / ImageBitmapResource, used by Karryn's
+    /// Prison's FastCutIns for every CG sprite sheet) comes back blank on WebKit, so CGs vanished one after another
+    /// a few minutes into the game. Those textures are kept on the GPU (marked as used before every GC run); other
+    /// textures are still collected. Also logs WebGL context loss.
+    static let pixiKeep = #"""
+    (function () {
+        if (window.__nexPixiKeep) return;
+        window.__nexPixiKeep = true;
+        var tries = 0, logged = false;
+        function patch(GC) {
+            if (!GC || !GC.prototype || !GC.prototype.run || GC.prototype.__nexKeep) return false;
+            var run = GC.prototype.run;
+            GC.prototype.__nexKeep = true;
+            GC.prototype.run = function () {
+                try {
+                    var list = this.renderer && this.renderer.texture && this.renderer.texture.managedTextures, kept = 0;
+                    if (list) for (var i = 0; i < list.length; i++) {
+                        var t = list[i], r = t && t.resource, src = r && r.source;
+                        var bitmap = typeof ImageBitmap !== 'undefined' && src instanceof ImageBitmap;
+                        if (bitmap || (r && r.constructor && r.constructor.name === 'ImageBitmapResource')) { t.touched = this.count; kept++; }
+                    }
+                    if (kept && !logged) { logged = true; console.log('speed-ups: keeping ' + kept + ' ImageBitmap textures on the GPU (WebKit shows them blank after PIXI unloads them)'); }
+                } catch (e) {}
+                return run.apply(this, arguments);
+            };
+            return true;
+        }
+        function look() {
+            var P = window.PIXI;
+            if (P) {
+                var done = patch(P.TextureGCSystem) | patch(P.systems && P.systems.TextureGCSystem);
+                if (done) { console.log('speed-ups: PIXI texture cleanup keeps ImageBitmap textures'); return; }
+            }
+            if (++tries < 240) setTimeout(look, 500);
+        }
+        look();
+        document.addEventListener('webglcontextlost', function (e) { console.log('webgl: context lost on a ' + (e.target && e.target.tagName)); }, true);
+        document.addEventListener('webglcontextrestored', function () { console.log('webgl: context restored'); }, true);
+    })();
+    """#
+
     /// Sends console output, script errors and files that failed to load to the app's game log.
     /// Limited to 20 lines a second so a game that logs every frame can't slow itself down.
     static let diagnostics = #"""

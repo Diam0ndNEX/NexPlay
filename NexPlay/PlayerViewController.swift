@@ -203,6 +203,7 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
             content.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }
         content.addUserScript(WKUserScript(source: PageScripts.stats, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        content.addUserScript(WKUserScript(source: PageScripts.pixiKeep, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         content.add(statsReceiver, name: "nexStats")
         content.add(logReceiver, name: "nexLog")
         content.add(exitReceiver, name: "nexExit")
