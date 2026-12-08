@@ -457,12 +457,44 @@ enum PageScripts {
                 return true;
             } catch (e) { return false; }
         }
+        // 10.5.4: RPG Maker picture requests per 5 s (more than 200 are logged with the busiest folders): Karryn's
+        // Prison asked for 15 383 pictures at once before running out of memory.
+        var imgTally = { n: 0, dirs: {}, since: Date.now() }, imgDone = false;
+        function watchImages() {
+            if (!window.ImageManager || typeof ImageManager.loadBitmap !== 'function' || ImageManager.__nexWatch) return !!(window.ImageManager && ImageManager.__nexWatch);
+            var load = ImageManager.loadBitmap;
+            ImageManager.__nexWatch = true;
+            ImageManager.loadBitmap = function (folder) {
+                try {
+                    imgTally.n++;
+                    var d = String(folder || '').split('/').slice(0, 3).join('/');
+                    imgTally.dirs[d] = (imgTally.dirs[d] || 0) + 1;
+                    if (imgTally.n === 1000 || imgTally.n === 5000) {
+                        var stack = String(new Error().stack || '').split('\n').slice(1, 7).join(' <- ');
+                        console.log('images: ' + imgTally.n + ' pictures asked for in a burst (last ' + folder + '); from: ' + stack);
+                    }
+                    var now = Date.now();
+                    if (now - imgTally.since >= 5000) {
+                        if (imgTally.n > 200) {
+                            var top = Object.keys(imgTally.dirs).sort(function (a, b) { return imgTally.dirs[b] - imgTally.dirs[a]; }).slice(0, 4)
+                                .map(function (k) { return k + ' ×' + imgTally.dirs[k]; }).join(', ');
+                            var scene = window.SceneManager && SceneManager._scene ? SceneManager._scene.constructor.name : '?';
+                            console.log('images: ' + imgTally.n + ' pictures asked for in ' + Math.round((now - imgTally.since) / 1000) + ' s (' + scene + '); busiest: ' + top);
+                        }
+                        imgTally = { n: 0, dirs: {}, since: now };
+                    }
+                } catch (e) {}
+                return load.apply(this, arguments);
+            };
+            return true;
+        }
         function look() {
+            if (!imgDone) imgDone = watchImages();
             var P = window.PIXI;
             if (P) {
                 if (!gcDone) gcDone = !!(watchGC(P.TextureGCSystem) | watchGC(P.systems && P.systems.TextureGCSystem));
                 if (!unloadDone) unloadDone = watchUnload(P);
-                if (gcDone && unloadDone) return;
+                if (gcDone && unloadDone && imgDone) return;
             }
             if (++tries < 240) setTimeout(look, 500);
         }
@@ -1618,12 +1650,38 @@ enum PageScripts {
             return xhr;
         }
         window.__nexFsForget = forget;
+        // 10.5.4: every file call is synchronous and blocks the game's thread, so calls are counted: one taking over
+        // 0.3 s is logged, and every 5 s with more than 300 calls (or 1 s spent) a summary names the busiest folders
+        // and the slowest call. Finds what a long "Scene_Boot" is reading.
+        var fsTally = { n: 0, ms: 0, bytes: 0, slow: null, dirs: {}, since: Date.now() };
+        function fsNote(method, p, ms, size, list) {
+            fsTally.n++; fsTally.ms += ms; fsTally.bytes += size;
+            var dir = String(p).replace(/\\/g, '/').split('/').slice(0, 5).join('/');
+            fsTally.dirs[dir] = (fsTally.dirs[dir] || 0) + 1;
+            if (!fsTally.slow || ms > fsTally.slow.ms) fsTally.slow = { ms: ms, what: method + (list ? ' list ' : ' ') + p };
+            if (ms > 300) { try { console.log('fs: slow ' + method + (list ? ' list ' : ' ') + p + ' ' + Math.round(ms) + ' ms, ' + Math.round(size / 1024) + ' KB'); } catch (e) {} }
+            var now = Date.now();
+            if (now - fsTally.since >= 5000) {
+                if (fsTally.n > 300 || fsTally.ms > 1000) {
+                    var top = Object.keys(fsTally.dirs).sort(function (a, b) { return fsTally.dirs[b] - fsTally.dirs[a]; }).slice(0, 4)
+                        .map(function (d) { return d + ' ×' + fsTally.dirs[d]; }).join(', ');
+                    try { console.log('fs: ' + fsTally.n + ' calls in ' + Math.round((now - fsTally.since) / 1000) + ' s, ' + Math.round(fsTally.ms) + ' ms blocked, ' + Math.round(fsTally.bytes / 1048576) + ' MB read; busiest: ' + top + '; slowest: ' + fsTally.slow.what + ' ' + Math.round(fsTally.slow.ms) + ' ms'); } catch (e) {}
+                }
+                fsTally = { n: 0, ms: 0, bytes: 0, slow: null, dirs: {}, since: now };
+            }
+        }
         function request(method, p, body, binary, list) {
+            var started = (window.performance && performance.now) ? performance.now() : Date.now();
             var xhr = new XMLHttpRequest();
             xhr.open(method, urlFor(p), false);
             if (binary) xhr.overrideMimeType('text/plain; charset=x-user-defined');
             if (list) xhr.setRequestHeader('X-Nex-List', '1');
             xhr.send(body === undefined ? null : body);
+            try {
+                var ended = (window.performance && performance.now) ? performance.now() : Date.now();
+                var text = method === 'GET' ? xhr.responseText : '';
+                fsNote(method, p, ended - started, text ? text.length : 0, list);
+            } catch (e) {}
             return xhr;
         }
         function fsError(code, op, p, status) {
