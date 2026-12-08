@@ -76,6 +76,8 @@ struct NexPlayApp: App {
 
     static let defaultSettings: [String: Any] = [
         SettingsKey.silentModeAudio: true,
+        SettingsKey.audioMixWithOthers: true,
+        SettingsKey.audioAutoRepair: true,
         SettingsKey.showMenuButton: true,
         SettingsKey.keepScreenAwake: true,
         SettingsKey.desktopMode: true,

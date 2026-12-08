@@ -397,6 +397,7 @@ struct SettingsView: View {
     private func resetDefaults() {
         let defaults = UserDefaults.standard
         var keys: [String] = SettingsKey.all + SettingsKey.playerKeys + SettingsKey.backgroundKeys + SettingsKey.jitKeys
+        keys += SettingsKey.audioKeys
         keys += SettingsKey.powerKeys + SettingsKey.hudKeys + SettingsKey.controllerKeys + SettingsKey.keyboardKeys
         keys += [SettingsKey.translationEnabled, SettingsKey.machineTranslation, SettingsKey.cheatEnglish, SettingsKey.colorProfile, SettingsKey.colorProfileSeed]
         for key in keys { defaults.removeObject(forKey: key) }
@@ -868,8 +869,9 @@ struct GameplaySettings: View {
                 Text("Portrait Game Position moves the game up by this much of the screen in portrait, so the on-screen controls cover less of it. Changes apply the next time a game starts.")
             }
 
+            AudioSettingsSection()
+
             Section {
-                Toggle("Play Sound in Silent Mode", isOn: $silentModeAudio)
                 Toggle("Keep Screen Awake While Playing", isOn: $keepScreenAwake)
                 Toggle("Desktop Mode (RPG Maker)", isOn: $desktopMode)
                 Toggle("Sharp Pixels (RPG Maker)", isOn: $pixelatedScaling)

@@ -237,6 +237,7 @@ final class EasyRPGViewController: UIViewController {
     private var displayLink: CADisplayLink?
     private let pixels = UnsafeMutablePointer<UInt32>.allocate(capacity: 1024 * 1024)
     private var audio: AVAudioEngine?
+    private var audioObservers: [NSObjectProtocol] = []
     private var started = false
     private var shutDown = false
     private var sessionStart: Date?
@@ -360,6 +361,7 @@ final class EasyRPGViewController: UIViewController {
         loop.stop()
         displayLink?.invalidate()
         displayLink = nil
+        stopWatchingAudio()
         audio?.stop()
         audio = nil
         UIApplication.shared.isIdleTimerDisabled = false
@@ -432,10 +434,8 @@ final class EasyRPGViewController: UIViewController {
     // MARK: Sound
 
     private func startAudio(rate: Double) {
-        let session = AVAudioSession.sharedInstance()
-        let silent = UserDefaults.standard.bool(forKey: SettingsKey.silentModeAudio)
-        try? session.setCategory(silent ? .playback : .ambient, mode: .default, options: [])
-        try? session.setActive(true)
+        NexAudioSession.configure(reason: "EasyRPG")
+        watchAudio()
         guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2) else { return }
         let source = Self.makeSource(format: format)
         let engine = AVAudioEngine()
@@ -447,6 +447,45 @@ final class EasyRPGViewController: UIViewController {
         } catch {
             AppLog.log("easyrpg: sound didn't start: \(error.localizedDescription)")
         }
+    }
+
+    /// 10.4.0: the engine stops on its own after an interruption (call, Siri, an app that doesn't mix) or when
+    /// the output changes (headphones); start it again unless the game is paused.
+    private func watchAudio() {
+        guard audioObservers.isEmpty else { return }
+        let center = NotificationCenter.default
+        audioObservers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.restartAudio(why: "output changed") }
+        })
+        audioObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let raw = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue ?? 0
+            guard AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+            Task { @MainActor in self?.restartAudio(why: "interruption ended") }
+        })
+        audioObservers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.audio?.stop()
+                self.audio = nil
+                self.startAudio(rate: nexretro_sample_rate())
+            }
+        })
+    }
+
+    private func restartAudio(why: String) {
+        guard let audio, !loop.isPaused, !audio.isRunning else { return }
+        NexAudioSession.configure(reason: "EasyRPG " + why)
+        do {
+            try audio.start()
+            AppLog.log("easyrpg: sound restarted (\(why))")
+        } catch {
+            AppLog.log("easyrpg: sound didn't restart (\(why)): \(error.localizedDescription)")
+        }
+    }
+
+    private func stopWatchingAudio() {
+        for observer in audioObservers { NotificationCenter.default.removeObserver(observer) }
+        audioObservers = []
     }
 
     /// The sound source, made outside the main actor: its block runs on the audio thread.

@@ -16,6 +16,7 @@ final class GamePanelFeature: PlayerFeature {
     weak var webCheats: WebCheatsFeature?
     /// 8.18.0: the RPG Maker cheat engine and translation, opened from the Tools tab.
     weak var cheats: CheatsFeature?
+    weak var audioGuard: AudioGuardFeature?
     weak var translation: TranslationFeature?
 
     init(context: PlayerContext, assist: PlayAssistFeature, tools: WebToolsFeature, power: PowerFeature) {
@@ -560,6 +561,14 @@ final class GamePanelModel: ObservableObject {
         panel?.tools.setVolume(options.volume, quiet: true)
     }
 
+    func repairSound() {
+        guard let guardFeature = panel?.audioGuard else { say("Sound repair isn't available here"); return }
+        Task { @MainActor in
+            let text = await guardFeature.repairNow()
+            self.say(text)
+        }
+    }
+
     func toggleMute() {
         if options.volume > 0 {
             lastVolume = options.volume
@@ -784,7 +793,9 @@ struct GamePanelView: View {
                         .frame(width: 48, alignment: .trailing)
                 }
             }
-            NexMenuNote(text: "Kept for this game.")
+            NexMenuRow(title: "Repair Sound", detail: "Brings back sound that stopped or crackles, without restarting",
+                       symbol: "waveform.badge.exclamationmark") { model.repairSound() }
+            NexMenuNote(text: "Volume is kept for this game.")
         }
         NexMenuSection("Game") {
             NexMenuRow(title: "Restart Game", detail: "Starts it again from the title", symbol: "arrow.clockwise") { model.restart() }

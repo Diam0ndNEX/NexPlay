@@ -388,9 +388,7 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
     // MARK: - Setup helpers
 
     private func configureAudio() {
-        guard UserDefaults.standard.bool(forKey: SettingsKey.silentModeAudio) else { return }
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
-        try? AVAudioSession.sharedInstance().setActive(true)
+        NexAudioSession.configure(reason: "web game")
     }
 
     private func configureGamepad() {

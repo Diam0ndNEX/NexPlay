@@ -87,6 +87,8 @@ enum PlayerFeatures {
         // 9.13.0: the cheat engine for Twine, Tyrano, Construct, HTML, Godot and Flash.
         let webCheats = WebCheatsFeature(context: context)
         panel.webCheats = webCheats
+        let audio = AudioGuardFeature(context: context)
+        panel.audioGuard = audio
         let cheats = CheatsFeature(context: context)
         let translation = TranslationFeature(context: context)
         panel.cheats = cheats
@@ -94,7 +96,7 @@ enum PlayerFeatures {
         cheats.translation = translation
         return [panel, PluginsFeature(context: context), cheats, renpyCheats, webCheats,
                 translation, RenPySavesFeature(context: context), RumbleFeature(context: context),
-                HardwareKeyboardFeature(context: context)]
+                HardwareKeyboardFeature(context: context), audio]
     }
 
     /// Replacement file contents the scheme handler serves for a game (relative path, lowercased), or nil.
