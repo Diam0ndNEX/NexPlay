@@ -795,13 +795,27 @@ enum ModInstaller {
     }
 }
 
+extension ModPlan {
+    /// A PIXI/TexturePacker sprite sheet (.json with frames and meta.image) whose picture isn't beside it.
+    static func sheetMissingPicture(_ url: URL) -> Bool {
+        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]), let size = values.fileSize, size < 8_000_000,
+              let data = try? Data(contentsOf: url), data.first == UInt8(ascii: "{"),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              object["frames"] != nil, let meta = object["meta"] as? [String: Any],
+              let image = meta["image"] as? String, !image.isEmpty, !image.contains("://") else { return false }
+        let picture = url.deletingLastPathComponent().appendingPathComponent(image)
+        return !FileManager.default.fileExists(atPath: picture.path)
+    }
+}
+
 /// 10.2.5: before 10.2.4 the NW.js shim wrote a Blob as the 13 characters "[object Blob]". Games and mods that save
 /// pictures they made (FastCutIns' sprite sheets in Karryn's Prison) were left with broken pictures and a cache that
 /// says they are done, so no CG showed. Once per game: such files are deleted, and so is FastCutIns' conversion
 /// cache (.fast-cut-ins), so the game makes them again.
 enum BrokenWriteRepair {
     static func runOnce(game: Game) {
-        let key = "brokenWriteRepair-\(game.id.uuidString)"
+        // v2 (10.2.6): also sprite sheets whose picture was never written (the shim's WriteStream.close() did nothing).
+        let key = "brokenWriteRepair2-\(game.id.uuidString)"
         guard !UserDefaults.standard.bool(forKey: key) else { return }
         UserDefaults.standard.set(true, forKey: key)
         let fm = FileManager.default
@@ -817,6 +831,10 @@ enum BrokenWriteRepair {
             if name == ".nexplay-mods" { walker.skipDescendants(); continue }
             if name == ".fast-cut-ins" { caches.append(url); continue }
             let ext = url.pathExtension.lowercased()
+            if ext == "json", ModPlan.sheetMissingPicture(url) {
+                broken.append(url)
+                continue
+            }
             guard ["png", "webp", "jpg", "jpeg", "json", "rpgmvp", "png_"].contains(ext),
                   let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
                   values.isRegularFile == true, let size = values.fileSize, size <= 64 else { continue }

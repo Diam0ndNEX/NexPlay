@@ -196,6 +196,7 @@ check('mainModule is the page', () => eq(run('process.mainModule.filename'), '/w
 check('MV save dir = www/save', () => eq(run("require('path').join(require('path').dirname(process.mainModule.filename), 'save/')"), '/www/save/'));
 check('read MV save', () => eq(run("require('fs').readFileSync('/www/save/global.rpgsave', { encoding: 'utf8' })"), 'SAVEDATA'));
 check('write + read save', () => eq(run("var f=require('fs'); f.writeFileSync('/www/save/file1.rpgsave','abc'); f.readFileSync('/www/save/file1.rpgsave','utf8')"), 'abc'));
+check('write stream closed with close() reaches the disk (FastCutIns)', () => { run("var w=require('fs').createWriteStream('/www/img/sheet.png'); w.write(new Uint8Array([137,80,78,71])); w.write(new Uint8Array([13,10])); w.close();"); return eq(fs.readFileSync(path.join(root, 'Game/data/www/img/sheet.png')).length, 6); });
 check('save written on disk', () => fs.readFileSync(path.join(root, 'Game/data/www/save/file1.rpgsave'), 'utf8') === 'abc');
 check('existsSync', () => run("require('fs').existsSync('/www/save/global.rpgsave') && !require('fs').existsSync('/www/save/nope')"));
 check('unlinkSync', () => run("var f=require('fs'); f.unlinkSync('/www/save/file1.rpgsave'); !f.existsSync('/www/save/file1.rpgsave')"));

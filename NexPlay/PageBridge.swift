@@ -1632,7 +1632,14 @@ enum PageScripts {
                 } catch (e) { setTimeout(function () { s.emit('error', e); }, 0); }
                 return s;
             };
-            s.close = s.destroy = function () { return s; };
+            // 10.2.6: Node's WriteStream.close() finishes the stream (writes what was written so far); FastCutIns writes
+            // each sprite sheet picture chunk by chunk and then calls close(), not end(), so its pictures never reached
+            // the disk. destroy() still throws the pending data away, as in Node.
+            var ended = false, endOriginal = s.end;
+            s.end = function (chunk, enc, cb) { if (ended) { if (typeof chunk === 'function') chunk(); else if (typeof cb === 'function') cb(); return s; } ended = true; return endOriginal(chunk, enc, cb); };
+            s.close = function (cb) { if (!ended) s.end(typeof cb === 'function' ? cb : undefined); else if (typeof cb === 'function') setTimeout(cb, 0); return s; };
+            s.destroy = function () { ended = true; return s; };
+            s.writable = true;
             setTimeout(function () { s.emit('open'); s.emit('ready'); }, 0);
             return s;
         };
