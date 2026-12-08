@@ -15,6 +15,7 @@ struct GameScreen: UIViewControllerRepresentable {
         // 10.2.0: games that read their files from disk get their mods copied in (and taken out again when they are
         // turned off).
         // 10.2.1: web games get the files the game doesn't have too (their own mod loaders list folders).
+        BrokenWriteRepair.runOnce(game: game)
         let onDisk = GameRuntimes.kind(for: game) != .web
         ModInstaller.sync(game: game, install: true, addsOnly: !onDisk)
         let id = game.id

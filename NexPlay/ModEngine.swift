@@ -794,3 +794,39 @@ enum ModInstaller {
         }
     }
 }
+
+/// 10.2.5: before 10.2.4 the NW.js shim wrote a Blob as the 13 characters "[object Blob]". Games and mods that save
+/// pictures they made (FastCutIns' sprite sheets in Karryn's Prison) were left with broken pictures and a cache that
+/// says they are done, so no CG showed. Once per game: such files are deleted, and so is FastCutIns' conversion
+/// cache (.fast-cut-ins), so the game makes them again.
+enum BrokenWriteRepair {
+    static func runOnce(game: Game) {
+        let key = "brokenWriteRepair-\(game.id.uuidString)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let fm = FileManager.default
+        let root = Paths.folder(for: game)
+        guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else { return }
+        var broken: [URL] = []
+        var caches: [URL] = []
+        var seen = 0
+        for case let url as URL in walker {
+            seen += 1
+            if seen > 300_000 { break }
+            let name = url.lastPathComponent
+            if name == ".nexplay-mods" { walker.skipDescendants(); continue }
+            if name == ".fast-cut-ins" { caches.append(url); continue }
+            let ext = url.pathExtension.lowercased()
+            guard ["png", "webp", "jpg", "jpeg", "json", "rpgmvp", "png_"].contains(ext),
+                  let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+                  values.isRegularFile == true, let size = values.fileSize, size <= 64 else { continue }
+            if let data = try? Data(contentsOf: url), String(decoding: data, as: UTF8.self).hasPrefix("[object ") {
+                broken.append(url)
+            }
+        }
+        guard !broken.isEmpty else { return }
+        for url in broken { try? fm.removeItem(at: url) }
+        for url in caches { try? fm.removeItem(at: url) }
+        AppLog.log("repair: \(game.name): removed \(broken.count) broken file(s) written before 10.2.4 and \(caches.count) FastCutIns cache file(s); the game makes them again")
+    }
+}
