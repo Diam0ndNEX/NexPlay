@@ -16,6 +16,9 @@ struct GameScreen: UIViewControllerRepresentable {
         // turned off).
         // 10.2.1: web games get the files the game doesn't have too (their own mod loaders list folders).
         BrokenWriteRepair.runOnce(game: game)
+        BrokenWriteRepair.resetFastCutInsOnce(game: game)
+        let reportGame = game
+        DispatchQueue.global(qos: .utility).async { BrokenWriteRepair.logFolders(game: reportGame) }
         let onDisk = GameRuntimes.kind(for: game) != .web
         ModInstaller.sync(game: game, install: true, addsOnly: !onDisk)
         let id = game.id

@@ -813,6 +813,81 @@ extension ModPlan {
 /// says they are done, so no CG showed. Once per game: such files are deleted, and so is FastCutIns' conversion
 /// cache (.fast-cut-ins), so the game makes them again.
 enum BrokenWriteRepair {
+    /// 10.5.3: Karryn's Prison started hanging in Scene_Boot (2 minutes at 10 FPS, then out of memory, every start)
+    /// after 10.4.2's crashes interrupted FastCutIns while it was writing its sprite sheets. Once per game: if
+    /// FastCutIns output is present (`.fast-cut-ins` caches, `karryn_fast` folders), all of it is removed so
+    /// FastCutIns builds it again from the game's own pictures, the way the first start after 10.2.6 did.
+    static func resetFastCutInsOnce(game: Game) {
+        let key = "fastCutInsReset3-\(game.id.uuidString)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let fm = FileManager.default
+        let root = Paths.folder(for: game)
+        guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey]) else { return }
+        var remove: [URL] = []
+        var seen = 0
+        for case let url as URL in walker {
+            seen += 1
+            if seen > 300_000 { break }
+            let name = url.lastPathComponent
+            if name == ".nexplay-mods" { walker.skipDescendants(); continue }
+            if name == ".fast-cut-ins" { remove.append(url); continue }
+            if name == "karryn_fast", (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                remove.append(url)
+                walker.skipDescendants()
+            }
+        }
+        guard remove.contains(where: { $0.lastPathComponent == ".fast-cut-ins" }) else { return }
+        for url in remove { try? fm.removeItem(at: url) }
+        AppLog.log("repair: \(game.name): removed FastCutIns' sprite sheets and caches (\(remove.count) items) left half-written by crashes; FastCutIns builds them again")
+    }
+
+    /// 10.5.3: what the game's mods folders hold at start (count and size of the biggest), in the app log, so a slow
+    /// or crashing start can be traced to a folder that grew.
+    static func logFolders(game: Game) {
+        let fm = FileManager.default
+        let root = Paths.folder(for: game)
+        var mods: [URL] = []
+        if let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey]) {
+            var seen = 0
+            for case let url as URL in walker {
+                seen += 1
+                if seen > 20_000 { break }
+                if url.lastPathComponent == ".nexplay-mods" { walker.skipDescendants(); continue }
+                if url.lastPathComponent.lowercased() == "mods",
+                   (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                    mods.append(url)
+                    walker.skipDescendants()
+                }
+            }
+        }
+        for folder in mods.prefix(3) {
+            guard let children = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { continue }
+            var rows: [(String, Int, Int64)] = []
+            var totalFiles = 0
+            var totalBytes: Int64 = 0
+            for child in children {
+                var files = 0
+                var bytes: Int64 = 0
+                if let walker = fm.enumerator(at: child, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) {
+                    for case let url as URL in walker {
+                        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+                              values.isRegularFile == true else { continue }
+                        files += 1
+                        bytes += Int64(values.fileSize ?? 0)
+                        if files > 200_000 { break }
+                    }
+                }
+                totalFiles += files
+                totalBytes += bytes
+                rows.append((child.lastPathComponent, files, bytes))
+            }
+            rows.sort { $0.2 > $1.2 }
+            let top = rows.prefix(6).map { "\($0.0) \($0.1) files \($0.2 >> 20) MB" }.joined(separator: ", ")
+            AppLog.log("folders: \(game.name) \(folder.lastPathComponent)/: \(totalFiles) files \(totalBytes >> 20) MB; biggest: \(top)")
+        }
+    }
+
     static func runOnce(game: Game) {
         // v2 (10.2.6): also sprite sheets whose picture was never written (the shim's WriteStream.close() did nothing).
         let key = "brokenWriteRepair2-\(game.id.uuidString)"
