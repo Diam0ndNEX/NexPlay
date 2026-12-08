@@ -460,6 +460,29 @@ enum PageScripts {
             if (++tries < 240) setTimeout(look, tries < 40 ? 50 : 500);
         }
         look();
+        // 10.5.0: any picture a page loads starts decoding on WebKit's decoding threads at once (fire and forget),
+        // so the first WebGL upload doesn't decode it on the game's thread mid-frame (PIXI.Assets pictures, plain
+        // HTML5 games). RPG Maker's Bitmap also waits for the decode (rpgSpeedups).
+        try {
+            var srcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+            if (srcDesc && srcDesc.set && HTMLImageElement.prototype.decode) {
+                Object.defineProperty(HTMLImageElement.prototype, 'src', {
+                    configurable: true, enumerable: srcDesc.enumerable, get: srcDesc.get,
+                    set: function (v) {
+                        srcDesc.set.call(this, v);
+                        try {
+                            var u = String(v || '');
+                            if (u && !/^data:/i.test(u) && /\.(png|jpe?g|webp)(\?|#|$)|^blob:/i.test(u)) {
+                                var img = this;
+                                img.addEventListener('load', function () {
+                                    if (img.naturalWidth * img.naturalHeight >= 65536) { var p = img.decode(); if (p && p.catch) p.catch(function () {}); }
+                                }, { once: true });
+                            }
+                        } catch (e) {}
+                    }
+                });
+            }
+        } catch (e) {}
         document.addEventListener('webglcontextlost', function (e) { console.log('webgl: context lost on a ' + (e.target && e.target.tagName) + ' (iOS took the GPU back, usually when memory runs high)'); }, true);
         document.addEventListener('webglcontextrestored', function () { console.log('webgl: context restored'); }, true);
     })();
@@ -656,6 +679,28 @@ enum PageScripts {
                 };
                 xhr.onerror = this._loader || function () { self._hasError = true; };
                 xhr.send();
+            };
+        })();
+
+        // MARK: 10.5.0 pictures decoded off the main thread
+        // WebKit decodes a picture the first time WebGL uploads it, on the game's only JS thread, in the middle of a
+        // frame: big pictures (CGs, battle backs, busts) gave 50-130 ms frames, the deep "1% low" dips. Bitmap's
+        // load handler now waits for image.decode(), which WebKit does on its decoding threads; the scene still
+        // waits for the picture as before (isReady), so the cost moves to loading instead of play.
+        (function hookDecode(tries) {
+            if (typeof Bitmap === 'undefined' || !Bitmap.prototype._onLoad) { if ((tries || 0) < 400) setTimeout(function () { hookDecode((tries || 0) + 1); }, 50); return; }
+            if (Bitmap.prototype.__nexDecode || typeof HTMLImageElement === 'undefined' || !HTMLImageElement.prototype.decode) return;
+            Bitmap.prototype.__nexDecode = true;
+            var onLoad = Bitmap.prototype._onLoad, count = 0;
+            Bitmap.prototype._onLoad = function () {
+                var self = this, args = arguments, img = this._image;
+                if (!img || img.__nexDecoded || !img.naturalWidth || img.naturalWidth * img.naturalHeight < 65536) return onLoad.apply(this, args);
+                img.__nexDecoded = true;
+                var done = false;
+                var go = function () { if (done) return; done = true; onLoad.apply(self, args); };
+                try { img.decode().then(go, go); } catch (e) { go(); return; }
+                setTimeout(go, 1500);
+                if (++count === 1) note('big pictures are decoded off the main thread before they are drawn');
             };
         })();
 
