@@ -506,6 +506,12 @@ enum ModStore {
             try fm.createDirectory(at: target, withIntermediateDirectories: true)
             try ArchiveExtractor.extract(source, to: target, cancel: ImportCancel(), status: { _ in })
             GameScanner.tidy(target)
+        } else if ext == "js", let game, let folder = ModStore.gameModFolder(game), ModStore.isLoaderMod(source) {
+            // 10.2.2: a script for the game's own mod loader (Karryn's Prison and other games with www/mods and
+            // "#MODS TXT LINES" declarations) goes into that folder, not into NexPlay's plugin list.
+            let mods = target.appendingPathComponent(folder, isDirectory: true)
+            try fm.createDirectory(at: mods, withIntermediateDirectories: true)
+            try fm.copyItem(at: source, to: mods.appendingPathComponent(source.lastPathComponent))
         } else if ext == "js" {
             let plugins = target.appendingPathComponent("js/plugins", isDirectory: true)
             try fm.createDirectory(at: plugins, withIntermediateDirectories: true)
@@ -531,6 +537,26 @@ enum ModStore {
         try fm.moveItem(at: target, to: final)
         AppLog.log("mod: \(updated ? "updated" : "added") \(name) (\(count) files) for \(game?.name ?? "every game")")
         return name
+    }
+
+    /// The folder the game's own mod loader reads (relative to the game's entry folder), nil when it has none.
+    static func gameModFolder(_ game: Game) -> String? {
+        let base = Paths.entryDirectory(for: game)
+        for name in ["mods", "Mods"] {
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: base.appendingPathComponent(name).path, isDirectory: &isDirectory), isDirectory.boolValue {
+                return name
+            }
+        }
+        return nil
+    }
+
+    /// A .js written for a game's own mod loader rather than RPG Maker's plugin list.
+    static func isLoaderMod(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        let head = String(decoding: handle.readData(ofLength: 8192), as: UTF8.self)
+        return head.contains("#MODS TXT LINES") || head.contains("// #MODS")
     }
 
     /// 10.1.0: archive types a mod can come in besides ZIP.

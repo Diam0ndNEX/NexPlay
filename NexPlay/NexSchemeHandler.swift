@@ -44,6 +44,9 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
     /// Optional replacement file (absolute path) for a path relative to the game folder (lowercased): mods.
     /// Wins over `fileOverride`, so a mod that ships its own js/plugins.js is used as it is.
     var overlay: ((String) -> String?)?
+    /// 10.2.2: told about every file the game writes, deletes or moves (lowercased, relative to the game folder),
+    /// so a mod's copy of that file stops hiding the game's changes.
+    var onWrite: ((String) -> Void)?
 
     init(rootDirectory: URL, protectedDirectories: [URL] = []) {
         let standard = rootDirectory.standardizedFileURL.path
@@ -172,6 +175,7 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
         case "GET", "HEAD":
             return read(request, path: path)
         case "PUT":
+            onWrite?(relative(path).lowercased())
             return put(request, path: path)
         case "MKCOL":
             if isProtected(path) { return failure(url, 403) }
@@ -183,6 +187,7 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
             }
         case "DELETE":
             if isProtected(path) { return failure(url, 403) }
+            onWrite?(relative(path).lowercased())
             guard FileManager.default.fileExists(atPath: path) else { return failure(url, 404) }
             do {
                 try FileManager.default.removeItem(atPath: path)
@@ -191,6 +196,7 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
                 return failure(url, 500, error.localizedDescription)
             }
         case "MOVE":
+            onWrite?(relative(path).lowercased())
             return move(request, path: path)
         default:
             return failure(url, 405)
@@ -221,6 +227,7 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
               let target = resolve(destinationURL.path)
         else { return failure(url, 403) }
         if isProtected(path) || isProtected(target) { return failure(url, 403) }
+        onWrite?(relative(target).lowercased())
         let fm = FileManager.default
         guard fm.fileExists(atPath: path) else { return failure(url, 404) }
         do {

@@ -873,8 +873,13 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
     private var modsApplied = false
 
     private func applyMods(log: Bool) {
+        if modsApplied {
+            // A restart after mods were changed in game: files only added by mods go into the folder first.
+            ModInstaller.sync(game: game, install: true, addsOnly: true)
+        }
         let plan = ModPlan.make(for: game)
         schemeHandler?.overlay = plan?.overlay
+        schemeHandler?.onWrite = plan.map { p in { key in p.noteWritten(key) } }
         localServer?.overlay = plan?.overlay
         if log, let plan { for line in plan.summary() { gameLog.add(line) } }
     }

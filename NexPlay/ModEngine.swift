@@ -83,6 +83,10 @@ final class ModPlan: @unchecked Sendable {
     /// Files ModInstaller put into the game folder where the game had none (lowercased, relative to the game folder):
     /// for the plan they are still the mod's, not the game's.
     private let installedAdds: Set<String>
+    /// 10.2.2: files the game itself wrote (settings files of mods and the like): from then on the game's copy is
+    /// served, else its changes would never be read back. Kept in <game>/.nexplay-mods/written.json.
+    private var written: Set<String>
+    private let writtenURL: URL
 
     private let lock = NSLock()
     private var generated: [String: String] = [:]
@@ -100,6 +104,12 @@ final class ModPlan: @unchecked Sendable {
         self.mods = mods
         cryptoKey = game.engine.isRPGMaker ? RPGMakerCrypto.key(for: game) : nil
         installedAdds = ModInstaller.installedAdds(game)
+        writtenURL = Paths.folder(for: game).appendingPathComponent(".nexplay-mods/written.json")
+        if let data = try? Data(contentsOf: writtenURL), let list = try? JSONDecoder().decode([String].self, from: data) {
+            written = Set(list)
+        } else {
+            written = []
+        }
         build()
     }
 
@@ -180,9 +190,18 @@ final class ModPlan: @unchecked Sendable {
     /// The file to serve for a lowercased path relative to the game folder, nil when no mod changes it.
     func resolve(_ key: String) -> String? {
         if engine.isRPGMaker && key == pluginsKey { return nil }
+        // Files ModInstaller copied into the game folder are served from there (the game may have changed them).
+        if installedAdds.contains(key) { return nil }
+        lock.lock()
+        let wasWritten = written.contains(key)
+        lock.unlock()
+        if wasWritten { return nil }
         if let sources = files[key], let top = sources.last {
             if needsMerge(key) {
                 if let path = cached(key, sources: sources, make: { self.mergedJSON(key: key, sources: sources) }) { return path }
+            }
+            if ModPlan.isListFile(key), sources.count > 1 || locate(top.relative) != nil {
+                if let path = cached(key, sources: sources, make: { self.mergedLines(sources: sources) }) { return path }
             }
             return top.url.path
         }
@@ -199,6 +218,54 @@ final class ModPlan: @unchecked Sendable {
     }
 
     var overlay: (String) -> String? { { [self] key in resolve(key) } }
+
+    /// The scheme handler reports every file the game writes, deletes or moves (lowercased, relative to the game
+    /// folder). A file a mod changes that the game then writes belongs to the game from then on.
+    func noteWritten(_ key: String) {
+        guard files[key] != nil || aliases[key] != nil else { return }
+        lock.lock()
+        let isNew = written.insert(key).inserted
+        let list = Array(written)
+        lock.unlock()
+        guard isNew else { return }
+        try? FileManager.default.createDirectory(at: writtenURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(list.sorted()).write(to: writtenURL, options: .atomic)
+    }
+
+    /// Load lists that several mods each ship a copy of (mods.txt of RPG Maker mod loaders): every mod's lines count.
+    static func isListFile(_ key: String) -> Bool {
+        let name = (key as NSString).lastPathComponent
+        return name == "mods.txt" || name == "modlist.txt" || name == "load_order.txt"
+    }
+
+    /// The game's lines, then each mod's new lines; a JSON line with a "name" replaces the line of the same name.
+    private func mergedLines(sources: [ModSource]) -> Data? {
+        var lines: [String] = []
+        if let top = sources.last, let game = locate(top.relative), let text = ModPlan.readLines(game) { lines = text }
+        func name(_ line: String) -> String? {
+            guard let data = line.trimmingCharacters(in: CharacterSet(charactersIn: " \t,")).data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            return object["name"] as? String
+        }
+        for source in sources {
+            guard let text = ModPlan.readLines(source.url) else { return nil }
+            for line in text where !line.trimmingCharacters(in: .whitespaces).isEmpty {
+                if lines.contains(line) { continue }
+                if let n = name(line), let index = lines.firstIndex(where: { name($0) == n }) {
+                    lines[index] = line
+                } else {
+                    lines.append(line)
+                }
+            }
+        }
+        return lines.joined(separator: "\n").data(using: .utf8)
+    }
+
+    private static func readLines(_ url: URL) -> [String]? {
+        guard let data = try? Data(contentsOf: url), data.count < 2_000_000 else { return nil }
+        let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+        return text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+    }
 
     private func needsMerge(_ key: String) -> Bool {
         guard engine.isRPGMaker, key.hasSuffix(".json"), key.hasPrefix(prefix + "data/") else { return false }
