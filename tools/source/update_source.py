@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""10.5.7: writes the AltStore-format source (FlareStore, ESign, Feather, SideStore, ...) for NexPlay.
+"""10.5.7 (10.5.10: served from releases/latest): writes the AltStore-format source (FlareStore, ESign, Feather, SideStore, ...) for NexPlay.
 
 usage: update_source.py <source.json> <version> <build> <tag> <ipa file name> <ipa size> <date ISO>
 Reads docs/CHANGELOG.md for the newest entry. Keeps the 15 newest versions, newest first, so the store
@@ -67,7 +67,7 @@ def main():
         "name": "NexPlay",
         "identifier": "com.nexplay.source",
         "subtitle": "Builds of NexPlay",
-        "sourceURL": f"{RAW}/source.json",
+        "sourceURL": f"https://github.com/{REPO}/releases/latest/download/source.json",
         "iconURL": f"{RAW}/icon.png",
         "website": f"https://github.com/{REPO}",
         "tintColor": "#8B5CF6",

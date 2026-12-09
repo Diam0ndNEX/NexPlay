@@ -22,6 +22,19 @@ else
 fi
 python3 tools/source/update_source.py "$WORK/src/source.json" "$VERSION" "$BUILD" "$TAG" "$(basename "$IPA")" "$SIZE" "$DATE" || exit 0
 [ -f "$WORK/src/icon.png" ] || python3 tools/make_icon.py "$WORK/src/icon.png" >/dev/null 2>&1 || true
+# 10.5.10: the same file goes onto the release, so https://github.com/<repo>/releases/latest/download/source.json
+# always gives the newest one. GitHub answers that link with an uncached redirect to a per-release file,
+# so stores see a new build at once; raw.githubusercontent.com is cached and FlareStore kept the old list.
+TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+if [ -z "$TOKEN" ]; then
+  AUTH="$(git config --get http.https://github.com/.extraheader 2>/dev/null | sed -n 's/.*basic //p')"
+  [ -n "$AUTH" ] && TOKEN="$(echo "$AUTH" | base64 -d 2>/dev/null | sed -n 's/^x-access-token://p')"
+fi
+if [ -n "$TOKEN" ]; then
+  GH_TOKEN="$TOKEN" gh release upload "$TAG" "$WORK/src/source.json" --clobber --repo "${GITHUB_REPOSITORY:-Diam0ndNEX/NexPlay}" && echo "source.json added to release $TAG"
+else
+  echo "::warning::no token for uploading source.json to the release"
+fi
 cd "$WORK/src"
 git add -A
 git commit -qm "NexPlay $VERSION ($BUILD) in the source" && git push -q origin source && echo "source branch updated"
