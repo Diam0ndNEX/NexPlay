@@ -96,7 +96,8 @@ enum PlayerFeatures {
         cheats.translation = translation
         return [panel, PluginsFeature(context: context), cheats, renpyCheats, webCheats,
                 translation, RenPySavesFeature(context: context), RumbleFeature(context: context),
-                HardwareKeyboardFeature(context: context), audio]
+                HardwareKeyboardFeature(context: context), audio,
+                GameFileSaverFeature(context: context)]
     }
 
     /// Replacement file contents the scheme handler serves for a game (relative path, lowercased), or nil.

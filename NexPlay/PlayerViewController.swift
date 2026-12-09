@@ -1938,7 +1938,41 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        // 10.5.16: a game page never turns into a data:/blob: page; that is a file the game saves
+        // (FileSaver's fallback in iPad web views). Take the file and keep the game.
+        let url = navigationAction.request.url
+        let scheme = url?.scheme?.lowercased() ?? ""
+        if let url, scheme == "data" || scheme == "blob", navigationAction.targetFrame?.isMainFrame ?? true {
+            decisionHandler(.cancel)
+            saveNavigatedFile(url)
+            return
+        }
         decisionHandler(navigationAction.shouldPerformDownload ? .download : .allow)
+    }
+
+    private func saveNavigatedFile(_ url: URL) {
+        if url.scheme?.lowercased() == "data" {
+            guard let file = GameFileSaver.decodeDataURL(url) else {
+                gameLog.add("the game's file couldn't be saved: unreadable data link")
+                return
+            }
+            GameFileSaver.share(file.data, name: "", type: file.type, context: context)
+            return
+        }
+        let script = "const r = await fetch(link); const b = await r.blob(); const t = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(String(f.result)); f.onerror = () => no(f.error); f.readAsDataURL(b); }); return t;"
+        webView.callAsyncJavaScript(script, arguments: ["link": url.absoluteString], in: nil, in: .page) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let value):
+                if let text = value as? String, let link = URL(string: text), let file = GameFileSaver.decodeDataURL(link) {
+                    GameFileSaver.share(file.data, name: "", type: file.type, context: self.context)
+                } else {
+                    self.gameLog.add("the game's file couldn't be saved: unreadable blob")
+                }
+            case .failure(let error):
+                self.gameLog.add("the game's file couldn't be saved: \(error.localizedDescription)")
+            }
+        }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
