@@ -416,6 +416,40 @@ enum PageScripts {
         window.__nexPixiKeep = true;
         var tries = 0, gcDone = false, unloadDone = false, lastLog = 0;
         function bytes(t) { return (t && (t.realWidth || t.width || 0) * (t.realHeight || t.height || 0) * 4) || 0; }
+        // 10.5.13: a texture PIXI.Assets made from an ImageBitmap comes back blank when WebKit uploads that bitmap a
+        // second time (after texture cleanup or a lost WebGL context): Karryn's Prison's CGs vanished minutes in.
+        // Such a texture is switched to PIXI's own URL form of ImageBitmapResource: the old bitmap is closed (memory
+        // back) and the next draw fetches the picture again into a fresh bitmap, whose first upload works.
+        var refetched = 0, refetchTold = 0;
+        function refetchable(bt) {
+            try {
+                var res = bt && bt.resource;
+                if (!res || typeof ImageBitmap === 'undefined' || !(res.source instanceof ImageBitmap)) return false;
+                if (!('ownsImageBitmap' in res) || typeof res.load !== 'function') return false;
+                var url = res.url || res.src || bt.cacheId;
+                if (typeof url !== 'string' || !url || /^blob:/i.test(url)) return false;
+                var old = res.source;
+                res.url = url;
+                res.ownsImageBitmap = true;
+                res._load = null;
+                var empty = document.createElement('canvas');
+                empty.width = 0; empty.height = 0;
+                res.source = empty;
+                // PIXI's upload() calls load() while source isn't a bitmap; load() puts the fresh bitmap in and calls
+                // update(), so the next bind uploads it.
+                try { old.close(); } catch (e) {}
+                refetched++;
+                return true;
+            } catch (e) { return false; }
+        }
+        function refetchAll(why, extra) {
+            var seen = [], n = 0;
+            function one(bt) { if (!bt || seen.indexOf(bt) >= 0) return; seen.push(bt); if (refetchable(bt)) n++; }
+            try { var P = window.PIXI, cache = P && P.utils && P.utils.BaseTextureCache; if (cache) Object.keys(cache).forEach(function (k) { one(cache[k]); }); } catch (e) {}
+            try { (extra || []).forEach(one); } catch (e) {}
+            if (n) console.log('pixi: ' + n + ' pictures (' + why + ') are fetched again when drawn, so they don\'t come back blank');
+        }
+        window.__nexPixiRefetchAll = refetchAll;
         function watchGC(GC) {
             if (!GC || !GC.prototype || !GC.prototype.run || GC.prototype.__nexWatch) return false;
             var run = GC.prototype.run;
@@ -426,8 +460,14 @@ enum PageScripts {
                     list = this.renderer && this.renderer.texture && this.renderer.texture.managedTextures;
                     if (list) { before = list.length; for (var i = 0; i < list.length; i++) beforeBytes += bytes(list[i]); }
                 } catch (e) {}
+                var copy = null;
+                try { copy = list ? list.slice() : null; } catch (e) {}
                 var r = run.apply(this, arguments);
                 try {
+                    if (copy && list.length < before) {
+                        for (var k = 0; k < copy.length; k++) if (list.indexOf(copy[k]) < 0) refetchable(copy[k]);
+                        if (refetched - refetchTold >= 20) { refetchTold = refetched; console.log('pixi: ' + refetched + ' cleaned-up pictures will be fetched again when drawn'); }
+                    }
                     if (list && list.length < before) {
                         var after = 0;
                         for (var j = 0; j < list.length; j++) after += bytes(list[j]);
@@ -538,7 +578,13 @@ enum PageScripts {
             }
             setTimeout(tick, 2000);
         })();
-        document.addEventListener('webglcontextlost', function (e) { console.log('webgl: context lost on a ' + (e.target && e.target.tagName) + ' (iOS took the GPU back, usually when memory runs high)'); }, true);
+        document.addEventListener('webglcontextlost', function (e) {
+            var main = window.Graphics && Graphics._renderer && Graphics._renderer.view === e.target;
+            console.log('webgl: context lost on ' + (main ? 'the game screen' : 'a ' + (e.target && e.target.tagName) + ' ' + (e.target && e.target.width) + '×' + (e.target && e.target.height)) + ' (iOS took the GPU back, usually when memory runs high)');
+            var managed = null;
+            try { managed = Graphics._renderer.texture.managedTextures.slice(); } catch (err) {}
+            try { window.__nexPixiRefetchAll && window.__nexPixiRefetchAll('lost with the WebGL context', managed); } catch (err) {}
+        }, true);
         document.addEventListener('webglcontextrestored', function () { console.log('webgl: context restored'); }, true);
     })();
     """#

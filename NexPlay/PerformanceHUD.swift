@@ -105,6 +105,24 @@ enum PerfSampler {
         return total.isFinite ? total : 0
     }
 
+    /// 10.5.13: memory the whole device can still hand out (free + inactive + purgeable pages, as iOS counts it
+    /// before it starts closing apps and web processes), read every second. This is the number that moves when a
+    /// web game grows, unlike NexPlay's own allowance (os_proc_available_memory) or the fixed RAM size.
+    private static let host = mach_host_self()
+    static func deviceFreeMB() -> Int? {
+        var stats = vm_statistics64_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
+        let capacity = Int(count)
+        let result = withUnsafeMutablePointer(to: &stats) { pointer -> kern_return_t in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: capacity) { raw in
+                host_statistics64(host, HOST_VM_INFO64, raw, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return nil }
+        let pages = UInt64(stats.free_count) + UInt64(stats.inactive_count) + UInt64(stats.purgeable_count)
+        return Int(pages * UInt64(vm_kernel_page_size) / 1_048_576)
+    }
+
     static func footprintMB() -> Int {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
@@ -329,6 +347,12 @@ final class PerformanceHUDView: UIView {
         return bad
     }
 
+    private static func deviceFreeColor(_ mb: Int) -> UIColor {
+        if mb < 700 { return bad }
+        if mb < 1500 { return fair }
+        return good
+    }
+
     private static func freeColor(_ mb: Int) -> UIColor {
         if mb < 250 { return bad }
         if mb < 600 { return fair }
@@ -397,6 +421,7 @@ final class PerformanceHUDView: UIView {
         let cpu = Int(PerfSampler.cpuPercent().rounded())
         let used = PerfSampler.footprintMB()
         let free = DeviceInfo.availableMemoryMB
+        let deviceFree = PerfSampler.deviceFreeMB()
         let thermal = ProcessInfo.processInfo.thermalState
         let window = layoutNow == .report || layoutNow == .detail ? 30 : 15
         let low = page?.lowFPS ?? (fps == nil ? nil : fpsSamples.suffix(window).min())
@@ -406,7 +431,7 @@ final class PerformanceHUDView: UIView {
         let battery = level < 0 ? nil : "\(Int(level * 100))%" + (charging ? "⚡︎" : "")
         let gameMB = page?.gameMemoryMB
         let warn = thermal == .serious || thermal == .critical || (fps.map { $0 > 0 && Double($0) < Double(target) * 0.7 } ?? false)
-            || (gameMB == nil && free < 300) || (gameMB ?? 0) >= 1500
+            || (gameMB == nil && free < 300) || (gameMB ?? 0) >= 1500 || (deviceFree ?? 9999) < 700
 
         var lines: [Line] = []
         graphAfter = nil
@@ -436,12 +461,13 @@ final class PerformanceHUDView: UIView {
             // 10.5.12: web games run in WebKit's own process: "game" is what it holds; NexPlay's free memory
             // ("free" before) is the app's own allowance and said nothing about the game, so it only shows
             // for games that run inside NexPlay (XP/VX/Ace, 2000/2003, Windows).
+            // 10.5.13: + what the device has free (moves as the game grows; replaces the fixed RAM size).
             if let gameMB {
                 second.add("game", Self.mb(gameMB), Self.memoryColor(gameMB: gameMB))
-                second.add("app", Self.mb(used), Self.dim)
             } else {
                 second.add("used", Self.mb(used)).add("of", Self.mb(used + free), Self.dim)
             }
+            if let deviceFree { second.add("free", Self.mb(deviceFree), Self.deviceFreeColor(deviceFree)) }
             let third = Line().add(nil, PerfSampler.thermalText, PerfSampler.thermalColor).add("CPU", "\(cpu)%")
             if ProcessInfo.processInfo.isLowPowerModeEnabled { third.add(nil, "Low Power", Self.fair) }
             lines = [first, second, third]
@@ -493,6 +519,10 @@ final class PerformanceHUDView: UIView {
                     if !parts.isEmpty { lines.append(parts) }
                 }
             }
+            if let deviceFree {
+                lines.append(Line().add("device free", Self.mb(deviceFree), Self.deviceFreeColor(deviceFree))
+                    .add("of", Self.mb(Self.deviceMB), Self.dim))
+            }
             if gameMB != nil {
                 lines.append(Line().add("NexPlay app", Self.mb(used), Self.dim))
             } else {
@@ -503,7 +533,7 @@ final class PerformanceHUDView: UIView {
             lines.append(Line.header("DEVICE"))
             let busy = Double(cpu) / Double(max(1, Self.cores * 100))
             lines.append(Line().add("NexPlay CPU", "\(cpu)%", busy > 0.9 ? Self.bad : busy > 0.7 ? Self.fair : .white)
-                .add("of", "\(Self.cores * 100)%", Self.dim).add("RAM", Self.mb(Self.deviceMB), Self.dim))
+                .add("of", "\(Self.cores * 100)%", Self.dim))
             let last = Line().add(nil, PerfSampler.thermalText, PerfSampler.thermalColor)
             if let battery { last.add(nil, battery, level < 0.15 && !charging ? Self.bad : .white) }
             if ProcessInfo.processInfo.isLowPowerModeEnabled { last.add(nil, "Low Power", Self.fair) }
