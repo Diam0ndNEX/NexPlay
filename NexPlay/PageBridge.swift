@@ -796,6 +796,28 @@ enum PageScripts {
         // nothing decoded, weak in ImageCache, not waited for by ImageManager.isReady). Each one decodes the first
         // time the game shows it: loadBitmap again (MV calls decode() on a cached bitmap that isn't ready) or a
         // sprite/addLoadListener on it. A PC has the memory to hold them all; iOS's web process doesn't.
+        // 10.5.12: game options that load every picture at start. Karryn's Prison's "Smoother CG Loading"
+        // (ConfigManager.remSmootherCGLoading) preloads all ~15 000 pose pictures through DKTools and, with
+        // FastCutIns, every converted sprite sheet (~5 GB decoded). A PC has the RAM; iOS's web process
+        // doesn't, so the game was stopped at boot every time. Pictures still load when they are shown.
+        (function hookHeavyOptions(tries) {
+            if (typeof ConfigManager === 'undefined') { if ((tries || 0) < 400) setTimeout(function () { hookHeavyOptions((tries || 0) + 1); }, 50); return; }
+            if (ConfigManager.__nexHeavy) return;
+            ConfigManager.__nexHeavy = true;
+            var heavy = { remSmootherCGLoading: 'Smoother CG Loading' };
+            Object.keys(heavy).forEach(function (key) {
+                var told = false;
+                try {
+                    Object.defineProperty(ConfigManager, key, {
+                        configurable: true, enumerable: true,
+                        get: function () { return false; },
+                        set: function (v) {
+                            if (v && !told) { told = true; note('turned off the game option "' + heavy[key] + '": it loads every picture at start, more than iOS lets a game hold'); }
+                        }
+                    });
+                } catch (e) {}
+            });
+        })();
         (function hookLazyPictures(tries) {
             if (typeof Bitmap === 'undefined' || typeof Bitmap.load !== 'function') { if ((tries || 0) < 400) setTimeout(function () { hookLazyPictures((tries || 0) + 1); }, 50); return; }
             if (typeof Bitmap.request !== 'function' || typeof Bitmap.prototype.decode !== 'function' || Bitmap.__nexLazy) return;

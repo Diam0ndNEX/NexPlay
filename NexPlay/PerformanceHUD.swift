@@ -406,7 +406,7 @@ final class PerformanceHUDView: UIView {
         let battery = level < 0 ? nil : "\(Int(level * 100))%" + (charging ? "⚡︎" : "")
         let gameMB = page?.gameMemoryMB
         let warn = thermal == .serious || thermal == .critical || (fps.map { $0 > 0 && Double($0) < Double(target) * 0.7 } ?? false)
-            || free < 300 || (gameMB ?? 0) >= 1500
+            || (gameMB == nil && free < 300) || (gameMB ?? 0) >= 1500
 
         var lines: [Line] = []
         graphAfter = nil
@@ -433,9 +433,15 @@ final class PerformanceHUDView: UIView {
             }
             let second = Line()
             if let janks = page?.janks { second.add("hitches", "\(janks)", janks == 0 ? Self.good : janks < 4 ? Self.fair : Self.bad) }
-            if let gameMB { second.add("game", Self.mb(gameMB), Self.memoryColor(gameMB: gameMB)) }
-            second.add("free", Self.mb(free), Self.freeColor(free))
-            if gameMB == nil { second.add("of", Self.mb(used + free), Self.dim) }
+            // 10.5.12: web games run in WebKit's own process: "game" is what it holds; NexPlay's free memory
+            // ("free" before) is the app's own allowance and said nothing about the game, so it only shows
+            // for games that run inside NexPlay (XP/VX/Ace, 2000/2003, Windows).
+            if let gameMB {
+                second.add("game", Self.mb(gameMB), Self.memoryColor(gameMB: gameMB))
+                second.add("app", Self.mb(used), Self.dim)
+            } else {
+                second.add("used", Self.mb(used)).add("of", Self.mb(used + free), Self.dim)
+            }
             let third = Line().add(nil, PerfSampler.thermalText, PerfSampler.thermalColor).add("CPU", "\(cpu)%")
             if ProcessInfo.processInfo.isLowPowerModeEnabled { third.add(nil, "Low Power", Self.fair) }
             lines = [first, second, third]
@@ -473,8 +479,10 @@ final class PerformanceHUDView: UIView {
             if detail, let scene = page?.scene { lines.append(Line().add("scene", scene)) }
             lines.append(Line.header("MEMORY"))
             if let gameMB {
-                // iOS closes the web process at about 2-3 GB, whatever the device's RAM.
-                let total = Line().add("game ≈", Self.mb(gameMB), Self.memoryColor(gameMB: gameMB))
+                // 10.5.12: the game runs in WebKit's web process, which iOS closes at a few GB whatever the
+                // device's RAM; NexPlay can count what the game holds there (pictures, textures, sounds), not
+                // the process's limit, so the line names what it is and the app's own memory follows apart.
+                let total = Line().add("game holds ≈", Self.mb(gameMB), Self.memoryColor(gameMB: gameMB))
                 if gameMB >= 1500 { total.add(nil, "may run out", Self.bad) } else if gameMB >= 900 { total.add(nil, "high", Self.fair) }
                 lines.append(total)
                 if detail {
@@ -485,8 +493,13 @@ final class PerformanceHUDView: UIView {
                     if !parts.isEmpty { lines.append(parts) }
                 }
             }
-            lines.append(Line().add("NexPlay", Self.mb(used)).add("of", Self.mb(used + free), Self.dim)
-                .add("free", Self.mb(free), Self.freeColor(free)))
+            if gameMB != nil {
+                lines.append(Line().add("NexPlay app", Self.mb(used), Self.dim))
+            } else {
+                // Games that run inside NexPlay (XP/VX/Ace, 2000/2003, Windows): its limit is theirs.
+                lines.append(Line().add("used", Self.mb(used)).add("of", Self.mb(used + free), Self.dim)
+                    .add("free", Self.mb(free), Self.freeColor(free)))
+            }
             lines.append(Line.header("DEVICE"))
             let busy = Double(cpu) / Double(max(1, Self.cores * 100))
             lines.append(Line().add("NexPlay CPU", "\(cpu)%", busy > 0.9 ? Self.bad : busy > 0.7 ? Self.fair : .white)
@@ -508,7 +521,7 @@ final class PerformanceHUDView: UIView {
         }
         for index in lines.count..<labels.count { labels[index].isHidden = true }
         dot.isHidden = !(layoutNow == .pulse && warn)
-        dot.backgroundColor = (gameMB ?? 0) >= 1500 || free < 300 ? Self.bad : (PerfSampler.thermalColor == .systemGreen ? Self.fair : PerfSampler.thermalColor)
+        dot.backgroundColor = (gameMB ?? 0) >= 1500 || (gameMB == nil && free < 300) ? Self.bad : (PerfSampler.thermalColor == .systemGreen ? Self.fair : PerfSampler.thermalColor)
         showsGraph = (layoutNow == .tune || layoutNow == .report || layoutNow == .detail) && fpsSamples.count > 1 && fps != nil
         for shape in [graph, graphLow, graphBase, graphBase2] { shape.isHidden = !showsGraph }
         graphLow.isHidden = !showsGraph || layoutNow == .tune
