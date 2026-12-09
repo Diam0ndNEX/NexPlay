@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "10.5.12",
-      "versionDate": "2026-12-09T05:22:15Z",
-      "versionDescription": "10.5.12: the FastCutIns rebuild finished in 10.5.11 (cache saved after ~7 minutes), then the game loaded every converted sprite sheet at once (649+ sheets of ~2048×1024, ~4.6 GB decoded) on top of 1.27 GB of pose pictures, and the web process ran out of memory, again after each reload. Cause: Karryn's Prison's option \"Smoother CG Loading\" (ConfigManager.remSmootherCGLoading) makes DKTools preload every pose picture and FastCutIns call loadAllSpriteSheets; without it sheets load per pose when shown. rpgSpeedups now holds such options off (getter returns false, game log line). Overlay: web…",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-376-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 471295291,
+      "version": "10.5.13",
+      "versionDate": "2026-12-09T05:49:14Z",
+      "versionDescription": "10.5.13: Karryn's Prison now boots and plays (10.5.12 log: game ≈ 400 MB), but CGs vanished after a few minutes again. Log: PIXI texture cleanup every minute and one webgl: context lost at 06:37; FastCutIns sheets are PIXI.Assets ImageBitmap textures, and WebKit uploads an ImageBitmap blank the second time (10.4.1 saw the same). pixiKeep now turns every such texture that is cleaned up or lost with the context into PIXI's URL form of ImageBitmapResource: the bitmap is closed (frees memory) and the next draw fetches the picture into a fresh bitmap, whose first upload works. Log lines pixi: N…",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-377-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 471299253,
       "versions": [
+        {
+          "version": "10.5.13",
+          "buildVersion": "272",
+          "date": "2026-12-09T05:49:14Z",
+          "localizedDescription": "10.5.13: Karryn's Prison now boots and plays (10.5.12 log: game ≈ 400 MB), but CGs vanished after a few minutes again. Log: PIXI texture cleanup every minute and one webgl: context lost at 06:37; FastCutIns sheets are PIXI.Assets ImageBitmap textures, and WebKit uploads an ImageBitmap blank the second time (10.4.1 saw the same). pixiKeep now turns every such texture that is cleaned up or lost with the context into PIXI's URL form of ImageBitmapResource: the bitmap is closed (frees memory) and the next draw fetches the picture into a fresh bitmap, whose first upload works. Log lines pixi: N…",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-377-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 471299253,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "10.5.12",
           "buildVersion": "271",
