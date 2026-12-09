@@ -93,6 +93,8 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
     private var loadTask: Task<Void, Never>?
     private var pickPurpose: PickPurpose = .jsonRestore
     private var didWarnAboutMemory = false
+    /// 10.5.15: the game page finished loading at least once since the last load NexPlay started.
+    private var pageHasLoaded = false
     private var memoryKills: [Date] = []
     private var migrationRunning = false
     private let keyRouter = KeyRouter()
@@ -907,6 +909,7 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
             if let url = gameURL {
                 if loading == nil { showLoading("Loading \(game.engine.title)…") }
                 gameLog.add("--- loading \(url.absoluteString)")
+                pageHasLoaded = false
                 loadStart = Date()
                 banner.isHidden = true
                 webView.load(URLRequest(url: url))
@@ -1841,6 +1844,7 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
     // MARK: - WKNavigationDelegate / WKUIDelegate
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        pageHasLoaded = true
         if game.engine == .renpy {
             // RenPyWeb shows its own progress; the card goes once the page runs.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.showStatus(nil) }
@@ -1888,7 +1892,25 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let nsError = error as NSError
+        // 10.5.15: a load the page itself stopped or turned into a download (Twine/SugarCube restart and save
+        // export, link taps) ends here as "Frame load interrupted" (WebKit 102) or "cancelled" (-999). The game
+        // keeps running behind it, so it must not be covered with the failure screen.
+        let interrupted = (nsError.domain == "WebKitErrorDomain" && nsError.code == 102)
+            || (nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled)
+        if pageHasLoaded {
+            gameLog.add("a page load stopped (\(error.localizedDescription)); the game keeps running")
+            return
+        }
         gameLog.add("load failed: \(error.localizedDescription)")
+        if interrupted {
+            // Another load may already be on its way; only fail if nothing loads.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self, !self.isShutDown, !self.pageHasLoaded, !self.webView.isLoading else { return }
+                self.showFailure("The start page didn't load: \(error.localizedDescription)")
+            }
+            return
+        }
         showFailure("The start page didn't load: \(error.localizedDescription)")
     }
 
@@ -1903,6 +1925,7 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
             showBanner("iOS keeps stopping this game because it needs too much memory. Close other apps, lower its resolution in Game Settings, or restart it from the game panel.")
             return
         }
+        pageHasLoaded = false
         webView.reload()
         if !didWarnAboutMemory {
             didWarnAboutMemory = true
