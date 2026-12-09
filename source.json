@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "10.5.11",
-      "versionDate": "2026-12-09T04:57:24Z",
-      "versionDescription": "10.5.11: 10.5.10's github.com source link made FlareStore switch to its GitHub-releases view (256 separate entries named after the IPA, tag as version, no icon). The source is back on the raw branch file, sourceURL inside it too. Measured: raw.githubusercontent.com shows a pushed change after ~3 s, so the build's update reaches the link right after the release; any further delay is FlareStore's own refresh.",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-375-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 471296967,
+      "version": "10.5.12",
+      "versionDate": "2026-12-09T05:22:15Z",
+      "versionDescription": "10.5.12: the FastCutIns rebuild finished in 10.5.11 (cache saved after ~7 minutes), then the game loaded every converted sprite sheet at once (649+ sheets of ~2048×1024, ~4.6 GB decoded) on top of 1.27 GB of pose pictures, and the web process ran out of memory, again after each reload. Cause: Karryn's Prison's option \"Smoother CG Loading\" (ConfigManager.remSmootherCGLoading) makes DKTools preload every pose picture and FastCutIns call loadAllSpriteSheets; without it sheets load per pose when shown. rpgSpeedups now holds such options off (getter returns false, game log line). Overlay: web…",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-376-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 471295291,
       "versions": [
+        {
+          "version": "10.5.12",
+          "buildVersion": "271",
+          "date": "2026-12-09T05:22:15Z",
+          "localizedDescription": "10.5.12: the FastCutIns rebuild finished in 10.5.11 (cache saved after ~7 minutes), then the game loaded every converted sprite sheet at once (649+ sheets of ~2048×1024, ~4.6 GB decoded) on top of 1.27 GB of pose pictures, and the web process ran out of memory, again after each reload. Cause: Karryn's Prison's option \"Smoother CG Loading\" (ConfigManager.remSmootherCGLoading) makes DKTools preload every pose picture and FastCutIns call loadAllSpriteSheets; without it sheets load per pose when shown. rpgSpeedups now holds such options off (getter returns false, game log line). Overlay: web…",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-376-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 471295291,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "10.5.11",
           "buildVersion": "270",
