@@ -472,7 +472,7 @@ enum PageScripts {
                     imgTally.dirs[d] = (imgTally.dirs[d] || 0) + 1;
                     if (imgTally.n === 1000 || imgTally.n === 5000) {
                         var stack = String(new Error().stack || '').split('\n').slice(1, 7).join(' <- ');
-                        console.log('images: ' + imgTally.n + ' pictures asked for in a burst (last ' + folder + '); from: ' + stack);
+                        window.webkit.messageHandlers.nexLog.postMessage('images: ' + imgTally.n + ' pictures asked for in a burst (last ' + folder + '); from: ' + stack);
                     }
                     var now = Date.now();
                     if (now - imgTally.since >= 5000) {
@@ -480,7 +480,7 @@ enum PageScripts {
                             var top = Object.keys(imgTally.dirs).sort(function (a, b) { return imgTally.dirs[b] - imgTally.dirs[a]; }).slice(0, 4)
                                 .map(function (k) { return k + ' ×' + imgTally.dirs[k]; }).join(', ');
                             var scene = window.SceneManager && SceneManager._scene ? SceneManager._scene.constructor.name : '?';
-                            console.log('images: ' + imgTally.n + ' pictures asked for in ' + Math.round((now - imgTally.since) / 1000) + ' s (' + scene + '); busiest: ' + top);
+                            window.webkit.messageHandlers.nexLog.postMessage('images: ' + imgTally.n + ' pictures asked for in ' + Math.round((now - imgTally.since) / 1000) + ' s (' + scene + '); busiest: ' + top);
                         }
                         imgTally = { n: 0, dirs: {}, since: now };
                     }
@@ -790,6 +790,47 @@ enum PageScripts {
             };
         })();
 
+        // 10.5.9: when a game asks MV for hundreds of pictures within seconds (Karryn's Prison with FastCutIns
+        // rebuilding: 15 383 pose pictures at boot, 1.5 GB of decoded canvases, the web process ran out of memory),
+        // the pictures past the first 300 of a burst are only *requested* (MV's own Bitmap.request: pending,
+        // nothing decoded, weak in ImageCache, not waited for by ImageManager.isReady). Each one decodes the first
+        // time the game shows it: loadBitmap again (MV calls decode() on a cached bitmap that isn't ready) or a
+        // sprite/addLoadListener on it. A PC has the memory to hold them all; iOS's web process doesn't.
+        (function hookLazyPictures(tries) {
+            if (typeof Bitmap === 'undefined' || typeof Bitmap.load !== 'function') { if ((tries || 0) < 400) setTimeout(function () { hookLazyPictures((tries || 0) + 1); }, 50); return; }
+            if (typeof Bitmap.request !== 'function' || typeof Bitmap.prototype.decode !== 'function' || Bitmap.__nexLazy) return;
+            Bitmap.__nexLazy = true;
+            var load = Bitmap.load, burst = 0, lastAt = 0, lazyCount = 0, told = 0, fresh = [];
+            function settleFresh() { for (var i = 0; i < fresh.length; i++) fresh[i]._nexFresh = false; fresh = []; }
+            Bitmap.load = function (url) {
+                var now = Date.now();
+                if (now - lastAt > 2000) burst = 0;
+                lastAt = now;
+                burst++;
+                if (burst <= 300) return load.apply(this, arguments);
+                var bitmap = Bitmap.request(url);
+                bitmap._nexLazy = true;
+                bitmap._nexFresh = true;
+                if (fresh.length === 0) Promise.resolve().then(settleFresh);
+                fresh.push(bitmap);
+                lazyCount++;
+                if (lazyCount === 1 || lazyCount - told >= 2000) {
+                    told = lazyCount;
+                    note(lazyCount + ' pictures asked for in one burst are loaded when first shown (memory; last ' + url + ')');
+                }
+                return bitmap;
+            };
+            var add = Bitmap.prototype.addLoadListener;
+            Bitmap.prototype.addLoadListener = function (listener) {
+                try {
+                    if (this._nexLazy && !this._nexFresh && !this.isReady() && (this._loadingState === 'pending' || this._loadingState === 'purged')) {
+                        this._nexLazy = false;
+                        this.decode();
+                    }
+                } catch (e) {}
+                return add.apply(this, arguments);
+            };
+        })();
         (function hookBlur(tries) {
             if (typeof Bitmap === 'undefined') { if ((tries || 0) < 400) setTimeout(function () { hookBlur((tries || 0) + 1); }, 50); return; }
             if (Bitmap.prototype.__nexBlur || !Bitmap.prototype.blur) return;
