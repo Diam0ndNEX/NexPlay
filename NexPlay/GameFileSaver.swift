@@ -87,6 +87,11 @@ final class GameFileSaverFeature: PlayerFeature {
 
     override func receive(name: String, body: Any) {
         guard name == "nexSaveFile", let info = body as? [String: Any] else { return }
+        Task { @MainActor [weak self] in self?.save(info) }
+    }
+
+    @MainActor
+    private func save(_ info: [String: Any]) {
         let fileName = info["name"] as? String ?? ""
         if let error = info["error"] as? String {
             context.gameLog.add("the game's file couldn't be saved: \(error)")
@@ -103,7 +108,8 @@ final class GameFileSaverFeature: PlayerFeature {
 }
 
 enum GameFileSaver {
-    /// Writes the file to a temporary folder and opens the share sheet. Main thread.
+    /// Writes the file to a temporary folder and opens the share sheet.
+    @MainActor
     static func share(_ data: Data, name: String, type: String, context: PlayerContext) {
         let game = context.game()
         var fileName = name.trimmingCharacters(in: .whitespacesAndNewlines)
