@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "10.5.7",
-      "versionDate": "2026-12-09T03:58:18Z",
-      "versionDescription": "10.5.7: FlareStore source. Branch source holds an AltStore-format source.json (+ icon.png) that FlareStore, ESign, Feather and SideStore read: https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/source.json. build.yml (new step after the release; the owner pastes docs/workflow-build.yml) runs tools/source/publish_source.sh, which adds the new build (version, build, newest changelog entry, the release's IPA link and size) on top. Seeded by hand with build-369-mkxp (10.5.6).",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-371-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 471294872,
+      "version": "10.5.8",
+      "versionDate": "2026-12-09T04:09:16Z",
+      "versionDescription": "10.5.8: 10.5.6 boots fast now (folder listings), FastCutIns starts its rebuild and the web process still runs out of memory 2-5 s later, before it even asks Low-RAM/Default (so not the pose conversion itself). Unknown what fills memory: the console forwarder drops lines over 20/s, so the boot's own logs were cut. Added: a boot sampler (every 2 s for 4 minutes, straight to the game log: pictures started as <img>/createImageBitmap/fetch by folder, GPU textures, 2D canvases, sounds, picture cache) and a line saying how many console lines were skipped. Removed the 2-core cap (owner's request; it…",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-372-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 471296054,
       "versions": [
+        {
+          "version": "10.5.8",
+          "buildVersion": "267",
+          "date": "2026-12-09T04:09:16Z",
+          "localizedDescription": "10.5.8: 10.5.6 boots fast now (folder listings), FastCutIns starts its rebuild and the web process still runs out of memory 2-5 s later, before it even asks Low-RAM/Default (so not the pose conversion itself). Unknown what fills memory: the console forwarder drops lines over 20/s, so the boot's own logs were cut. Added: a boot sampler (every 2 s for 4 minutes, straight to the game log: pictures started as <img>/createImageBitmap/fetch by folder, GPU textures, 2D canvases, sounds, picture cache) and a line saying how many console lines were skipped. Removed the 2-core cap (owner's request; it…",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-372-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 471296054,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "10.5.7",
           "buildVersion": "266",
