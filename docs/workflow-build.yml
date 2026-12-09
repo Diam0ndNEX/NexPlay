@@ -96,6 +96,12 @@ jobs:
           name: NexPlay build ${{ github.run_number }}${{ env.NEXPLAY_MKXP == '1' && ' (XP/VX/Ace core)' || '' }}
           files: ${{ env.IPA_NAME }}.ipa
 
+      # 10.5.7: FlareStore/ESign/Feather/SideStore source on the `source` branch (tools/source/publish_source.sh).
+      - name: Add this build to the FlareStore source
+        if: success()
+        continue-on-error: true
+        run: bash tools/source/publish_source.sh "build-${{ github.run_number }}${{ env.NEXPLAY_MKXP == '1' && '-mkxp' || '' }}" "${{ env.IPA_NAME }}.ipa"
+
       # After the release, so the IPA is out before this upload. The app bundle itself is left out (it is rebuilt
       # from the objects in a few seconds and holds the large runtimes).
       - name: Save the build folder for the next run

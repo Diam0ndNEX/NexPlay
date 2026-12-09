@@ -8,3 +8,11 @@ A personal iPhone game player for RPG Maker MV/MZ and HTML5 games.
 - Per-game storage, save backup and restore.
 
 Built by GitHub Actions as an unsigned IPA. Sign it with your own certificate.
+
+## FlareStore / AltStore source
+
+Add this URL as a repo in FlareStore (or ESign, Feather, SideStore, AltStore):
+
+https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/source.json
+
+Every build adds itself there (`tools/source/publish_source.sh`), so the store shows each update.
