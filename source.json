@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "10.5.6",
-      "versionDate": "2026-12-09T03:52:00Z",
-      "versionDescription": "10.5.6: 10.5.5's log: the 2-minute block before FastCutIns starts is not stat() but existsSync() (HEAD) on ~50 000 pose pictures, one request each (~450/s). The shim now lists a folder once after 3 single lookups in it and answers stat()/existsSync() there from the listing (case-insensitive like the file server; a name not in the listing is missing); every write clears it, listings expire after 20 s. The page now sees 2 of 8 cores (log line works). The process still ran out of memory 2 s after FastCutIns started; next log should show whether that was the long block. nwjs_shim_test 100 pass.",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-369-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 471294871,
+      "version": "10.5.7",
+      "versionDate": "2026-12-09T03:58:18Z",
+      "versionDescription": "10.5.7: FlareStore source. Branch source holds an AltStore-format source.json (+ icon.png) that FlareStore, ESign, Feather and SideStore read: https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/source.json. build.yml (new step after the release; the owner pastes docs/workflow-build.yml) runs tools/source/publish_source.sh, which adds the new build (version, build, newest changelog entry, the release's IPA link and size) on top. Seeded by hand with build-369-mkxp (10.5.6).",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-371-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 471294872,
       "versions": [
+        {
+          "version": "10.5.7",
+          "buildVersion": "266",
+          "date": "2026-12-09T03:58:18Z",
+          "localizedDescription": "10.5.7: FlareStore source. Branch source holds an AltStore-format source.json (+ icon.png) that FlareStore, ESign, Feather and SideStore read: https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/source.json. build.yml (new step after the release; the owner pastes docs/workflow-build.yml) runs tools/source/publish_source.sh, which adds the new build (version, build, newest changelog entry, the release's IPA link and size) on top. Seeded by hand with build-369-mkxp (10.5.6).",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-371-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 471294872,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "10.5.6",
           "buildVersion": "265",
