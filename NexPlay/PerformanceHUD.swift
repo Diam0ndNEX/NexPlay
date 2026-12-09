@@ -347,6 +347,13 @@ final class PerformanceHUDView: UIView {
         return bad
     }
 
+    /// 10.5.14: the whole iPad's RAM: "RAM used X of Y · free Z" (used = RAM size minus what iOS can still hand out).
+    private static func deviceLine(free: Int) -> Line {
+        let usedMB = max(0, deviceMB - free)
+        return Line().add("RAM used", mb(usedMB)).add("of", mb(deviceMB), dim)
+            .add("free", mb(free), deviceFreeColor(free))
+    }
+
     private static func deviceFreeColor(_ mb: Int) -> UIColor {
         if mb < 700 { return bad }
         if mb < 1500 { return fair }
@@ -467,10 +474,11 @@ final class PerformanceHUDView: UIView {
             } else {
                 second.add("used", Self.mb(used)).add("of", Self.mb(used + free), Self.dim)
             }
-            if let deviceFree { second.add("free", Self.mb(deviceFree), Self.deviceFreeColor(deviceFree)) }
             let third = Line().add(nil, PerfSampler.thermalText, PerfSampler.thermalColor).add("CPU", "\(cpu)%")
             if ProcessInfo.processInfo.isLowPowerModeEnabled { third.add(nil, "Low Power", Self.fair) }
-            lines = [first, second, third]
+            lines = [first, second]
+            if let deviceFree { lines.append(Self.deviceLine(free: deviceFree)) }
+            lines.append(third)
         case .report, .detail:
             // 10.5.0: grouped under small headers (FRAMES, GAME, MEMORY, DEVICE); grey = name, white = plain value,
             // green / yellow / red = good / watch / problem, dim = information only.
@@ -519,10 +527,7 @@ final class PerformanceHUDView: UIView {
                     if !parts.isEmpty { lines.append(parts) }
                 }
             }
-            if let deviceFree {
-                lines.append(Line().add("device free", Self.mb(deviceFree), Self.deviceFreeColor(deviceFree))
-                    .add("of", Self.mb(Self.deviceMB), Self.dim))
-            }
+            if let deviceFree { lines.append(Self.deviceLine(free: deviceFree)) }
             if gameMB != nil {
                 lines.append(Line().add("NexPlay app", Self.mb(used), Self.dim))
             } else {
