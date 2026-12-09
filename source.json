@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "10.5.8",
-      "versionDate": "2026-12-09T04:09:16Z",
-      "versionDescription": "10.5.8: 10.5.6 boots fast now (folder listings), FastCutIns starts its rebuild and the web process still runs out of memory 2-5 s later, before it even asks Low-RAM/Default (so not the pose conversion itself). Unknown what fills memory: the console forwarder drops lines over 20/s, so the boot's own logs were cut. Added: a boot sampler (every 2 s for 4 minutes, straight to the game log: pictures started as <img>/createImageBitmap/fetch by folder, GPU textures, 2D canvases, sounds, picture cache) and a line saying how many console lines were skipped. Removed the 2-core cap (owner's request; it…",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-372-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 471296054,
+      "version": "10.5.9",
+      "versionDate": "2026-12-09T04:26:11Z",
+      "versionDescription": "10.5.9: 10.5.8's boot sampler found it: Karryn's Prison asks MV for 15 383 pose pictures at once at boot (picture cache 15 383 bitmaps, 2D canvases 126 MB at 10 s → 1 501 MB at 17 s, then out of memory). MV 1.6's own lazy path is used for bursts: past the first 300 Bitmap.load calls within 2 s, pictures are only requested (Bitmap.request: nothing decoded, ImageCache may drop them, ImageManager.isReady doesn't wait) and decode the first time they're shown (loadBitmap again, or a sprite/addLoadListener). Bench-tested in WebKit on the MV demo (420 requests, 120 lazy, boot ready, sprite decodes…",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-373-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 471296974,
       "versions": [
+        {
+          "version": "10.5.9",
+          "buildVersion": "268",
+          "date": "2026-12-09T04:26:11Z",
+          "localizedDescription": "10.5.9: 10.5.8's boot sampler found it: Karryn's Prison asks MV for 15 383 pose pictures at once at boot (picture cache 15 383 bitmaps, 2D canvases 126 MB at 10 s → 1 501 MB at 17 s, then out of memory). MV 1.6's own lazy path is used for bursts: past the first 300 Bitmap.load calls within 2 s, pictures are only requested (Bitmap.request: nothing decoded, ImageCache may drop them, ImageManager.isReady doesn't wait) and decode the first time they're shown (loadBitmap again, or a sprite/addLoadListener). Bench-tested in WebKit on the MV demo (420 requests, 120 lazy, boot ready, sprite decodes…",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-373-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 471296974,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "10.5.8",
           "buildVersion": "267",
