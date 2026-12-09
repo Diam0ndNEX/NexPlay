@@ -27,6 +27,8 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
         let method: String
         let range: String?
         let list: Bool
+        /// 10.5.5: `X-Nex-List: 2` = entries as [name, "d"/"f", size, mtime ms].
+        let detailed: Bool
         let destination: String?
         let body: Data?
     }
@@ -74,7 +76,8 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
             url: url,
             method: (request.httpMethod ?? "GET").uppercased(),
             range: request.value(forHTTPHeaderField: "Range"),
-            list: request.value(forHTTPHeaderField: "X-Nex-List") == "1",
+            list: ["1", "2"].contains(request.value(forHTTPHeaderField: "X-Nex-List") ?? ""),
+            detailed: request.value(forHTTPHeaderField: "X-Nex-List") == "2",
             destination: request.value(forHTTPHeaderField: "Destination"),
             body: NexSchemeHandler.body(of: request)
         )
@@ -274,8 +277,8 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
                 headers["X-Nex-Mtime"] = mtime(of: path)
                 var body = Data()
                 if request.list {
-                    let names = (try? fm.contentsOfDirectory(atPath: path)) ?? []
-                    body = (try? JSONSerialization.data(withJSONObject: names)) ?? Data("[]".utf8)
+                    let listing: Any = request.detailed ? NexSchemeHandler.detailedListing(path) : ((try? fm.contentsOfDirectory(atPath: path)) ?? [])
+                    body = (try? JSONSerialization.data(withJSONObject: listing)) ?? Data("[]".utf8)
                     headers["Content-Type"] = "application/json; charset=utf-8"
                 }
                 headers["Content-Length"] = String(body.count)
@@ -318,6 +321,28 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
         headers["Content-Length"] = String(body.count)
         if request.method == "HEAD" { body = Data() }
         return make(url, status, headers, body)
+    }
+
+    /// One request instead of a stat per entry: [name, "d" or "f", size, modification time in ms].
+    static func detailedListing(_ path: String) -> [[Any]] {
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
+        let folder = URL(fileURLWithPath: path, isDirectory: true)
+        guard let urls = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: []) else { return [] }
+        var out: [[Any]] = []
+        out.reserveCapacity(urls.count)
+        for url in urls {
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            var isDirectory = values?.isDirectory ?? false
+            if values?.isSymbolicLink == true {
+                var flag: ObjCBool = false
+                if fm.fileExists(atPath: url.path, isDirectory: &flag) { isDirectory = flag.boolValue }
+            }
+            let size = isDirectory ? 0 : (values?.fileSize ?? 0)
+            let date = values?.contentModificationDate ?? Date(timeIntervalSince1970: 0)
+            out.append([url.lastPathComponent, isDirectory ? "d" : "f", size, Int64(date.timeIntervalSince1970 * 1000)])
+        }
+        return out
     }
 
     private func mtime(of path: String) -> String {

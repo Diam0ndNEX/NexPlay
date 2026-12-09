@@ -1203,6 +1203,15 @@ enum PageScripts {
         // tools/tests/nwjs_shim_test.js (run it after every change to this script).
         var base = String(window.__nexBase || '').split('/').map(encodeURIComponent).join('/');
         var origin = location.protocol + '//' + location.host;
+        // 10.5.5: games and mods size their work pools by the core count (FastCutIns converts
+        // cores × 1.5 poses at once). On a PC each runs with gigabytes to spare; here every one of them
+        // shares one web process with a fixed memory limit, so 9 cores meant 14 poses decoded together
+        // and the process ran out of memory. Report at most 2 cores to the page.
+        var realCores = navigator.hardwareConcurrency || 4, pageCores = Math.max(1, Math.min(realCores, 2));
+        try {
+            Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', { configurable: true, get: function () { return pageCores; } });
+            if (realCores !== pageCores) window.webkit.messageHandlers.nexLog.postMessage('nw: page sees ' + pageCores + ' of ' + realCores + ' cores (keeps parallel loading inside the memory limit)');
+        } catch (e) {}
         function exit() {
             try { window.webkit.messageHandlers.nexLog.postMessage('nw: the game asked to quit'); } catch (e) {}
             try { window.webkit.messageHandlers.nexExit.postMessage('exit'); } catch (e) {}
@@ -1624,11 +1633,32 @@ enum PageScripts {
         // (loadGlobalInfo checks every save slot with exists()): HEAD and GET answers are kept for 1.5 s; any write,
         // delete, mkdir or rename forgets them all.
         var answers = {}, answersAt = 0;
-        function forget() { answers = {}; answersAt = 0; }
+        // 10.5.5: what folder listings said about each entry (kind, size, date), so stat() and
+        // readdir({withFileTypes}) don't send one request per file. Games that walk big image folders
+        // (FastCutIns: tens of thousands of stats at boot) spent minutes blocked on sync requests.
+        var known = {}, knownAt = 0;
+        function forget() { answers = {}; answersAt = 0; known = {}; knownAt = 0; }
+        function knownStat(p) {
+            if (Date.now() - knownAt > 20000) { known = {}; return null; }
+            return known[path.resolve(String(p))] || null;
+        }
+        function listDetailed(p) {
+            var xhr = ok(send('GET', p, null, false, 2), 'scandir', p);
+            var items = JSON.parse(xhr.responseText), out = [], base = path.resolve(String(p));
+            if (Date.now() - knownAt > 20000) { known = {}; knownAt = Date.now(); }
+            for (var i = 0; i < items.length; i++) {
+                var item = items[i];
+                if (typeof item === 'string') { out.push({ name: item, kind: null }); continue; }
+                var entry = { name: item[0], kind: item[1] === 'd' ? 'directory' : 'file', size: item[2] || 0, mtime: item[3] || 0 };
+                known[path.join(base, entry.name)] = entry;
+                out.push(entry);
+            }
+            return out;
+        }
         function remembered(method, p, binary, list) {
             var now = Date.now();
             if (now - answersAt > 1500) { answers = {}; answersAt = now; }
-            var key = method + (binary ? 'b' : '') + (list ? 'l' : '') + ' ' + path.resolve(String(p));
+            var key = method + (binary ? 'b' : '') + (list ? 'l' + list : '') + ' ' + path.resolve(String(p));
             var hit = answers[key];
             if (hit) return hit;
             var xhr = request(method, p, null, binary, list);
@@ -1675,7 +1705,7 @@ enum PageScripts {
             var xhr = new XMLHttpRequest();
             xhr.open(method, urlFor(p), false);
             if (binary) xhr.overrideMimeType('text/plain; charset=x-user-defined');
-            if (list) xhr.setRequestHeader('X-Nex-List', '1');
+            if (list) xhr.setRequestHeader('X-Nex-List', list === 2 ? '2' : '1');
             xhr.send(body === undefined ? null : body);
             try {
                 var ended = (window.performance && performance.now) ? performance.now() : Date.now();
@@ -1726,6 +1756,8 @@ enum PageScripts {
             };
         }
         function stat(p, options) {
+            var seen = knownStat(p);
+            if (seen) return makeStats(p, seen.kind, seen.size, seen.mtime);
             var xhr = send('HEAD', p);
             if (xhr.status === 0 || xhr.status >= 300) {
                 if (options && options.throwIfNoEntry === false && xhr.status === 404) return undefined;
@@ -1814,14 +1846,15 @@ enum PageScripts {
                 return dir;
             },
             readdirSync: function (p, options) {
-                var names = JSON.parse(ok(send('GET', p, null, false, true), 'scandir', p).responseText);
+                var entries = listDetailed(p);
                 if (options && options.withFileTypes) {
-                    return names.map(function (name) {
-                        var s = stat(path.join(String(p), name), { throwIfNoEntry: false });
-                        return new Dirent(name, !!(s && s.isDirectory()));
+                    return entries.map(function (e) {
+                        if (e.kind) return new Dirent(e.name, e.kind === 'directory');
+                        var s = stat(path.join(String(p), e.name), { throwIfNoEntry: false });
+                        return new Dirent(e.name, !!(s && s.isDirectory()));
                     });
                 }
-                return names;
+                return entries.map(function (e) { return e.name; });
             },
             renameSync: function (from, to) {
                 var xhr = new XMLHttpRequest();

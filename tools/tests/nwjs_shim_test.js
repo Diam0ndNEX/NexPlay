@@ -83,7 +83,11 @@ function makeServer(root) {
             if (!exists) return { status: 404, headers: {}, body: Buffer.alloc(0) };
             if (stat.isDirectory()) {
                 if (method === 'HEAD' || headers['X-Nex-List']) {
-                    const b = Buffer.from(JSON.stringify(fs.readdirSync(p)));
+                    const names = fs.readdirSync(p);
+                    const listing = headers['X-Nex-List'] === '2'
+                        ? names.map((n) => { const st = fs.statSync(path.join(p, n)); return [n, st.isDirectory() ? 'd' : 'f', st.isDirectory() ? 0 : st.size, Math.round(st.mtimeMs)]; })
+                        : names;
+                    const b = Buffer.from(JSON.stringify(listing));
                     return { status: 200, headers: head('directory', b.length, stat.mtimeMs), body: method === 'HEAD' ? Buffer.alloc(0) : b };
                 }
                 const index = path.join(p, 'index.html');
@@ -124,14 +128,18 @@ function makeServer(root) {
 function makeWindow(root, nexBase, nexMain) {
     const handle = makeServer(root);
     const logs = [];
+    function Navigator() {}
+    Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', { configurable: true, get() { return 9; } });
+    Navigator.prototype.userAgent = 'test';
     const win = {
+        Navigator,
         __nexBase: nexBase,
         __nexMain: nexMain,
         location: { protocol: 'nexplay:', host: 'game-1', reload() {} },
         document: { title: 'Test' },
         screen: { width: 1024, height: 768 },
         innerWidth: 1024, innerHeight: 768, devicePixelRatio: 2,
-        navigator: { userAgent: 'test' },
+        navigator: new Navigator(),
         webkit: { messageHandlers: { nexLog: { postMessage: (m) => logs.push(m) }, nexExit: { postMessage() {} } } },
         console, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, queueMicrotask,
         TextDecoder, TextEncoder, URL, URLSearchParams, Proxy, Promise, Uint8Array, ArrayBuffer, DataView,
@@ -228,6 +236,9 @@ check('writeFileSync base64 encoding', () => eq(run("var f=require('fs'); f.writ
 check('appendFileSync', () => eq(run("var f=require('fs'); f.writeFileSync('/www/save/log','a'); f.appendFileSync('/www/save/log','b'); f.readFileSync('/www/save/log','utf8')"), 'ab'));
 check('accessSync throws ENOENT', () => run("try { require('fs').accessSync('/nope'); false } catch (e) { e.code === 'ENOENT' }"));
 check('statSync throwIfNoEntry false', () => run("require('fs').statSync('/nope', { throwIfNoEntry: false }) === undefined"));
+check('stat after readdir uses the listing', () => run("var f=require('fs'); f.readdirSync('/www'); var s=f.statSync('/www/index.html'); s.isFile() && s.size > 0"));
+check('write after readdir is seen by stat', () => run("var f=require('fs'); f.mkdirSync('/www/save/l2'); f.writeFileSync('/www/save/l2/a','12'); f.readdirSync('/www/save/l2'); f.writeFileSync('/www/save/l2/a','12345'); f.statSync('/www/save/l2/a').size === 5"));
+check('page sees at most 2 cores', () => run("navigator.hardwareConcurrency <= 2 && require('os').cpus().length <= 2"));
 check('readdir withFileTypes', () => run("var d=require('fs').readdirSync('/www', { withFileTypes: true }); d.some(function(e){return e.name==='js' && e.isDirectory();}) && d.some(function(e){return e.name==='index.html' && e.isFile();})"));
 check('mkdirSync recursive', () => run("var f=require('fs'); f.mkdirSync('/www/save/a/b/c', { recursive: true }); f.statSync('/www/save/a/b/c').isDirectory()"));
 check('rmSync recursive force', () => run("var f=require('fs'); f.rmSync('/www/save/a', { recursive: true, force: true }); f.rmSync('/www/save/missing', { force: true }); !f.existsSync('/www/save/a')"));

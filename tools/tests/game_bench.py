@@ -240,7 +240,14 @@ def make_handler(root, virtual=None, pages=None, extra_headers=None):
             mtime = str(int(os.path.getmtime(p) * 1000))
             if os.path.isdir(p):
                 if self.command == 'HEAD' or self.headers.get('X-Nex-List'):
-                    body = json.dumps(os.listdir(p)).encode()
+                    names = os.listdir(p)
+                    if self.headers.get('X-Nex-List') == '2':
+                        def entry(n):
+                            q = os.path.join(p, n)
+                            d = os.path.isdir(q)
+                            return [n, 'd' if d else 'f', 0 if d else os.path.getsize(q), int(os.path.getmtime(q) * 1000)]
+                        names = [entry(n) for n in names]
+                    body = json.dumps(names).encode()
                     return self._send(200, {'X-Nex-Kind': 'directory', 'X-Nex-Mtime': mtime,
                                             'Content-Type': 'application/json; charset=utf-8'}, body)
                 p = os.path.join(p, 'index.html')
