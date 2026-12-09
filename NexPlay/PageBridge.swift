@@ -397,6 +397,7 @@ enum PageScripts {
             if (t - last >= 1000) { report(t - last); times = []; last = t; }
             requestAnimationFrame(loop);
         }
+        window.__nexMemNow = function () { var o = {}; memory(o); return o; };
         window.__nexStats = function (v) {
             if (v && !on) { on = true; times = []; prev = 0; last = performance.now(); requestAnimationFrame(loop); }
             else if (!v) { on = false; }
@@ -499,6 +500,44 @@ enum PageScripts {
             if (++tries < 240) setTimeout(look, 500);
         }
         look();
+        // 10.5.8: what the page is doing while it may run out of memory at boot. Every 2 s for 4 minutes, straight
+        // to the game log (console lines are capped at 20 a second and get dropped in a busy boot): pictures
+        // started (<img> src, createImageBitmap, fetch by folder) and the counted memory.
+        (function () {
+            var act = { img: 0, bmp: 0, fetch: 0, dirs: {} }, started = Date.now();
+            function dir(u) { try { return decodeURIComponent(String(u).replace(/^[a-z]+:\/\/[^/]*/i, '')).split('/').slice(0, 5).join('/'); } catch (e) { return '?'; } }
+            function note(kind, u) { act[kind]++; if (u) { var d = dir(u); act.dirs[d] = (act.dirs[d] || 0) + 1; } }
+            try {
+                var desc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+                if (desc && desc.set) Object.defineProperty(HTMLImageElement.prototype, 'src', {
+                    configurable: true, enumerable: desc.enumerable, get: desc.get,
+                    set: function (v) { try { note('img', v); } catch (e) {} return desc.set.call(this, v); }
+                });
+            } catch (e) {}
+            try {
+                var cib = window.createImageBitmap;
+                if (cib) window.createImageBitmap = function () { try { note('bmp'); } catch (e) {} return cib.apply(window, arguments); };
+            } catch (e) {}
+            try {
+                var f = window.fetch;
+                if (f) window.fetch = function (input) { try { note('fetch', input && input.url ? input.url : input); } catch (e) {} return f.apply(window, arguments); };
+            } catch (e) {}
+            function tick() {
+                var secs = Math.round((Date.now() - started) / 1000);
+                try {
+                    var m = window.__nexMemNow ? window.__nexMemNow() : {};
+                    var top = Object.keys(act.dirs).sort(function (a, b) { return act.dirs[b] - act.dirs[a]; }).slice(0, 3)
+                        .map(function (k) { return k + ' ×' + act.dirs[k]; }).join(', ');
+                    var scene = window.SceneManager && SceneManager._scene ? SceneManager._scene.constructor.name : '-';
+                    window.webkit.messageHandlers.nexLog.postMessage('boot ' + secs + ' s (' + scene + '): pictures +' + act.img + ' img +' + act.bmp + ' bitmaps, fetch +' + act.fetch +
+                        ', memory GPU ' + (m.gpuMB || 0) + ' MB/' + (m.gpuTex || 0) + ' tex, canvases ' + (m.c2dMB || 0) + ' MB/' + (m.canvases || 0) +
+                        ', sounds ' + (m.audioMB || 0) + ' MB, picture cache ' + (m.imgMB || 0) + ' MB/' + (m.img || 0) + (top ? '; busiest: ' + top : ''));
+                } catch (e) {}
+                act.img = 0; act.bmp = 0; act.fetch = 0; act.dirs = {};
+                if (secs < 240) setTimeout(tick, 2000);
+            }
+            setTimeout(tick, 2000);
+        })();
         document.addEventListener('webglcontextlost', function (e) { console.log('webgl: context lost on a ' + (e.target && e.target.tagName) + ' (iOS took the GPU back, usually when memory runs high)'); }, true);
         document.addEventListener('webglcontextrestored', function () { console.log('webgl: context restored'); }, true);
     })();
@@ -508,11 +547,16 @@ enum PageScripts {
     /// Limited to 20 lines a second so a game that logs every frame can't slow itself down.
     static let diagnostics = #"""
     (function () {
-        var count = 0, windowStart = Date.now();
+        var count = 0, windowStart = Date.now(), dropped = 0;
         function allowed() {
             var now = Date.now();
-            if (now - windowStart > 1000) { windowStart = now; count = 0; }
-            return ++count <= 20;
+            if (now - windowStart > 1000) {
+                if (dropped > 0) { try { window.webkit.messageHandlers.nexLog.postMessage('(' + dropped + ' console lines skipped: over 20 a second)'); } catch (e) {} }
+                windowStart = now; count = 0; dropped = 0;
+            }
+            if (++count <= 20) return true;
+            dropped++;
+            return false;
         }
         function send(text) {
             try { window.webkit.messageHandlers.nexLog.postMessage(String(text).slice(0, 2000)); } catch (e) {}
@@ -1203,15 +1247,6 @@ enum PageScripts {
         // tools/tests/nwjs_shim_test.js (run it after every change to this script).
         var base = String(window.__nexBase || '').split('/').map(encodeURIComponent).join('/');
         var origin = location.protocol + '//' + location.host;
-        // 10.5.5: games and mods size their work pools by the core count (FastCutIns converts
-        // cores × 1.5 poses at once). On a PC each runs with gigabytes to spare; here every one of them
-        // shares one web process with a fixed memory limit, so 9 cores meant 14 poses decoded together
-        // and the process ran out of memory. Report at most 2 cores to the page.
-        var realCores = navigator.hardwareConcurrency || 4, pageCores = Math.max(1, Math.min(realCores, 2));
-        try {
-            Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', { configurable: true, get: function () { return pageCores; } });
-            if (realCores !== pageCores) window.webkit.messageHandlers.nexLog.postMessage('nw: page sees ' + pageCores + ' of ' + realCores + ' cores (keeps parallel loading inside the memory limit)');
-        } catch (e) {}
         function exit() {
             try { window.webkit.messageHandlers.nexLog.postMessage('nw: the game asked to quit'); } catch (e) {}
             try { window.webkit.messageHandlers.nexExit.postMessage('exit'); } catch (e) {}
