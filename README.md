@@ -13,6 +13,6 @@ Built by GitHub Actions as an unsigned IPA. Sign it with your own certificate.
 
 Add this URL as a repo in FlareStore (or ESign, Feather, SideStore, AltStore):
 
-https://github.com/Diam0ndNEX/NexPlay/releases/latest/download/source.json
+https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/source.json
 
 Every build adds itself there (`tools/source/publish_source.sh`), so the store shows each update.

@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**10.5.11: 10.5.10's github.com source link made FlareStore switch to its GitHub-releases view (256 separate entries named after the IPA, tag as version, no icon). The source is back on the raw branch file, sourceURL inside it too. Measured: raw.githubusercontent.com shows a pushed change after ~3 s, so the build's update reaches the link right after the release; any further delay is FlareStore's own refresh.**
+
 **10.5.10: FlareStore only showed a new build after the repo was removed and added again: raw.githubusercontent.com is cached. Every build now also uploads source.json to its release, and the source URL is https://github.com/Diam0ndNEX/NexPlay/releases/latest/download/source.json (GitHub answers it with an uncached redirect to that release's file). Windows engine releases are no longer marked latest. The old raw URL keeps being updated too.**
 
 **10.5.9: 10.5.8's boot sampler found it: Karryn's Prison asks MV for 15 383 pose pictures at once at boot (picture cache 15 383 bitmaps, 2D canvases 126 MB at 10 s → 1 501 MB at 17 s, then out of memory). MV 1.6's own lazy path is used for bursts: past the first 300 Bitmap.load calls within 2 s, pictures are only requested (Bitmap.request: nothing decoded, ImageCache may drop them, ImageManager.isReady doesn't wait) and decode the first time they're shown (loadBitmap again, or a sprite/addLoadListener). Bench-tested in WebKit on the MV demo (420 requests, 120 lazy, boot ready, sprite decodes it, reload decodes it) and MV/MZ regression games. `images:` lines now go straight to the game log.**

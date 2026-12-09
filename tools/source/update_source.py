@@ -67,7 +67,9 @@ def main():
         "name": "NexPlay",
         "identifier": "com.nexplay.source",
         "subtitle": "Builds of NexPlay",
-        "sourceURL": f"https://github.com/{REPO}/releases/latest/download/source.json",
+        # 10.5.11: back on the raw branch file. A github.com link makes FlareStore switch to its own
+        # "GitHub releases" view (every release a separate app, no icon, tag as version).
+        "sourceURL": f"{RAW}/source.json",
         "iconURL": f"{RAW}/icon.png",
         "website": f"https://github.com/{REPO}",
         "tintColor": "#8B5CF6",
