@@ -1,0 +1,42 @@
+{
+  "name": "NexPlay",
+  "identifier": "com.nexplay.source",
+  "subtitle": "Builds of NexPlay",
+  "sourceURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/source.json",
+  "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
+  "website": "https://github.com/Diam0ndNEX/NexPlay",
+  "tintColor": "#8B5CF6",
+  "apps": [
+    {
+      "name": "NexPlay",
+      "bundleIdentifier": "com.nexplay.app",
+      "developerName": "Diam0ndNEX",
+      "subtitle": "RPG Maker and HTML5 game player",
+      "localizedDescription": "Personal game player for RPG Maker MV/MZ, XP/VX/Ace, 2000/2003, HTML5, Godot, Ren'Py, Flash, Construct, Twine, TyranoScript and Windows games.",
+      "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
+      "tintColor": "#8B5CF6",
+      "category": "games",
+      "version": "10.5.6",
+      "versionDate": "2026-12-09T03:52:00Z",
+      "versionDescription": "10.5.6: 10.5.5's log: the 2-minute block before FastCutIns starts is not stat() but existsSync() (HEAD) on ~50 000 pose pictures, one request each (~450/s). The shim now lists a folder once after 3 single lookups in it and answers stat()/existsSync() there from the listing (case-insensitive like the file server; a name not in the listing is missing); every write clears it, listings expire after 20 s. The page now sees 2 of 8 cores (log line works). The process still ran out of memory 2 s after FastCutIns started; next log should show whether that was the long block. nwjs_shim_test 100 pass.",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-369-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 471294871,
+      "versions": [
+        {
+          "version": "10.5.6",
+          "buildVersion": "265",
+          "date": "2026-12-09T03:52:00Z",
+          "localizedDescription": "10.5.6: 10.5.5's log: the 2-minute block before FastCutIns starts is not stat() but existsSync() (HEAD) on ~50 000 pose pictures, one request each (~450/s). The shim now lists a folder once after 3 single lookups in it and answers stat()/existsSync() there from the listing (case-insensitive like the file server; a name not in the listing is missing); every write clears it, listings expire after 20 s. The page now sees 2 of 8 cores (log line works). The process still ran out of memory 2 s after FastCutIns started; next log should show whether that was the long block. nwjs_shim_test 100 pass.",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-369-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 471294871,
+          "minOSVersion": "18.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}
