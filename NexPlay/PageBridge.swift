@@ -1636,23 +1636,44 @@ enum PageScripts {
         // 10.5.5: what folder listings said about each entry (kind, size, date), so stat() and
         // readdir({withFileTypes}) don't send one request per file. Games that walk big image folders
         // (FastCutIns: tens of thousands of stats at boot) spent minutes blocked on sync requests.
-        var known = {}, knownAt = 0;
-        function forget() { answers = {}; answersAt = 0; known = {}; knownAt = 0; }
+        // 10.5.6: also whole folders (names lower-cased, as the file server ignores case): after 3 single
+        // lookups in one folder it is listed once and later stat()/existsSync() there need no request
+        // (Karryn's Prison checks ~50 000 pose pictures one by one at boot: 2 minutes blocked).
+        var known = {}, knownAt = 0, folders = {}, lookups = {};
+        function forget() { answers = {}; answersAt = 0; known = {}; knownAt = 0; folders = {}; lookups = {}; }
+        function knownFresh() {
+            if (Date.now() - knownAt > 20000) { known = {}; folders = {}; lookups = {}; knownAt = Date.now(); }
+        }
         function knownStat(p) {
-            if (Date.now() - knownAt > 20000) { known = {}; return null; }
-            return known[path.resolve(String(p))] || null;
+            knownFresh();
+            var full = path.resolve(String(p));
+            if (known[full]) return known[full];
+            var parent = path.dirname(full);
+            if (parent === full) return null;
+            var folder = folders[parent];
+            if (!folder) {
+                lookups[parent] = (lookups[parent] || 0) + 1;
+                if (lookups[parent] < 3) return null;
+                try { listDetailed(parent); } catch (e) { lookups[parent] = -1000000; return null; }
+                folder = folders[parent];
+                if (!folder) return null;
+            }
+            var hit = folder[path.basename(full).toLowerCase()];
+            return hit || false;
         }
         function listDetailed(p) {
             var xhr = ok(send('GET', p, null, false, 2), 'scandir', p);
-            var items = JSON.parse(xhr.responseText), out = [], base = path.resolve(String(p));
-            if (Date.now() - knownAt > 20000) { known = {}; knownAt = Date.now(); }
+            var items = JSON.parse(xhr.responseText), out = [], base = path.resolve(String(p)), folder = {}, complete = true;
+            knownFresh();
             for (var i = 0; i < items.length; i++) {
                 var item = items[i];
-                if (typeof item === 'string') { out.push({ name: item, kind: null }); continue; }
+                if (typeof item === 'string') { out.push({ name: item, kind: null }); complete = false; continue; }
                 var entry = { name: item[0], kind: item[1] === 'd' ? 'directory' : 'file', size: item[2] || 0, mtime: item[3] || 0 };
                 known[path.join(base, entry.name)] = entry;
+                folder[String(entry.name).toLowerCase()] = entry;
                 out.push(entry);
             }
+            if (complete) folders[base] = folder;
             return out;
         }
         function remembered(method, p, binary, list) {
@@ -1758,6 +1779,10 @@ enum PageScripts {
         function stat(p, options) {
             var seen = knownStat(p);
             if (seen) return makeStats(p, seen.kind, seen.size, seen.mtime);
+            if (seen === false) {
+                if (options && options.throwIfNoEntry === false) return undefined;
+                throw fsError('ENOENT', 'stat', p, 404);
+            }
             var xhr = send('HEAD', p);
             if (xhr.status === 0 || xhr.status >= 300) {
                 if (options && options.throwIfNoEntry === false && xhr.status === 404) return undefined;
@@ -1805,7 +1830,13 @@ enum PageScripts {
         var fs = {
             constants: { F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1, O_RDONLY: 0, O_WRONLY: 1, O_RDWR: 2, O_CREAT: 64, O_EXCL: 128,
                 O_TRUNC: 512, O_APPEND: 1024, S_IFMT: 61440, S_IFREG: 32768, S_IFDIR: 16384, COPYFILE_EXCL: 1 },
-            existsSync: function (p) { try { return send('HEAD', p).status === 200; } catch (e) { return false; } },
+            existsSync: function (p) {
+                try {
+                    var seen = knownStat(p);
+                    if (seen !== null) return !!seen;
+                    return send('HEAD', p).status === 200;
+                } catch (e) { return false; }
+            },
             statSync: stat,
             lstatSync: stat,
             accessSync: function (p) { stat(p); },
