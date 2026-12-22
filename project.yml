@@ -11,8 +11,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "10.5.18"
-    CURRENT_PROJECT_VERSION: "277"
+    MARKETING_VERSION: "11.0.0"
+    CURRENT_PROJECT_VERSION: "278"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Manual
     # The XP/VX/Ace core is off by default. The workflow turns it on with
@@ -73,6 +73,8 @@ targets:
         PRODUCT_NAME: NexPlay
         INFOPLIST_FILE: NexPlay/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # 11.0.0: Settings › Appearance › App Icon (drawn by tools/make_alt_icons.py).
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Aurora AppIcon-Ember AppIcon-Midnight AppIcon-Paper AppIcon-Retro AppIcon-Sunset"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
         # The CI build is unsigned; the workflow writes these into the binary with ldid (6.2.0).

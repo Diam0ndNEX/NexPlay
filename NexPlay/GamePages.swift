@@ -37,7 +37,7 @@ struct CapsuleButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 16, weight: .medium, design: .rounded))
+                .font(NexType.body)
                 .foregroundStyle(tint)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 11)
@@ -72,6 +72,14 @@ struct SaveFileItem: Identifiable, Hashable {
         return name
     }
 
+    /// The game's save slot number (file3 = 3), nil for the save list, options and plugin files.
+    var slot: Int? {
+        let lower = ((relative as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased()
+        return lower.hasPrefix("file") ? Int(lower.dropFirst(4)) : nil
+    }
+
+    var isSlot: Bool { slot != nil }
+
     var symbol: String {
         let lower = relative.lowercased()
         if lower.hasPrefix("global") { return "globe" }
@@ -92,6 +100,8 @@ struct GameSavesView: View {
     @State private var tab: Tab = .local
     @State private var files: [SaveFileItem] = []
     @State private var backups: [BackupEntry] = []
+    /// 11.0.0: what the game's own load screen says about each slot (play time, party).
+    @State private var slots: [Int: SaveSlotInfo] = [:]
     @State private var selecting = false
     @State private var selected: Set<String> = []
     @State private var shareURLs: [URL] = []
@@ -111,8 +121,8 @@ struct GameSavesView: View {
             AppBackground().ignoresSafeArea()
             VStack(spacing: 0) {
                 VStack(spacing: 12) {
-                    PageHeader(title: "Manage Saves") {
-                        if !embedded { CapsuleButton(title: "Close") { dismiss() } }
+                    PageHeader(title: embedded ? "" : "Saves") {
+                        if !embedded { CapsuleButton(title: "Close") { dismiss() } } else { savesLine }
                     } trailing: {
                         CapsuleButton(title: selecting ? "Done" : "Select") {
                             selecting.toggle()
@@ -123,7 +133,6 @@ struct GameSavesView: View {
                         .padding(.horizontal, 12)
                         .padding(.bottom, 12)
                 }
-                .background(Color(white: 0.07).opacity(0.92).ignoresSafeArea(edges: .top))
 
                 if let game {
                     if game.usesNWMode {
@@ -145,7 +154,7 @@ struct GameSavesView: View {
             }
             if busy { ProgressView().tint(.white).scaleEffect(1.4) }
         }
-        .font(.system(size: 16, weight: .medium, design: .rounded))
+        .font(NexType.body)
         .environment(\.colorScheme, .dark)
         .task { await refresh() }
         .sheet(isPresented: $sharing) { ActivityView(items: shareURLs) }
@@ -188,6 +197,17 @@ struct GameSavesView: View {
         selected.isEmpty ? "Delete all save files?" : "Delete \(selected.count) save file(s)?"
     }
 
+    /// 11.0.0: how many saves there are and when the last one was made.
+    private var savesLine: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            let count = files.filter(\.isSlot).count
+            Text(count == 1 ? "1 save" : "\(count) saves").font(NexType.title(20)).foregroundStyle(NexColor.dark(.text))
+            if let newest = files.map(\.date).max() {
+                Text("Last saved \(newest.formatted(.relative(presentation: .named)))").font(NexType.caption).foregroundStyle(NexColor.dark(.textSoft))
+            }
+        }
+    }
+
     private var actionTiles: some View {
         HStack(spacing: 10) {
             SaveActionTile(title: "Backup", symbol: "square.and.arrow.down", enabled: !files.isEmpty) { backUpNow() }
@@ -204,11 +224,11 @@ struct GameSavesView: View {
         return HStack(spacing: 14) {
             Image(systemName: "person.crop.circle.fill").font(.title2).foregroundStyle(NexStyle.accent)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Save Profile").font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.55))
+                Text("Save Profile").font(NexType.caption).foregroundStyle(NexColor.dark(.textSoft))
                 Text(active.name).font(.system(size: 20, weight: .medium, design: .rounded)).foregroundStyle(.white)
             }
             Spacer()
-            Text("Switch on the game page").font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.4))
+            Text("Switch on the game page").font(NexType.caption).foregroundStyle(.white.opacity(0.4))
         }
         .padding(16)
         .background(.ultraThinMaterial.opacity(0.6), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -235,18 +255,26 @@ struct GameSavesView: View {
                         HStack(spacing: 8) {
                             Text(file.title).font(.system(size: 19, weight: .medium, design: .rounded)).foregroundStyle(.white).lineLimit(1)
                             if file.id == newestID {
-                                Text("Newest").font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(.white)
+                                Text("Newest").font(NexType.caption).foregroundStyle(.white)
                                     .padding(.horizontal, 8).padding(.vertical, 3)
                                     .background(NexStyle.accentDeep, in: Capsule())
                             }
+                        }
+                        if let info = file.slot.flatMap({ slots[$0] }), !info.playtime.isEmpty {
+                            HStack(spacing: 14) {
+                                Label(info.playtime, systemImage: "hourglass").monospacedDigit()
+                                if info.party > 0 { Label("\(info.party) in the party", systemImage: "person.2.fill") }
+                            }
+                            .font(NexType.captionStrong)
+                            .foregroundStyle(NexColor.dark(.accentSoft))
                         }
                         HStack(spacing: 14) {
                             Label(file.date.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
                             Label(ByteCountFormatter.string(fromByteCount: file.bytes, countStyle: .file), systemImage: "internaldrive")
                             if file.title != file.name { Text(file.name).lineLimit(1) }
                         }
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .font(NexType.caption)
+                        .foregroundStyle(NexColor.dark(.textSoft))
                     }
                     Spacer()
                     if selecting {
@@ -256,7 +284,7 @@ struct GameSavesView: View {
                     }
                 }
                 .padding(16)
-                .background(Color(white: 0.11).opacity(0.92), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .background(NexColor.dark(.surface), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(isSelected ? NexStyle.accent : Color.white.opacity(0.06), lineWidth: isSelected ? 2 : 1))
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -292,13 +320,13 @@ struct GameSavesView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(entry.date.formatted(date: .abbreviated, time: .shortened)).font(.system(size: 17, weight: .medium, design: .rounded)).foregroundStyle(.white)
                             Text(safety ? "Safety copy" : ByteCountFormatter.string(fromByteCount: entry.bytes, countStyle: .file))
-                                .font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.6))
+                                .font(NexType.caption).foregroundStyle(NexColor.dark(.textSoft))
                         }
                         Spacer()
                         Image(systemName: "arrow.counterclockwise").foregroundStyle(.white.opacity(0.5))
                     }
                     .padding(16)
-                    .background(Color(white: 0.11).opacity(0.92), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .background(NexColor.dark(.surface), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 }
                 .buttonStyle(PressScaleStyle())
             }
@@ -329,11 +357,11 @@ struct GameSavesView: View {
         VStack(spacing: 10) {
             Image(systemName: "tray").font(.system(size: 36)).foregroundStyle(.white.opacity(0.4))
             Text(title).font(.system(size: 18, weight: .medium, design: .rounded)).foregroundStyle(.white)
-            Text(text).font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center)
+            Text(text).font(NexType.caption).foregroundStyle(NexColor.dark(.textSoft)).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(28)
-        .background(Color(white: 0.11).opacity(0.7), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(NexColor.dark(.surface), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     // MARK: Actions
@@ -350,9 +378,24 @@ struct GameSavesView: View {
                                         date: values?.contentModificationDate ?? .distantPast,
                                         bytes: Int64(values?.fileSize ?? 0))
                 }
-                .sorted { $0.date > $1.date }
+                .sorted { $0.isSlot == $1.isSlot ? $0.date > $1.date : $0.isSlot }
         }.value
         backups = await Task.detached { SaveArchive.backups(for: target) }.value
+        slots = await Task.detached(priority: .utility) { GameSavesView.readSlots(target) }.value
+    }
+
+    /// The save list of an MV or MZ game (Core/SaveReader.swift); empty when there is none or it can't be read.
+    nonisolated private static func readSlots(_ game: Game) -> [Int: SaveSlotInfo] {
+        guard game.engine.isRPGMaker else { return [:] }
+        let folder = Paths.saveFolder(for: game)
+        if let data = try? Data(contentsOf: folder.appendingPathComponent("global.rpgsave")), let json = SaveReader.mv(data) {
+            return SaveReader.slots(json: json)
+        }
+        if let data = try? Data(contentsOf: folder.appendingPathComponent("global.rmmzsave")), let raw = SaveReader.mzDeflate(data),
+           let open = try? (raw as NSData).decompressed(using: .zlib) {
+            return SaveReader.slots(json: String(decoding: open as Data, as: UTF8.self))
+        }
+        return [:]
     }
 
     private func backUpNow() {
@@ -451,11 +494,11 @@ struct SaveActionTile: View {
         Button(action: action) {
             VStack(spacing: 8) {
                 Image(systemName: symbol).font(.system(size: 22, weight: .semibold))
-                Text(title).font(.system(size: 14, weight: .medium, design: .rounded))
+                Text(title).font(NexType.label)
             }
             .foregroundStyle(destructive && enabled ? Color.red : .white)
             .frame(maxWidth: .infinity, minHeight: 78)
-            .background(Color(white: 0.16).opacity(enabled ? 1 : 0.4), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(NexColor.dark(.surfaceRaised), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.white.opacity(0.08)))
             .opacity(enabled ? 1 : 0.45)
         }
@@ -495,10 +538,14 @@ struct MediaBrowserView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            if !embedded { Color.black.ignoresSafeArea() }
             VStack(spacing: 0) {
-                PageHeader(title: "Media Browser") {
-                    if !embedded { GlassCircleButton(symbol: "xmark", label: "Close") { dismiss() } }
+                PageHeader(title: embedded ? "" : "Media") {
+                    if embedded {
+                        Text("\(index.values.reduce(0) { $0 + $1.count }) files").font(NexType.title(20)).foregroundStyle(NexColor.dark(.text))
+                    } else {
+                        GlassCircleButton(symbol: "xmark", label: "Close") { dismiss() }
+                    }
                 } trailing: {
                     CapsuleButton(title: selecting ? "Done" : "Select", tint: .white) {
                         selecting.toggle()
@@ -512,12 +559,13 @@ struct MediaBrowserView: View {
                 if selecting && !selected.isEmpty { selectionBar }
             }
         }
-        .font(.system(size: 16, weight: .medium, design: .rounded))
+        .font(NexType.body)
         .environment(\.colorScheme, .dark)
         .task { await load() }
         .sheet(isPresented: $sharing) { ActivityView(items: shareURLs) }
         .fullScreenCover(item: $viewing) { item in
-            MediaViewer(game: game, item: item, key: key) { viewing = nil }
+            // 11.0.0: swipe through everything the tab shows.
+            MediaPager(game: game, items: items.contains(item) ? items : [item], start: item, key: key) { viewing = nil }
         }
     }
 
@@ -525,7 +573,7 @@ struct MediaBrowserView: View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.7))
             TextField("Search media", text: $search)
-                .font(.system(size: 16, weight: .medium, design: .rounded))
+                .font(NexType.body)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             if !search.isEmpty {
@@ -534,7 +582,7 @@ struct MediaBrowserView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 13)
-        .background(Color(white: 0.13), in: Capsule())
+        .background(NexColor.dark(.surfaceRaised), in: Capsule())
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
     }
@@ -549,13 +597,13 @@ struct MediaBrowserView: View {
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: kind.symbol)
-                            Text(kind.title).font(.system(size: 16, weight: .medium, design: .rounded))
-                            Text("\((index[kind] ?? []).count)").font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.6))
+                            Text(kind.title).font(NexType.body)
+                            Text("\((index[kind] ?? []).count)").font(NexType.caption).foregroundStyle(NexColor.dark(.textSoft))
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 11)
-                        .background(chosen ? NexStyle.accentDeep.opacity(0.45) : Color(white: 0.13), in: Capsule())
+                        .background(chosen ? NexStyle.accentDeep.opacity(0.45) : NexColor.dark(.surfaceRaised), in: Capsule())
                         .overlay(Capsule().stroke(chosen ? NexStyle.accent : Color.clear, lineWidth: 2))
                     }
                     .buttonStyle(.plain)
@@ -570,7 +618,7 @@ struct MediaBrowserView: View {
     private var content: some View {
         if loading {
             Spacer()
-            ProgressView("Scanning the game…").tint(.white).font(.system(size: 14, weight: .medium, design: .rounded))
+            ProgressView("Scanning the game…").tint(.white).font(NexType.label)
             Spacer()
         } else if items.isEmpty {
             Spacer()
@@ -578,7 +626,7 @@ struct MediaBrowserView: View {
                 Image(systemName: tab.symbol).font(.system(size: 40)).foregroundStyle(.white.opacity(0.35))
                 Text(tab == .screenshots ? "No screenshots yet" : "Nothing here").font(.system(size: 17, weight: .medium, design: .rounded))
                 if tab == .screenshots {
-                    Text("In a game, open its bubble and tap the camera.").font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.55))
+                    Text("In a game, open its bubble and tap the camera.").font(NexType.caption).foregroundStyle(NexColor.dark(.textSoft))
                 }
             }
             Spacer()
@@ -613,7 +661,7 @@ struct MediaBrowserView: View {
 
     private var selectionBar: some View {
         HStack(spacing: 12) {
-            Text("\(selected.count) selected").font(.system(size: 14, weight: .medium, design: .rounded))
+            Text("\(selected.count) selected").font(NexType.label)
             Spacer()
             Button {
                 let chosen = items.filter { selected.contains($0.id) }
@@ -623,7 +671,7 @@ struct MediaBrowserView: View {
                     sharing = !shareURLs.isEmpty
                 }
             } label: {
-                Label("Share", systemImage: "square.and.arrow.up").font(.system(size: 15, weight: .medium, design: .rounded))
+                Label("Share", systemImage: "square.and.arrow.up").font(NexType.label)
             }
             .buttonStyle(.borderedProminent)
             .tint(NexStyle.accentDeep)
@@ -656,7 +704,7 @@ struct MediaThumb: View {
                 } else if item.kind.isVideo {
                     VStack(spacing: 6) {
                         Image(systemName: "film").font(.title)
-                        Text(item.name).font(.system(size: 11, weight: .medium, design: .rounded)).lineLimit(2).multilineTextAlignment(.center)
+                        Text(item.name).font(NexType.caption).lineLimit(2).multilineTextAlignment(.center)
                     }
                     .foregroundStyle(.white.opacity(0.7))
                     .padding(6)
@@ -687,11 +735,68 @@ struct MediaThumb: View {
     }
 }
 
+/// 11.0.0: the opened item with its neighbours to swipe to, and a slideshow for pictures.
+struct MediaPager: View {
+    let game: Game
+    let items: [MediaItem]
+    let start: MediaItem
+    let key: [UInt8]?
+    let onClose: () -> Void
+
+    @State private var current: String?
+    @State private var playing = false
+
+    private var position: Int { items.firstIndex { $0.id == (current ?? start.id) } ?? 0 }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(items) { item in
+                    MediaViewer(game: game, item: item, key: key, isCurrent: item.id == (current ?? start.id), onClose: onClose)
+                        .containerRelativeFrame([.horizontal, .vertical])
+                        .id(item.id)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $current)
+        .scrollIndicators(.hidden)
+        .background(Color.black)
+        .ignoresSafeArea()
+        .overlay(alignment: .bottomTrailing) {
+            if items.count > 1 {
+                HStack(spacing: 10) {
+                    Text("\(position + 1) / \(items.count)").font(NexType.captionStrong.monospacedDigit()).foregroundStyle(.white)
+                    if !start.kind.isVideo {
+                        Button { playing.toggle() } label: { Image(systemName: playing ? "pause.fill" : "play.fill") }
+                            .buttonStyle(NexGlassIconButtonStyle(size: 40))
+                            .accessibilityLabel(playing ? "Stop the slideshow" : "Start a slideshow")
+                    }
+                }
+                .environment(\.colorScheme, .dark)
+                .padding(16)
+            }
+        }
+        .onAppear { current = start.id }
+        .task(id: playing) {
+            while playing, !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard playing, !Task.isCancelled else { return }
+                let next = items[(position + 1) % items.count].id
+                withAnimation(NexMotion.pick(NexMotion.smooth)) { current = next }
+            }
+        }
+    }
+}
+
 /// Full-screen view of one item: zoom, share, set as cover, save to Photos; video playback for MP4/MOV.
 struct MediaViewer: View {
     let game: Game
     let item: MediaItem
     let key: [UInt8]?
+    /// False while a neighbour is on screen (its video doesn't play).
+    var isCurrent = true
     let onClose: () -> Void
 
     @State private var image: UIImage?
@@ -720,7 +825,7 @@ struct MediaViewer: View {
                 VStack(spacing: 10) {
                     Image(systemName: "film").font(.system(size: 44))
                     Text("\(item.url.pathExtension.uppercased()) videos can't be previewed on iPhone; the game plays them itself.")
-                        .font(.system(size: 14, weight: .medium, design: .rounded)).multilineTextAlignment(.center).padding(.horizontal, 30)
+                        .font(NexType.label).multilineTextAlignment(.center).padding(.horizontal, 30)
                 }
                 .foregroundStyle(.white.opacity(0.7))
             } else {
@@ -733,13 +838,13 @@ struct MediaViewer: View {
                         onClose()
                     }
                     Spacer()
-                    Text(item.name).font(.system(size: 15, weight: .medium, design: .rounded)).lineLimit(1).padding(.horizontal, 12).padding(.vertical, 8)
+                    Text(item.name).font(NexType.label).lineLimit(1).padding(.horizontal, 12).padding(.vertical, 8)
                         .background(.ultraThinMaterial, in: Capsule())
                 }
                 .padding(16)
                 Spacer()
                 if let note {
-                    Text(note).font(.system(size: 14, weight: .medium, design: .rounded)).padding(10).background(.ultraThinMaterial, in: Capsule())
+                    Text(note).font(NexType.label).padding(10).background(.ultraThinMaterial, in: Capsule())
                 }
                 if image != nil {
                     HStack(spacing: 12) {
@@ -747,12 +852,16 @@ struct MediaViewer: View {
                         viewerButton("photo.fill", "Set Cover") { setCover() }
                         viewerButton("square.and.arrow.down", "To Photos") { saveToPhotos() }
                     }
-                    .padding(.bottom, 20)
+                    .padding(.bottom, 64)
                 }
             }
+            .safeAreaPadding(.vertical, 40)
+        }
+        .onChange(of: isCurrent) { _, now in
+            if now { player?.play() } else { player?.pause(); zoom = 1 }
         }
         .foregroundStyle(.white)
-        .font(.system(size: 16, weight: .medium, design: .rounded))
+        .font(NexType.body)
         .environment(\.colorScheme, .dark)
         .task { await load() }
         .sheet(isPresented: $sharing) { ActivityView(items: shareURLs) }
@@ -762,7 +871,7 @@ struct MediaViewer: View {
         Button(action: action) {
             VStack(spacing: 5) {
                 Image(systemName: symbol).font(.title3)
-                Text(title).font(.system(size: 12, weight: .medium, design: .rounded))
+                Text(title).font(NexType.caption)
             }
             .frame(width: 96, height: 62)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -775,7 +884,7 @@ struct MediaViewer: View {
             if ["mp4", "m4v", "mov"].contains(item.url.pathExtension.lowercased()) {
                 let video = AVPlayer(url: item.url)
                 player = video
-                video.play()
+                if isCurrent { video.play() }
             }
             return
         }

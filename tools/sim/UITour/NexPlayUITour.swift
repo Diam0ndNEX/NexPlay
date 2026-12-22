@@ -20,6 +20,7 @@ final class NexPlayUITour: XCTestCase {
         // Bool values as property lists: "NO" arrives as a string, and `as? Bool` reads (AppStorage, ControlPrefs)
         // then fall back to their defaults.
         // No endless background animation: XCUITest waits for an idle app before every query (9.7.8's tour hung).
+        if ProcessInfo.processInfo.environment["NEXPLAY_TOUR_LANDSCAPE"] == "1" { XCUIDevice.shared.orientation = .landscapeLeft }
         app.launchArguments += ["-onboarding7Seen", "<true/>", "-animatedBackground", "<false/>",
                                // The Simulator reports a gamepad and a hardware keyboard: keep the bar and pad visible.
                                "-barWithController", "<true/>", "-hidePadWithController", "<false/>", "-hidePadWithKeyboard", "<false/>"]
@@ -107,13 +108,30 @@ final class NexPlayUITour: XCTestCase {
         wait(0.8)
     }
 
+    /// Closes an open menu without touching what is behind it.
+    private func tapOutside() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.45)).tap()
+    }
+
+    /// 11.0.0: closes whatever covers the tabs, so one wrong tap doesn't cost the rest of the tour.
+    private func goHome() {
+        for _ in 0..<4 {
+            let tab = app.buttons.matching(NSPredicate(format: "label == %@", "Settings")).allElementsBoundByIndex
+            if tab.contains(where: { $0.isHittable }) { return }
+            back()
+        }
+    }
+
     /// The first library game whose title contains `name`.
     private func openGame(_ name: String) -> Bool {
+        goHome()
         tap("Library")
         wait(1)
+        app.swipeDown()
+        wait(0.6)
         let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", name)).firstMatch
         guard title.waitForExistence(timeout: 5) else { note("no game \(name)"); return false }
-        if !title.isHittable { app.swipeUp(); wait(0.8) }
+        for _ in 0..<4 where !title.isHittable { app.swipeUp(); wait(0.8) }
         guard title.isHittable else { note("game \(name) not on screen"); return false }
         title.tap()
         wait(2)
@@ -130,11 +148,23 @@ final class NexPlayUITour: XCTestCase {
 
         // Library
         tap("Home"); wait(1.5); shot("home")
+        app.swipeUp(); wait(0.8); shot("home-shelves")
+        app.swipeDown(); app.swipeDown(); wait(1.5); shot("home-top-again")
+        if tap("Search everything") {
+            wait(1); shot("palette")
+            if app.keyboards.firstMatch.waitForExistence(timeout: 3) { app.typeText("ben") } else { note("no keyboard in the palette") }; wait(1); shot("palette-typed")
+            back()
+        }
+        if tap("Edit Home") { wait(1); shot("home-editor"); back() }
+        tap("Activity"); wait(1.5); shot("activity")
+        app.swipeUp(); wait(0.8); shot("activity-more")
+        app.swipeUp(); wait(0.8); shot("activity-end")
         tap("Library"); wait(1.5); shot("library")
-        tap("Sort and view"); wait(1); shot("library-sort-menu"); app.tap(); wait(0.5)
-        tap("Add games"); wait(1); shot("add-menu"); app.tap(); wait(0.8)
+        tap("Sort and view"); wait(1); shot("library-sort-menu"); tapOutside(); wait(1.5)
+        tap("Add games"); wait(1); shot("add-menu"); tapOutside(); wait(1.5); goHome(); tap("Library"); wait(1)
 
         // Settings home and every page
+        goHome()
         tap("Settings"); wait(1.5); shot("settings")
         let pages = ["Setup Center", "Appearance", "Controls", "Gameplay & Performance", "JIT & Performance",
                      "Windows Games", "Translation", "Privacy", "Import & Backup", "Advanced", "Diagnostics"]
@@ -147,6 +177,7 @@ final class NexPlayUITour: XCTestCase {
                 cell.tap(); wait(1.5)
                 shot("settings-" + page.lowercased().replacingOccurrences(of: " ", with: "-")
                     .replacingOccurrences(of: "&", with: "and"))
+                guard app.state == .runningForeground else { continue }
                 app.swipeUp(); wait(0.6)
                 shot("settings-" + page.lowercased().replacingOccurrences(of: " ", with: "-")
                     .replacingOccurrences(of: "&", with: "and") + "-more")
@@ -161,24 +192,30 @@ final class NexPlayUITour: XCTestCase {
         relaunchIfClosed(then: "Library")
         if openGame(rpg) {
             shot("game-page")
+            app.swipeUp(); wait(0.8); shot("game-page-more")
+            app.swipeDown(); wait(0.6)
             for panel in ["Options", "Saves", "Media", "Mods"] {
                 if tap(panel) { wait(1.5); shot("game-page-" + panel.lowercased()); back() }
             }
             // In game
             if tap("Play") {
+                _ = app.buttons["Game controls"].firstMatch.waitForExistence(timeout: 40)
                 wait(18)
                 shot("in-game")
                 // The bar fades after 5 s; a tap on the game wakes it.
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
                 wait(1)
-                let labels = app.buttons.allElementsBoundByIndex.prefix(40).map { $0.label }
-                note("in-game buttons: " + labels.joined(separator: " | "))
-                if tap("Game controls") {
+                                if tap("Game controls") {
                     wait(1); shot("control-bar")
                     if tap("Game Panel") {
                         wait(1.5); shot("game-panel-game")
                         for tab in ["Display", "Controls", "Tools"] {
-                            if tap(tab) { wait(1); shot("game-panel-" + tab.lowercased()) }
+                            if tap(tab) {
+                                wait(1); shot("game-panel-" + tab.lowercased())
+                                if tab == "Display" { app.swipeUp(); app.swipeUp(); wait(0.8); if tap("Old TV") { wait(0.8) }; shot("game-panel-effects") }
+                                if tab == "Controls", tap("Macros") { wait(0.8); shot("game-panel-macros"); tap("Back"); wait(0.6) }
+                                if tab == "Tools", tap("Notebook") { wait(1); shot("notebook"); back() }
+                            }
                         }
                         tap("Game"); wait(0.5)
                         if tap("Quick Save") { wait(2); shot("game-panel-quick-saved") }

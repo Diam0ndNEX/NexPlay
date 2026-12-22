@@ -1,7 +1,11 @@
 import SwiftUI
 
-// Animated library and settings backgrounds are an idea from RPGPlayer's background themes; the drawing is
-// NexPlay's own (blurred drifting colour clouds plus stars, snow or sparks on a Canvas).
+// Animated library and settings backgrounds are an idea from RPGPlayer's background themes; the drawing is NexPlay's own.
+//
+// 11.0.0: redrawn for speed. The old version blurred three full-screen circles in a Canvas 24 times a second, on every
+// screen, also behind a running game. Now the colours are a MeshGradient (drawn by the GPU, no blur) that moves 12 times
+// a second, stars are drawn once, and only snow and sparks redraw. Everything stops in Low Power Mode, with Reduce
+// Motion, when NexPlay isn't in front, and while a game is on screen.
 
 extension SettingsKey {
     static let animatedBackground = "animatedBackground"
@@ -10,7 +14,7 @@ extension SettingsKey {
 }
 
 enum BackgroundTheme: String, CaseIterable, Identifiable {
-    case nebula, frost, ember, aurora, plain
+    case nebula, frost, ember, aurora, sunset, ocean, midnight, plain
 
     var id: String { rawValue }
 
@@ -20,6 +24,9 @@ enum BackgroundTheme: String, CaseIterable, Identifiable {
         case .frost: return "Frost"
         case .ember: return "Ember"
         case .aurora: return "Aurora"
+        case .sunset: return "Sunset"
+        case .ocean: return "Deep Sea"
+        case .midnight: return "True Black"
         case .plain: return "Colour Profile"
         }
     }
@@ -30,77 +37,130 @@ enum BackgroundTheme: String, CaseIterable, Identifiable {
         case .frost: return "snowflake"
         case .ember: return "flame"
         case .aurora: return "moon.stars"
+        case .sunset: return "sun.horizon"
+        case .ocean: return "water.waves"
+        case .midnight: return "moon.fill"
         case .plain: return "circle.lefthalf.filled"
         }
     }
 
-    fileprivate var base: [Color] {
+    /// Nine colours, top left to bottom right.
+    fileprivate var mesh: [Color] {
+        func c(_ r: Double, _ g: Double, _ b: Double) -> Color { Color(red: r, green: g, blue: b) }
         switch self {
-        case .nebula: return [Color(red: 0.07, green: 0.04, blue: 0.16), Color(red: 0.02, green: 0.01, blue: 0.06)]
-        case .frost: return [Color(red: 0.11, green: 0.15, blue: 0.23), Color(red: 0.03, green: 0.05, blue: 0.10)]
-        case .ember: return [Color(red: 0.12, green: 0.06, blue: 0.02), Color(red: 0.02, green: 0.01, blue: 0.0)]
-        case .aurora: return [Color(red: 0.02, green: 0.07, blue: 0.11), Color(red: 0.0, green: 0.02, blue: 0.04)]
-        case .plain: return [Color(red: 0.06, green: 0.06, blue: 0.07), Color(red: 0.02, green: 0.02, blue: 0.03)]
+        case .nebula:
+            return [c(0.13, 0.06, 0.30), c(0.20, 0.09, 0.42), c(0.09, 0.04, 0.22),
+                    c(0.10, 0.05, 0.26), c(0.24, 0.10, 0.38), c(0.30, 0.13, 0.26),
+                    c(0.05, 0.03, 0.13), c(0.13, 0.06, 0.24), c(0.09, 0.04, 0.15)]
+        case .frost:
+            return [c(0.13, 0.20, 0.32), c(0.20, 0.30, 0.45), c(0.10, 0.16, 0.27),
+                    c(0.08, 0.14, 0.24), c(0.15, 0.24, 0.37), c(0.18, 0.26, 0.38),
+                    c(0.04, 0.07, 0.13), c(0.08, 0.13, 0.21), c(0.05, 0.08, 0.15)]
+        case .ember:
+            return [c(0.16, 0.06, 0.02), c(0.10, 0.04, 0.02), c(0.20, 0.08, 0.02),
+                    c(0.22, 0.09, 0.03), c(0.32, 0.14, 0.04), c(0.18, 0.06, 0.03),
+                    c(0.10, 0.03, 0.01), c(0.26, 0.09, 0.02), c(0.08, 0.02, 0.01)]
+        case .aurora:
+            return [c(0.03, 0.15, 0.20), c(0.05, 0.32, 0.30), c(0.05, 0.14, 0.28),
+                    c(0.03, 0.20, 0.24), c(0.08, 0.22, 0.38), c(0.17, 0.11, 0.34),
+                    c(0.01, 0.05, 0.09), c(0.03, 0.10, 0.17), c(0.05, 0.05, 0.14)]
+        case .sunset:
+            return [c(0.20, 0.08, 0.28), c(0.36, 0.12, 0.30), c(0.24, 0.08, 0.30),
+                    c(0.42, 0.16, 0.24), c(0.46, 0.22, 0.18), c(0.36, 0.13, 0.26),
+                    c(0.10, 0.04, 0.12), c(0.20, 0.08, 0.13), c(0.09, 0.03, 0.11)]
+        case .ocean:
+            return [c(0.02, 0.16, 0.26), c(0.03, 0.24, 0.36), c(0.02, 0.13, 0.26),
+                    c(0.02, 0.11, 0.22), c(0.03, 0.18, 0.32), c(0.04, 0.14, 0.30),
+                    c(0.01, 0.03, 0.08), c(0.01, 0.07, 0.14), c(0.01, 0.04, 0.10)]
+        case .midnight:
+            return [Color](repeating: .black, count: 9)
+        case .plain:
+            return [Color](repeating: NexColor.dark(.ground), count: 9)
         }
     }
 
-    fileprivate var clouds: [Color] {
+    fileprivate var stars: Int {
         switch self {
-        case .nebula:
-            return [Color(red: 0.45, green: 0.2, blue: 0.75).opacity(0.55), Color(red: 0.95, green: 0.55, blue: 0.3).opacity(0.42),
-                    Color(red: 0.3, green: 0.12, blue: 0.6).opacity(0.5)]
-        case .frost:
-            return [Color(red: 0.4, green: 0.6, blue: 0.85).opacity(0.32), Color(red: 0.75, green: 0.82, blue: 0.95).opacity(0.18)]
-        case .ember:
-            return [Color(red: 0.9, green: 0.45, blue: 0.1).opacity(0.42), Color(red: 0.6, green: 0.15, blue: 0.05).opacity(0.45)]
-        case .aurora:
-            return [Color(red: 0.1, green: 0.8, blue: 0.6).opacity(0.38), Color(red: 0.2, green: 0.4, blue: 0.9).opacity(0.34),
-                    Color(red: 0.6, green: 0.3, blue: 0.9).opacity(0.28)]
-        case .plain:
-            return []
+        case .nebula, .aurora: return 90
+        case .sunset: return 40
+        case .frost, .ember, .ocean, .midnight, .plain: return 0
+        }
+    }
+
+    /// Screen heights a particle moves per second: positive falls (snow), negative rises (sparks, bubbles).
+    fileprivate var drift: Double {
+        switch self {
+        case .frost: return 0.025
+        case .ember: return -0.02
+        case .ocean: return -0.012
+        case .nebula, .aurora, .sunset, .midnight, .plain: return 0
+        }
+    }
+
+    fileprivate var particles: Int {
+        switch self {
+        case .frost: return 60
+        case .ember: return 40
+        case .ocean: return 24
+        case .nebula, .aurora, .sunset, .midnight, .plain: return 0
         }
     }
 
     fileprivate var particle: Color {
         self == .ember ? Color(red: 1, green: 0.65, blue: 0.3) : .white
     }
+}
 
-    /// Screen heights a particle moves per second: positive falls (snow), negative rises (sparks).
-    fileprivate var drift: Double {
-        switch self {
-        case .frost: return 0.025
-        case .ember: return -0.02
-        case .nebula, .aurora, .plain: return 0
-        }
-    }
+/// Whether backgrounds may move right now.
+@MainActor
+final class BackgroundMotion: ObservableObject {
+    static let shared = BackgroundMotion()
+    @Published private(set) var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    /// Set by GameScreen: a game covers the library.
+    @Published var covered = false
+    private var observer: NSObjectProtocol?
 
-    fileprivate var particleCount: Int {
-        switch self {
-        case .nebula, .aurora: return 110
-        case .frost: return 80
-        case .ember: return 45
-        case .plain: return 0
+    private init() {
+        observer = NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { _ in
+            Task { @MainActor in BackgroundMotion.shared.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled }
         }
     }
 }
 
-/// The app background: the chosen theme, animated unless turned off. Light mode uses the plain system colour.
+/// The app background: the chosen theme, moving unless turned off. Light mode uses the colour profile.
 struct AppBackground: View {
     @AppStorage(SettingsKey.backgroundTheme) private var themeRaw = "nebula"
     @AppStorage(SettingsKey.animatedBackground) private var animated = true
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var motion = BackgroundMotion.shared
 
     var body: some View {
         let theme = BackgroundTheme(rawValue: themeRaw) ?? .nebula
         if colorScheme == .light || theme == .plain {
             // 8.1.1: light mode and Plain use the colour profile's ground with a soft accent glow.
             ProfileBackdrop()
-        } else if animated {
-            TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: false)) { context in
-                BackgroundCanvas(theme: theme, time: context.date.timeIntervalSinceReferenceDate)
-            }
+        } else if theme == .midnight {
+            Color.black
         } else {
-            BackgroundCanvas(theme: theme, time: 0)
+            let still = !animated || reduceMotion || motion.lowPower || motion.covered || scenePhase == .background
+            ZStack {
+                if still {
+                    BackgroundMesh(theme: theme, time: 0)
+                    BackgroundParticles(theme: theme, time: 0)
+                } else {
+                    TimelineView(.animation(minimumInterval: 1.0 / 12.0)) { context in
+                        BackgroundMesh(theme: theme, time: context.date.timeIntervalSinceReferenceDate)
+                    }
+                    if theme.particles > 0 {
+                        TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
+                            BackgroundParticles(theme: theme, time: context.date.timeIntervalSinceReferenceDate)
+                        }
+                    }
+                }
+                if theme.stars > 0 { BackgroundStars(count: theme.stars).equatable() }
+            }
         }
     }
 }
@@ -117,50 +177,76 @@ struct ProfileBackdrop: View {
     }
 }
 
-/// One frame of a background theme at `time` seconds.
+/// One still frame of a theme (the theme picker's thumbnails).
 struct BackgroundCanvas: View {
     let theme: BackgroundTheme
     let time: Double
 
     var body: some View {
+        ZStack {
+            // A plain gradient of the theme's colours: eight little meshes in a row cost far more than they show.
+            LinearGradient(colors: [theme.mesh[1], theme.mesh[4], theme.mesh[7]], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [theme.mesh[3].opacity(0.7), .clear, theme.mesh[5].opacity(0.7)], startPoint: .leading, endPoint: .trailing)
+            if theme.stars > 0 { BackgroundStars(count: theme.stars / 3).equatable() }
+            if theme.particles > 0 { BackgroundParticles(theme: theme, time: time) }
+        }
+    }
+}
+
+private struct BackgroundMesh: View {
+    let theme: BackgroundTheme
+    let time: Double
+
+    var body: some View {
+        // The corners stay put; the middle points wander slowly.
+        let a = Float(sin(time * 0.11)), b = Float(cos(time * 0.09)), c = Float(sin(time * 0.07 + 1.4)), d = Float(cos(time * 0.13 + 0.6))
+        MeshGradient(width: 3, height: 3, points: [
+            SIMD2<Float>(0, 0), SIMD2<Float>(0.5 + 0.14 * a, 0), SIMD2<Float>(1, 0),
+            SIMD2<Float>(0, 0.5 + 0.12 * b), SIMD2<Float>(0.5 + 0.18 * c, 0.5 + 0.14 * d), SIMD2<Float>(1, 0.5 + 0.12 * a),
+            SIMD2<Float>(0, 1), SIMD2<Float>(0.5 + 0.14 * d, 1), SIMD2<Float>(1, 1),
+        ], colors: theme.mesh)
+    }
+}
+
+private enum BackgroundNoise {
+    static func fract(_ x: Double) -> Double { x - floor(x) }
+}
+
+private struct BackgroundStars: View, Equatable {
+    let count: Int
+
+    var body: some View {
         Canvas { context, size in
-            BackgroundCanvas.draw(theme, time: time, in: &context, size: size)
+            for index in 0..<count {
+                let seed = Double(index) + 1
+                let x = BackgroundNoise.fract(sin(seed * 12.9898) * 43758.5453)
+                let y = BackgroundNoise.fract(sin(seed * 78.233) * 12543.1234)
+                let dot = 0.7 + BackgroundNoise.fract(seed * 0.37) * 1.6
+                let light = 0.2 + 0.6 * BackgroundNoise.fract(seed * 0.618)
+                context.fill(Path(ellipseIn: CGRect(x: x * size.width, y: y * size.height, width: dot, height: dot)),
+                             with: .color(.white.opacity(light)))
+            }
         }
+        .allowsHitTesting(false)
     }
+}
 
-    private static func fract(_ x: Double) -> Double {
-        x - floor(x)
-    }
+private struct BackgroundParticles: View {
+    let theme: BackgroundTheme
+    let time: Double
 
-    static func draw(_ theme: BackgroundTheme, time: Double, in context: inout GraphicsContext, size: CGSize) {
-        let width = Double(size.width)
-        let height = Double(size.height)
-        guard width > 0, height > 0 else { return }
-        context.fill(Path(CGRect(origin: .zero, size: size)),
-                     with: .linearGradient(Gradient(colors: theme.base), startPoint: .zero,
-                                           endPoint: CGPoint(x: size.width * 0.4, y: size.height)))
-
-        let side = min(width, height)
-        var glow = context
-        glow.addFilter(.blur(radius: CGFloat(side * 0.18)))
-        for (index, color) in theme.clouds.enumerated() {
-            let i = Double(index)
-            let x = width * (0.5 + 0.42 * sin(time * 0.045 * (1 + i * 0.35) + i * 2.1))
-            let y = height * (0.5 + 0.40 * cos(time * 0.038 * (1 + i * 0.3) + i * 1.3))
-            let r = side * (0.42 + 0.08 * sin(time * 0.06 + i))
-            glow.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(color))
+    var body: some View {
+        Canvas { context, size in
+            for index in 0..<theme.particles {
+                let seed = Double(index) + 1
+                let speed = 0.5 + BackgroundNoise.fract(seed * 0.618)
+                let x = BackgroundNoise.fract(sin(seed * 12.9898) * 43758.5453) + 0.01 * sin(time * speed + seed)
+                let y = BackgroundNoise.fract(BackgroundNoise.fract(sin(seed * 78.233) * 12543.1234) + time * theme.drift * speed)
+                let dot = 0.9 + BackgroundNoise.fract(seed * 0.37) * 2
+                context.fill(Path(ellipseIn: CGRect(x: x * size.width, y: y * size.height, width: dot, height: dot)),
+                             with: .color(theme.particle.opacity(0.25 + 0.5 * BackgroundNoise.fract(seed * 0.77))))
+            }
         }
-
-        for index in 0..<theme.particleCount {
-            let seed = Double(index) + 1
-            let px = fract(sin(seed * 12.9898) * 43758.5453)
-            let start = fract(sin(seed * 78.233) * 12543.1234)
-            let speed = 0.5 + fract(seed * 0.618)
-            let py = fract(start + time * theme.drift * speed)
-            let twinkle = 0.35 + 0.65 * abs(sin(time * (0.6 + speed) + seed))
-            let dot = 0.8 + fract(seed * 0.37) * 1.8
-            let rect = CGRect(x: px * width, y: py * height, width: dot, height: dot)
-            context.fill(Path(ellipseIn: rect), with: .color(theme.particle.opacity(twinkle * 0.85)))
-        }
+        .allowsHitTesting(false)
     }
 }

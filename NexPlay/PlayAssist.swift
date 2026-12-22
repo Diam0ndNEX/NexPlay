@@ -494,6 +494,22 @@ enum PlayAssist {
     """#
 }
 
+/// 11.0.0: the state the next start of a game should load.
+@MainActor
+enum StateResume {
+    private static var asked: (game: UUID, state: UUID, date: Date)?
+
+    static func ask(_ state: UUID, for game: UUID) { asked = (game, state, Date()) }
+    static func cancel() { asked = nil }
+
+    /// Used once, and only by a start that follows soon.
+    static func take(for game: UUID) -> UUID? {
+        guard let request = asked, request.game == game else { return nil }
+        asked = nil
+        return Date().timeIntervalSince(request.date) < 180 ? request.state : nil
+    }
+}
+
 // MARK: - Options
 
 /// Per-game Play Assist and Game Tools options (SaveStates/<game-uuid>/options.json).
@@ -516,6 +532,11 @@ struct AssistOptions: Codable, Equatable {
     var pictureX: Double = 0
     var pictureY: Double = 0
     var pictureSharp = false
+    /// 11.0.0 Screen Effects (ScreenEffects.swift): ScreenEffect raw value, its strength, night warmth, extra dimming (0...1).
+    var effect: String = ""
+    var effectStrength: Double = 0.6
+    var warmth: Double = 0
+    var dimming: Double = 0
 
     init() {}
 
@@ -533,6 +554,10 @@ struct AssistOptions: Codable, Equatable {
         pictureX = try container.decodeIfPresent(Double.self, forKey: .pictureX) ?? 0
         pictureY = try container.decodeIfPresent(Double.self, forKey: .pictureY) ?? 0
         pictureSharp = try container.decodeIfPresent(Bool.self, forKey: .pictureSharp) ?? false
+        effect = try container.decodeIfPresent(String.self, forKey: .effect) ?? ""
+        effectStrength = try container.decodeIfPresent(Double.self, forKey: .effectStrength) ?? 0.6
+        warmth = try container.decodeIfPresent(Double.self, forKey: .warmth) ?? 0
+        dimming = try container.decodeIfPresent(Double.self, forKey: .dimming) ?? 0
     }
 
     private static func url(_ gameID: UUID) -> URL {
@@ -735,6 +760,32 @@ final class PlayAssistFeature: PlayerFeature {
     override func didFinishLoad() {
         applyOptions()
         restartTimer()
+        resumeAsked()
+    }
+
+    // MARK: Start from a state (11.0.0)
+
+    /// The game page's Jump Back In: loads the chosen state as soon as the game can take it (RPG Maker: past its boot
+    /// scene), for up to 60 seconds.
+    private func resumeAsked() {
+        guard supported, let id = StateResume.take(for: context.game().id),
+              let state = SaveStateStore.list(for: context.game().id).first(where: { $0.id == id }) else { return }
+        context.gameLog.add("jump back in: waiting to load the state from \(state.date)")
+        Task { @MainActor [weak self] in
+            var last = ""
+            for _ in 0..<40 {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                guard let self, self.context.webView != nil else { return }
+                guard let error = await self.load(state) else {
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    self.context.toast("Back where you were")
+                    return
+                }
+                last = error
+            }
+            self?.context.gameLog.add("jump back in failed: \(last)")
+            self?.context.toast("The state couldn't be loaded: \(last)")
+        }
     }
 
     override func shutdown() {

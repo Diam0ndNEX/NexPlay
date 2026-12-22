@@ -212,6 +212,7 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
         content.add(sizeReceiver, name: "nexSize")
 
         context = PlayerContext(gameLog: gameLog)
+        context.keyRouter = keyRouter
         context.game = { [weak self] in self?.game ?? Game(name: "", engine: .web, entry: "") }
         context.present = { [weak self] controller in self?.presentOnTop(controller) }
         context.reload = { [weak self] in self?.prepareAndLoad() }

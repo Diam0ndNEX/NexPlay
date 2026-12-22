@@ -313,6 +313,14 @@ enum NexType {
     static var number: Font { .system(.body, design: .rounded).weight(.semibold).monospacedDigit() }
 }
 
+extension View {
+    /// Big titles. The app's `.fontDesign(.rounded)` replaces a custom font with the system's, so the pixel font needs
+    /// the design cleared: before 11.0.0 only the navigation bars showed it.
+    func nexDisplay(_ size: CGFloat = 30) -> some View {
+        font(NexType.display(size)).fontDesign(NexFont.enabled ? nil : .rounded)
+    }
+}
+
 // MARK: - Glass
 
 /// Glass belongs to the control layer (bars, buttons, panels); reading cards stay opaque (`nexCard`).
@@ -408,6 +416,7 @@ struct NexGlassButtonStyle: ButtonStyle {
             .padding(.horizontal, fullWidth ? 0 : NexMetrics.spacingL)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 46)
             .nexGlassCapsule(interactive: true)
+            .contentShape(Capsule())
             .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(NexMotion.press, value: configuration.isPressed)
@@ -425,6 +434,7 @@ struct NexGlassIconButtonStyle: ButtonStyle {
             .foregroundStyle(NexColor.text)
             .frame(width: size, height: size)
             .nexGlass(in: Circle(), interactive: true)
+            .contentShape(Circle())
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.92 : 1)
             .animation(NexMotion.press, value: configuration.isPressed)
     }
@@ -520,6 +530,10 @@ struct NexPlaceholderCover: View {
     let title: String
     let engine: GameEngine
     var compact = false
+    /// 11.0.0: only the colours and the large faded glyph, for backdrops with their own text on top.
+    var bare = false
+    /// 11.0.0: the card draws the engine badge itself, so the cover doesn't show the engine a second and third time.
+    var badged = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -535,10 +549,12 @@ struct NexPlaceholderCover: View {
                     .foregroundStyle(Color.white.opacity(0.12))
                     .rotationEffect(.degrees(-12))
                     .offset(x: proxy.size.width * 0.24, y: -proxy.size.height * 0.12)
-                VStack(alignment: .leading, spacing: 4) {
-                    Image(systemName: engine.symbol)
-                        .font(.system(size: max(12, side * 0.14), weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.9))
+                if !bare { VStack(alignment: .leading, spacing: 4) {
+                    if !badged {
+                        Image(systemName: engine.symbol)
+                            .font(.system(size: max(12, side * 0.14), weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.9))
+                    }
                     Spacer(minLength: 0)
                     if !compact {
                         Text(title)
@@ -548,20 +564,47 @@ struct NexPlaceholderCover: View {
                             .minimumScaleFactor(0.6)
                             .shadow(color: .black.opacity(0.4), radius: 3, y: 1)
                     }
-                    Text(engine.badge)
-                        .font(.system(size: max(9, side * 0.07), weight: .bold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.black.opacity(0.28), in: Capsule())
+                    if !badged {
+                        Text(engine.badge)
+                            .font(.system(size: max(9, side * 0.07), weight: .bold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.black.opacity(0.28), in: Capsule())
+                    }
                 }
                 .padding(max(8, side * 0.08))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading) }
             }
         }
         .clipped()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(engine.title)")
+    }
+}
+
+/// 11.0.0: the page's ground behind the status bar and the pinned buttons once something scrolls under them.
+struct NexTopScrim: View {
+    /// The status bar's height, and how far the scrim reaches below it.
+    let inset: CGFloat
+    let below: CGFloat
+    let shown: Bool
+
+    var body: some View {
+        // Placed under the status bar and drawn upwards over it.
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: below)
+            .overlay(alignment: .bottom) {
+                NexColor.ground
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.7),
+                                                 .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                    .frame(height: inset + below)
+            }
+            .opacity(shown ? 0.92 : 0)
+            .animation(.easeOut(duration: 0.2), value: shown)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

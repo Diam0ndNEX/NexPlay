@@ -18,6 +18,9 @@ final class GamePanelFeature: PlayerFeature {
     weak var cheats: CheatsFeature?
     weak var audioGuard: AudioGuardFeature?
     weak var translation: TranslationFeature?
+    /// 11.0.0
+    weak var effects: ScreenEffectFeature?
+    weak var macros: MacroFeature?
 
     init(context: PlayerContext, assist: PlayAssistFeature, tools: WebToolsFeature, power: PowerFeature) {
         self.assist = assist
@@ -453,6 +456,36 @@ final class GamePanelModel: ObservableObject {
         say("Picture reset")
     }
 
+    // MARK: Screen effects and macros (11.0.0)
+
+    /// A slider being dragged: shown at once, saved with `commitEffects`.
+    func previewEffects(_ edit: (inout AssistOptions) -> Void) {
+        edit(&options)
+        panel?.effects?.apply(options)
+    }
+
+    func commitEffects() {
+        let shown = options
+        panel?.assist.change {
+            $0.effect = shown.effect
+            $0.effectStrength = shown.effectStrength
+            $0.warmth = shown.warmth
+            $0.dimming = shown.dimming
+        }
+    }
+
+    func recordMacro() {
+        let macros = panel?.macros
+        shouldClose = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { macros?.startRecording() }
+    }
+
+    func playMacro(_ macro: GameMacro) {
+        let macros = panel?.macros
+        shouldClose = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { macros?.play(macro) }
+    }
+
     func setOrientation(_ mode: OrientationMode) {
         game.orientation = mode
         panel?.context.setOrientation(mode)
@@ -644,12 +677,14 @@ struct GamePanelView: View {
     var body: some View {
         NexInGameMenu(eyebrow: model.game.engine.badge, title: model.game.name, symbol: model.game.engine.symbol,
                       tint: model.game.engine.accent, tabs: tabs, tab: $tab,
-                      pageTitle: page == "presets" ? "Layout Preset" : nil,
+                      pageTitle: page == "presets" ? "Layout Preset" : (page == "macros" ? "Macros" : nil),
                       back: page == nil ? nil : { page = nil },
                       question: $question, status: model.status, working: model.working,
                       close: { model.close() }) {
             if page == "presets" {
                 presetsPage
+            } else if page == "macros" {
+                MacroListView(gameID: model.game.id, record: { model.recordMacro() }, play: { model.playMacro($0) })
             } else {
                 switch tab {
                 case "display": displayTab
@@ -843,6 +878,29 @@ struct GamePanelView: View {
             NexMenuNote(text: "Layout and place apply to every game. In web games, CPU and memory count NexPlay itself, not the game's page.")
         }
         pictureSection
+        effectsSection
+    }
+
+    /// 11.0.0 (ScreenEffects.swift).
+    @ViewBuilder private var effectsSection: some View {
+        NexMenuSection("Screen Effects") {
+            NexMenuChipsRow(title: "Effect", detail: "Drawn over the game; it costs the game no speed", symbol: "tv",
+                            choices: ScreenEffect.allCases.map { NexMenuChoice(value: $0.rawValue, title: $0.title) },
+                            selected: model.options.effect) { value in
+                model.previewEffects { $0.effect = value }
+                model.commitEffects()
+            }
+            if !model.options.effect.isEmpty {
+                effectSlider("Strength", symbol: "circle.lefthalf.filled", value: model.options.effectStrength) { value in model.previewEffects { $0.effectStrength = value } }
+            }
+            effectSlider("Warm Colours", symbol: "sunset.fill", value: model.options.warmth) { value in model.previewEffects { $0.warmth = value } }
+            effectSlider("Dim", symbol: "moon.fill", value: model.options.dimming) { value in model.previewEffects { $0.dimming = value } }
+        }
+    }
+
+    private func effectSlider(_ title: String, symbol: String, value: Double, change: @escaping (Double) -> Void) -> some View {
+        NexMenuSliderRow(title: title, symbol: symbol, value: value, range: 0...1, step: 0.05,
+                         text: value <= 0.001 ? "Off" : "\(Int((value * 100).rounded()))%", change: change, commit: { model.commitEffects() })
     }
 
     /// 8.11.0: what Windows games have in BCD's menu (Picture: aspect and scaling, magnifier, filter, screen turn).
@@ -926,6 +984,8 @@ struct GamePanelView: View {
                        symbol: "square.on.square", accessory: .chevron) { page = "presets" }
             NexMenuRow(title: "Extras", detail: "Key bar, radial menu, turbo, gyro, aim zone, gestures, magnifier, Pencil",
                        symbol: "sparkles", accessory: .chevron) { model.openExtras() }
+            NexMenuRow(title: "Macros", detail: "Record button presses and play them back, once or in a loop",
+                       symbol: "record.circle", accessory: .chevron) { page = "macros" }
             NexMenuRow(title: "PC Keyboard", symbol: "keyboard") { model.showKeyboard() }
             NexMenuRow(title: "What Each Button Does", detail: "The key behind every on-screen button",
                        symbol: "list.bullet.rectangle", accessory: .chevron) { showTest = true }
@@ -954,6 +1014,7 @@ struct GamePanelView: View {
     // MARK: Tools
 
     @ViewBuilder private var toolsTab: some View {
+        NexSharedTools(game: model.game) { model.close() }
         NexMenuSection("Mods") {
             NexMenuRow(title: "Mods", detail: ModsSummary.line(for: model.game),
                        symbol: "puzzlepiece.extension", accessory: .chevron) { model.openMods() }
@@ -1075,9 +1136,9 @@ struct QuickButton: View {
             NexHaptics.press()
             action()
         } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: 7) {
                 Image(systemName: symbol)
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.system(size: 24, weight: .semibold))
                     .foregroundStyle(tint)
                 Text(title)
                     .font(NexType.captionStrong)
@@ -1085,8 +1146,10 @@ struct QuickButton: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            .frame(maxWidth: .infinity, minHeight: 68)
-            .nexGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: true)
+            .frame(maxWidth: .infinity, minHeight: 78)
+            // 11.0.0: tinted tiles, told apart at a glance in the middle of a game.
+            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(tint.opacity(0.35), lineWidth: 1))
         }
         .buttonStyle(PressScaleStyle())
         .disabled(!enabled)

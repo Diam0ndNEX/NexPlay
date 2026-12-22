@@ -95,6 +95,10 @@ final class LocalGameServer {
     }
 
     func stop() {
+        // The game's files may change while it isn't running (mods, updates).
+        LocalGameServer.resolverLock.lock()
+        LocalGameServer.resolvers = [:]
+        LocalGameServer.resolverLock.unlock()
         listener?.cancel()
         listener = nil
     }
@@ -195,30 +199,17 @@ final class LocalGameServer {
 
     /// Same rules as NexSchemeHandler: no "..", case-insensitive fallback, symlinks must stay inside the folder.
     /// `rootPath` must already be a resolved real path.
+    /// 11.0.0: one PathResolver (Core) per folder, shared by every connection.
     static func resolve(_ urlPath: String, in rootPath: String) -> String? {
-        let fm = FileManager.default
-        var path = rootPath
-        // 9.3.0: "\\" between folders and Unicode-normalisation differences match too, as in NexSchemeHandler.
-        for part in urlPath.split(whereSeparator: { $0 == "/" || $0 == "\\" }).map(String.init) {
-            if part == "." || part == ".." { return nil }
-            var next = (path as NSString).appendingPathComponent(part)
-            if !fm.fileExists(atPath: next),
-               let names = try? fm.contentsOfDirectory(atPath: path),
-               let match = names.first(where: { $0.caseInsensitiveCompare(part) == .orderedSame })
-                ?? names.first(where: {
-                    $0.precomposedStringWithCanonicalMapping.caseInsensitiveCompare(part.precomposedStringWithCanonicalMapping) == .orderedSame
-                }) {
-                next = (path as NSString).appendingPathComponent(match)
-            }
-            if fm.fileExists(atPath: next) {
-                guard let real = realPath(next), real == rootPath || real.hasPrefix(rootPath + "/") else {
-                    return nil
-                }
-            }
-            path = next
-        }
-        return path
+        resolverLock.lock()
+        let resolver = resolvers[rootPath] ?? PathResolver(root: rootPath)
+        resolvers[rootPath] = resolver
+        resolverLock.unlock()
+        return resolver.resolve(urlPath)
     }
+
+    private static let resolverLock = NSLock()
+    private static var resolvers: [String: PathResolver] = [:]
 
     private func relative(_ path: String) -> String {
         guard path.hasPrefix(rootPath) else { return path }

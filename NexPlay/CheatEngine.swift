@@ -840,6 +840,7 @@ struct CheatEngineView: View {
                 tabBar
                 content
             }
+            .background(NexColor.dark(.ground).ignoresSafeArea())
             .overlay(alignment: .bottom) { toastView }
             .navigationTitle("Cheat Engine")
             .navigationBarTitleDisplayMode(.inline)
@@ -859,10 +860,11 @@ struct CheatEngineView: View {
                     }
                     .accessibilityLabel("Show names in English")
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Resume") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Resume") { dismiss() }.fontWeight(.semibold) }
             }
         }
         .environment(\.colorScheme, .dark)
+        .tint(NexColor.accentSoft)
         .translationJobs(model.jobs)
         .task { await model.load() }
         .onDisappear { model.onClose() }
@@ -897,7 +899,7 @@ struct CheatEngineView: View {
                         Label(item.rawValue, systemImage: item.symbol)
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(tab == item ? NexStyle.accent.opacity(0.3) : Color.white.opacity(0.07), in: Capsule())
+                            .background(tab == item ? NexColor.accent : NexColor.dark(.surfaceRaised), in: Capsule())
                             .foregroundStyle(tab == item ? Color.white : Color.white.opacity(0.75))
                     }
                     .buttonStyle(.plain)
@@ -955,7 +957,7 @@ struct CheatEngineView: View {
     private func quick(_ state: CheatState, _ catalog: CheatCatalog) -> some View {
         let flags = state.flags
         let goldLock = state.lock(type: 3, id: 0)
-        return List {
+        return NexList {
             Section("Money") {
                 Button {
                     editing = EditRequest(title: "Gold", value: String(cheatWhole(state.gold))) { model.run("setgold", $0) }
@@ -1099,7 +1101,7 @@ struct CheatEngineView: View {
             return own.isEmpty ? defaults[index] : model.name(own)
         }
         let inParty = Set(state.party.map(\.id))
-        return List {
+        return NexList {
             ForEach(state.party) { member in
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
@@ -1416,7 +1418,7 @@ struct CheatEngineView: View {
 
     private func scan(_ state: CheatState, _ catalog: CheatCatalog) -> some View {
         let number = Double(scanValue.trimmingCharacters(in: .whitespaces))
-        return List {
+        return NexList {
             Section {
                 TextField("Value you see in the game (e.g. 120)", text: $scanValue)
                     .keyboardType(.numbersAndPunctuation)
@@ -1459,7 +1461,7 @@ struct CheatEngineView: View {
             return (Int(a.dropFirst(2)) ?? 0) < (Int(b.dropFirst(2)) ?? 0)
         }
         let on = Set(state.switches)
-        return List {
+        return NexList {
             if pins.isEmpty && state.locks.isEmpty {
                 Section {
                     Text("Touch and hold a switch or variable and choose Pin to keep it here. Keep (lock) holds a value while you play.")

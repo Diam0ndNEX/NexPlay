@@ -42,6 +42,8 @@ final class PlayerContext {
     var runAction: (ControlAction) -> Void = { _ in }
     var inputBusy: () -> Bool = { false }
     var keyboardChanged: (Bool) -> Void = { _ in }
+    /// 11.0.0: where buttons and controllers press their keys (Macros.swift records and plays there).
+    weak var keyRouter: KeyRouter?
 
     init(gameLog: GameLog) {
         self.gameLog = gameLog
@@ -94,10 +96,15 @@ enum PlayerFeatures {
         panel.cheats = cheats
         panel.translation = translation
         cheats.translation = translation
+        // 11.0.0
+        let effects = ScreenEffectFeature(context: context)
+        let macros = MacroFeature(context: context)
+        panel.effects = effects
+        panel.macros = macros
         return [panel, PluginsFeature(context: context), cheats, renpyCheats, webCheats,
                 translation, RenPySavesFeature(context: context), RumbleFeature(context: context),
                 HardwareKeyboardFeature(context: context), audio,
-                GameFileSaverFeature(context: context)]
+                GameFileSaverFeature(context: context), effects, macros]
     }
 
     /// Replacement file contents the scheme handler serves for a game (relative path, lowercased), or nil.
@@ -128,7 +135,11 @@ final class KeyRouter {
     var turboRate = 10
     private var turboTimers: [Int: Timer] = [:]
 
+    /// 11.0.0: hears every press while a macro is recorded.
+    var onPress: ((PadKey, Bool) -> Void)?
+
     func press(_ key: PadKey, _ down: Bool) {
+        onPress?(key, down)
         let current = counts[key.keyCode] ?? 0
         if down {
             counts[key.keyCode] = current + 1

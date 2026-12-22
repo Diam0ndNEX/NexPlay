@@ -69,6 +69,7 @@ struct GameDetailView: View {
     let onPlay: (Game) -> Void
 
     @State private var hero: UIImage?
+    @State private var tint: Color?
     @State private var profiles: [ProfileSummary] = []
     @State private var appeared = false
     @State private var busy = false
@@ -97,6 +98,7 @@ struct GameDetailView: View {
     /// 8.7.1: a controller on the game page (NexMenuNavigation.swift): the ring over Play, the chips and the cards' rows;
     /// A presses, B closes the panel then the page, L1/R1 switch the panel's pages, Menu closes the page.
     @StateObject private var navigator = NexMenuNavigator()
+    @State private var scrolled = false
 
     private var game: Game? { store.game(id: gameID) }
 
@@ -108,11 +110,17 @@ struct GameDetailView: View {
                 NexColor.dark(.ground).ignoresSafeArea()
                 if let game {
                     backdrop(game, m)
+                    // 11.0.0: the art's own colour runs down the page.
+                    LinearGradient(colors: [.clear, (tint ?? .clear).opacity(0.2), .clear], startPoint: .top, endPoint: .bottom)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
                     Group {
                         if m.upright { upright(game, m) } else { landscape(game, m) }
                     }
                     .opacity(appeared ? 1 : 0)
                     .offset(y: appeared ? 0 : 14)
+                    VStack { NexTopScrim(inset: m.insets.top, below: m.pad ? 88 : 66, shown: scrolled); Spacer(minLength: 0) }
+                        .allowsHitTesting(false)
                     topBar(game, m)
                 } else {
                     gone
@@ -131,6 +139,7 @@ struct GameDetailView: View {
         .environment(\.colorScheme, .dark)
         .background { pageShortcuts }
         .task { await refresh() }
+        .modifier(ArtTintReader(game: game, tint: $tint))
         .environment(\.nexMenuNavigator, navigator)
         .onPreferenceChange(NexMenuOrderKey.self) { ids in navigator.order = ids }
         .onAppear {
@@ -222,7 +231,7 @@ struct GameDetailView: View {
                         .interpolation(hero.size.width < 400 ? .none : .high)
                         .scaledToFill()
                 } else {
-                    NexPlaceholderCover(title: "", engine: game.engine, compact: true)
+                    NexPlaceholderCover(title: "", engine: game.engine, compact: true, bare: true)
                 }
             }
             .clipped()
@@ -270,6 +279,7 @@ struct GameDetailView: View {
                     .frame(maxWidth: m.mainColumn, alignment: .leading)
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 16) {
+                    GameJournalCard(game: game)
                     factsCard(game)
                     howItRunsCard(game)
                 }
@@ -281,6 +291,7 @@ struct GameDetailView: View {
             .frame(minHeight: m.size.height, alignment: .bottom)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 24 } action: { _, now in scrolled = now }
     }
 
     /// An upright phone or iPad: the art on top, everything below it in one column (an iPad keeps the facts beside it).
@@ -292,6 +303,7 @@ struct GameDetailView: View {
                     HStack(alignment: .top, spacing: m.columnGap) {
                         mainColumn(game, m).frame(maxWidth: .infinity, alignment: .leading)
                         VStack(alignment: .leading, spacing: 16) {
+                            GameJournalCard(game: game)
                             factsCard(game)
                             howItRunsCard(game)
                         }
@@ -299,6 +311,7 @@ struct GameDetailView: View {
                     }
                 } else {
                     mainColumn(game, m)
+                    GameJournalCard(game: game)
                     factsCard(game)
                     howItRunsCard(game)
                 }
@@ -306,6 +319,7 @@ struct GameDetailView: View {
             .padding(.horizontal, m.gutter)
             .padding(.bottom, 24)
         }
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > max(20, m.uprightLead - 70) } action: { _, now in scrolled = now }
     }
 
     private var gone: some View {
@@ -357,19 +371,22 @@ struct GameDetailView: View {
         return VStack(alignment: .leading, spacing: m.pad ? 16 : 12) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(game.name)
-                    .font(NexType.display(m.titleSize))
+                    .nexDisplay(m.titleSize)
                     .foregroundStyle(NexColor.dark(.text))
                     .lineLimit(3)
                     .minimumScaleFactor(0.6)
                     .shadow(color: .black.opacity(0.45), radius: 6)
                 badges(game)
+                GameRatingRow(game: game).padding(.top, 4)
             }
             actionRows(game, caps, m)
             if let setup = GameReadiness.setupReason(for: game) {
                 Text(setup).font(NexType.caption).foregroundStyle(NexColor.dark(.textSoft))
             }
             notesView(notes(game, caps), m)
+            if JumpBackIn.supports(game) { JumpBackIn(game: game) { play(game, keepState: true) } }
             if caps.fileSaves && game.usesNWMode { profileRow(game) }
+            GameChecklistCard(game: game).frame(maxWidth: m.upright ? .infinity : 520)
         }
     }
 
@@ -740,7 +757,7 @@ struct GameDetailView: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(game.name)
-                        .font(NexType.display(26))
+                        .nexDisplay(26)
                         .foregroundStyle(NexColor.dark(.text))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -827,8 +844,9 @@ struct GameDetailView: View {
 
     // MARK: - Play, installers
 
-    private func play(_ game: Game) {
+    private func play(_ game: Game, keepState: Bool = false) {
         NexHaptics.press()
+        if !keepState { StateResume.cancel() }
         onPlay(game)
     }
 

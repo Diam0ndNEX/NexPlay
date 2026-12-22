@@ -491,10 +491,12 @@ final class GamepadOverlayView: UIView {
         let rect = area
         let size: CGFloat = 56
         let gap: CGFloat = 16
-        let top = rect.minY + 10
+        // 11.0.0: on a wide screen the control bar covers the top, so these sit at the bottom, between the pads.
+        let wide = rect.width > rect.height
+        let top = wide ? rect.maxY - size - 12 : rect.minY + 10
         addButton.frame = CGRect(x: rect.midX - size - gap / 2, y: top, width: size, height: size)
         resetButton.frame = CGRect(x: rect.midX + gap / 2, y: top, width: size, height: size)
-        hint.frame = CGRect(x: rect.midX - 180, y: top + size + 6, width: 360, height: 32)
+        hint.frame = CGRect(x: rect.midX - 180, y: wide ? top - 38 : top + size + 6, width: 360, height: 32)
 
         if isEditing, let id = selectedID, let control = views[id] {
             let frame = control.frame

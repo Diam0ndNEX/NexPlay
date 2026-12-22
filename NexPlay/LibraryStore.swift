@@ -152,10 +152,15 @@ final class LibraryStore: ObservableObject {
     // MARK: - Changes
 
     /// Changes one game in place. Always go through this, so a stale copy of a game never overwrites newer changes.
-    func mutate(_ id: UUID, _ change: (inout Game) -> Void) {
+    /// `journal: false` = play time taken from a backup, not played now.
+    func mutate(_ id: UUID, journal: Bool = true, _ change: (inout Game) -> Void) {
         guard let index = games.firstIndex(where: { $0.id == id }) else { return }
+        let before = games[index].playSeconds
         change(&games[index])
         saveSoon()
+        // 11.0.0: every engine reports its play time here, so the journal is fed here and nowhere else.
+        let added = games[index].playSeconds - before
+        if journal && added > 0 { PlayJournal.shared.add(games[index], seconds: added) }
     }
 
     func game(id: UUID) -> Game? {
@@ -229,15 +234,23 @@ final class LibraryStore: ObservableObject {
 
     // MARK: - Import
 
-    /// Status text for the progress card while importing.
-    @Published var importStatus = ""
+    /// What the import is doing, for the log and the card's stage (not published: nothing shows it by itself).
+    var importStatus = ""
+    /// 11.0.0: progress has its own object. It changes up to 15 times a second, and as a @Published value of the
+    /// library it made every screen that shows games sort and draw itself again each time.
+    let importMeter = ImportMeter()
     /// Stage, detail and percentage for the floating import card.
-    @Published var importProgress = ImportProgress()
+    var importProgress: ImportProgress {
+        get { importMeter.progress }
+        set { importMeter.progress = newValue }
+    }
     private var importCancel: ImportCancel?
     /// A download from a link (LinkImport.swift), cancelled with the import card's X.
     var downloadTask: URLSessionTask?
     /// True while a link download runs (the queue waits for it).
     var isDownloading = false
+    /// 11.0.0: links waiting to be downloaded.
+    var linkQueue: [URL] = []
     /// 8.19.0: items picked while another import runs wait here instead of being dropped.
     private var importQueue: [ImportJob] = []
     private var queueRunning = false
@@ -248,6 +261,10 @@ final class LibraryStore: ObservableObject {
     func cancelImport() {
         importCancel?.cancel()
         downloadTask?.cancel()
+        if !linkQueue.isEmpty {
+            AppLog.log("download: cancelled, \(linkQueue.count) waiting link(s) dropped")
+            linkQueue = []
+        }
         if !importQueue.isEmpty {
             AppLog.log("import: cancelled, \(importQueue.count) waiting item(s) dropped")
             for job in importQueue { ([job.url] + job.parts).forEach { Self.removeTemporary($0) } }
@@ -375,6 +392,9 @@ final class LibraryStore: ObservableObject {
         if !importQueue.isEmpty {
             runTotal = importQueue.count
             Task { await self.runQueue() }
+        } else if !linkQueue.isEmpty, !isDownloading {
+            // Links pasted while this import ran.
+            Task { await self.runLinkQueue() }
         }
     }
 
@@ -511,6 +531,12 @@ final class LibraryStore: ObservableObject {
             try? FileManager.default.removeItem(at: url)
         }
     }
+}
+
+/// The import card's progress (only the card watches it).
+@MainActor
+final class ImportMeter: ObservableObject {
+    @Published var progress = ImportProgress()
 }
 
 /// 8.19.0: the newest library change not on disk yet. NexPlay calls exit(0) in a few places (Windows games need a

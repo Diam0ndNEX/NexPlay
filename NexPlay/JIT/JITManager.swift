@@ -121,8 +121,9 @@ final class JITManager: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var status: String?
     @Published private(set) var error: String?
-    @Published private(set) var pairingPresent = JITPairingStore.isPresent
-    @Published private(set) var pairingKind = JITPairingStore.kind
+    // 11.0.0: what was true last time; the Keychain itself is read off the main thread (it held up the first screen).
+    @Published private(set) var pairingPresent = JITPairingStore.lastKnown
+    @Published private(set) var pairingKind = JITPairingStore.lastKnown ? JITPairingStore.savedKind : nil
     @Published private(set) var vpnReachable: Bool?
     @Published private(set) var vpnDetail: String?
     @Published private(set) var txmPresent: Bool?
@@ -133,7 +134,17 @@ final class JITManager: ObservableObject {
     private var attemptOpen = false
     private var waiters: [(Bool) -> Void] = []
 
-    private init() {}
+    private init() {
+        Task.detached(priority: .userInitiated) {
+            let present = JITPairingStore.isPresent
+            await MainActor.run {
+                let manager = JITManager.shared
+                guard manager.pairingPresent != present else { return }
+                manager.pairingPresent = present
+                manager.pairingKind = present ? JITPairingStore.savedKind : nil
+            }
+        }
+    }
 
     /// JIT works in this process: the test page ran.
     var isActive: Bool {

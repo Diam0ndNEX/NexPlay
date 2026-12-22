@@ -11,7 +11,7 @@ struct WhatsNewView: View {
     let standalone: Bool
     @Environment(\.dismiss) private var dismiss
 
-    static let version = "10.0"
+    static let version = "11.0"
 
     private struct Item: Identifiable {
         let symbol: String
@@ -21,58 +21,45 @@ struct WhatsNewView: View {
         var id: String { title }
     }
 
-    // 9.8.0: the 9.1-9.8 items first, then 9.0's iPad and keyboard items and the NexPlay 8 items.
+    // 11.0.0: this version only; older ones are in docs/CHANGELOG.md.
     private let items: [Item] = [
-        Item(symbol: "hand.draw.fill", color: .purple, title: "A Smoother In-Game Menu",
-             text: "Every engine's menu slides between tabs, swipes across its tabs, closes with a drag, opens on the tab you left, shows the time, battery and how long you've played, and has the same big Save, Load and Exit buttons."),
-        Item(symbol: "wand.and.stars", color: .pink, title: "Cheats for Every Engine",
-             text: "Twine, TyranoScript, HTML5, Construct, Godot and Flash games get a cheat engine: edit and lock values, scan for numbers, and search WebAssembly memory like Cheat Engine."),
-        Item(symbol: "arrow.down.circle.fill", color: .blue, title: "Better Downloads",
-             text: "Download from Link takes Google Drive, Dropbox, OneDrive and GitHub share links, finds the link in pasted text, and shows speed and time left. ✕ asks once before stopping."),
-        Item(symbol: "square.grid.2x2.fill", color: .teal, title: "Library Touches",
-             text: "Set a game's status from its menu, and an empty filter or search offers Show All Games."),
-        Item(symbol: "bolt.fill", color: .yellow, title: "One Quick Save Everywhere",
-             text: "Quick Save and Quick Load work the same from the Game Panel, buttons, controllers and ⌘S/⌘L: save states in RPG Maker and Twine, the game's own quick slot in Ren'Py and TyranoScript."),
-        Item(symbol: "pause.circle.fill", color: .orange, title: "Pause and Speed for RPG Maker",
-             text: "The Game Panel's Pause and Game Speed now work in MV and MZ games too, and a pause stays paused when you leave the app and come back."),
-        Item(symbol: "book.fill", color: .mint, title: "Twine Archives Play",
-             text: "Story archives that are blank in a browser now start inside the right story format (SugarCube, Harlowe, Snowman or Chapbook)."),
-        Item(symbol: "shippingbox.fill", color: .blue, title: "Desktop HTML5 Builds",
-             text: "NW.js games made for Windows import as web games with a fuller Node environment, and Game Settings › Starts With picks the program or page a game starts with."),
-        Item(symbol: "speaker.wave.2.fill", color: .pink, title: "Better Engine Support",
-             text: "MZ music that Safari can't decode plays through MZ's own decoder, TyranoScript games show their real titles, Godot's loading text clears once the game runs, and RPG Maker XP games start again."),
-
-        Item(symbol: "ipad.landscape", color: .indigo, title: "Made for iPad",
-             text: "A sidebar for the library's filters, engines and collections, bigger Home cards, Settings with its pages beside the list, and the library turns with your iPad."),
-        Item(symbol: "keyboard.fill", color: .gray, title: "Hardware Keyboards",
-             text: "Every key reaches web games, touch controls hide while a keyboard is connected, and ⌘ shortcuts: G Game Panel, S/L Quick Save/Load, F Fast Forward, I HUD, P Screenshot, W Exit. In the library ⌘1–3, ⌘F, ⌘O."),
-        Item(symbol: "cursorarrow.motionlines", color: .teal, title: "Pointer and Drag & Drop",
-             text: "Cards lift under the trackpad pointer, and games dragged in from Files (Split View, Stage Manager) are imported."),
-        Item(symbol: "dpad.fill", color: .green, title: "Touch Controls Fit Bigger Screens",
-             text: "On iPad the D-pad and buttons keep their phone distance from the edges, so they stay under your thumbs. One layout works on both."),
-        Item(symbol: "pc", color: .blue, title: "One App for Windows Games",
-             text: "BCD's Windows engine is part of NexPlay now: Windows games start from your library with NexPlay's loading screen, menu, HUD and game page. One JIT and one pairing file for everything."),
-        Item(symbol: "paintpalette.fill", color: .indigo, title: "New Design",
-             text: "Colour profiles, Liquid Glass on controls, rounded type, engine-tinted covers, a fading tab bar, and Settings pages on your profile's cards."),
-        Item(symbol: "gamecontroller.fill", color: .green, title: "Two Control Styles",
-             text: "NexPlay Pad or PC Controls (BCD's touch layer) for any game, plus a key bar, radial menu, turbo, gyro aim, gestures, a magnifier and Pencil. Controllers: players, rumble and a live tester."),
-        Item(symbol: "slider.horizontal.below.rectangle", color: .purple, title: "One In-Game Menu",
-             text: "The Game Panel and the Windows menu share BCD's layout, and one Performance HUD (Pulse, Strip, Tune, Report) works in every engine."),
-        Item(symbol: "rectangle.on.rectangle", color: .teal, title: "New Game Page",
-             text: "Art across the screen, Play and chips, How It Runs, and only the sections the game can use. Windows games get PC Setup: AutoTune, recommended settings, graphics, Windows tools and saves."),
-        Item(symbol: "memorychip", color: .cyan, title: "Settings › Windows Games",
-             text: "Memory, graphics, Wine Mono, Visual C++, MFC and Wine Gecko, storage and external drives, logs, every engine option, and optional helper memory for big games."),
-        Item(symbol: "checklist", color: .pink, title: "Setup Center Checks",
-             text: "Windows components with a Download button, and a check of every Windows game for missing Windows files."),
-        Item(symbol: "arrow.clockwise", color: .orange, title: "Restart and Play",
-             text: "Windows runs once per launch. After Close NexPlay, opening NexPlay again brings you back to the game's page."),
+        Item(symbol: "house.fill", color: .purple, title: "A New Home",
+             text: "Your games lead with their own art and colours. Swipe through what to continue, see your week, and pick which shelves show with Edit Home."),
+        Item(symbol: "chart.bar.fill", color: .blue, title: "Activity",
+             text: "A play journal for every engine: days, sessions, streaks, time of day, 24 trophies, and a recap picture to share. Set a daily goal or a break reminder there."),
+        Item(symbol: "clock.arrow.circlepath", color: .teal, title: "Jump Back In",
+             text: "The game page shows your save states. Tap one and the game starts right there."),
+        Item(symbol: "magnifyingglass", color: .indigo, title: "Find Anything",
+             text: "The magnifier on Home (\u{2318}K) finds games, settings and commands from a few letters. The library search understands engine:mz, status:playing, tag:, rating:4 and is:unplayed."),
+        Item(symbol: "wand.and.stars", color: .pink, title: "Smart Collections, Tags and Ratings",
+             text: "Save a search as a collection that fills itself. Rate and tag games, group the library, choose small covers or banners, and edit many games at once."),
+        Item(symbol: "rectangle.portrait.on.rectangle.portrait.fill", color: .purple, title: "In-Game Menu and Loading",
+             text: "Every engine's menu wears the game's art and colour, and games load behind their own picture."),
+        Item(symbol: "square.and.arrow.down.on.square.fill", color: .teal, title: "Saves and Media",
+             text: "RPG Maker saves show their play time and party. Swipe through a game's pictures, or start a slideshow."),
+        Item(symbol: "arrow.down.circle.fill", color: .blue, title: "Downloads Queue Up",
+             text: "Paste several links at once. A lost connection goes on where it stopped."),
+        Item(symbol: "record.circle", color: .red, title: "Macros and Video",
+             text: "Record button presses in web games and play them back, once or in a loop. Record a video of any game from its menu."),
+        Item(symbol: "tv", color: .orange, title: "Screen Effects",
+             text: "Scanlines, an old TV, a handheld's grid, a vignette, warmer colours for the night and extra dimming. In the Game Panel under Display."),
+        Item(symbol: "checklist", color: .green, title: "Notebook",
+             text: "A checklist and notes for each game, on its page and in the in-game menu."),
+        Item(symbol: "archivebox.fill", color: .brown, title: "Full Backup",
+             text: "Everything except the games in one ZIP: saves, states, play time, layouts, covers, collections and settings. In Settings under Import & Backup."),
+        Item(symbol: "mic.fill", color: .cyan, title: "Shortcuts and Siri",
+             text: "Play a game, resume the last one, or ask how long you played today. Hidden games never show up there."),
+        Item(symbol: "app.badge.fill", color: .mint, title: "Six More App Icons",
+             text: "And three new backgrounds. Both are in Settings under Appearance."),
+        Item(symbol: "bolt.fill", color: .yellow, title: "Less Work Behind the Games",
+             text: "Backgrounds stop while you play, covers are kept ready between starts, importing no longer redraws the whole library, and games find their files faster."),
     ]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("What's New").font(NexType.display(30)).foregroundStyle(NexColor.text)
+                    Text("What's New").nexDisplay(30).foregroundStyle(NexColor.text)
                     Text("NexPlay \(WhatsNewView.version)").font(NexType.heading).foregroundStyle(NexColor.accentSoft)
                 }
                 .padding(.top, standalone ? 30 : 8)

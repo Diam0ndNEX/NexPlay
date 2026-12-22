@@ -11,7 +11,11 @@ struct GameScreen: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
         // 7.10.0: crash-safe launch. Cleared after 20 seconds or when the game closes.
         LaunchGuard.begin(game, runtime: GameRuntimes.kind(for: game))
-        NexPlaySession.begin()
+        NexPlaySession.begin(game)
+        // 11.0.0: break reminder, daily goal, and play time for the Ruby core (its player never counted any).
+        // Nothing behind the game moves while it runs.
+        DispatchQueue.main.async { BackgroundMotion.shared.covered = true }
+        SessionCare.shared.begin(game, store: store, countsTime: GameRuntimes.kind(for: game) == .ruby)
         // 10.2.0: games that read their files from disk get their mods copied in (and taken out again when they are
         // turned off).
         // 10.2.1: web games get the files the game doesn't have too (their own mod loaders list folders).
@@ -25,6 +29,7 @@ struct GameScreen: UIViewControllerRepresentable {
         let exit = onExit
         return GameRuntimes.runtime(for: game).makeViewController(game: game, store: store, onExit: {
             LaunchGuard.end(id)
+            SessionCare.shared.end()
             exit()
         })
     }
@@ -32,6 +37,8 @@ struct GameScreen: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 
     static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: ()) {
+        SessionCare.shared.end()
+        DispatchQueue.main.async { BackgroundMotion.shared.covered = false }
         if let player = uiViewController as? PlayerViewController {
             player.shutdown()
         }

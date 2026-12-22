@@ -73,6 +73,8 @@ struct GameCollection: Codable, Identifiable, Hashable {
     var colorIndex: Int
     var gameIDs: [UUID]
     var isHidden: Bool
+    /// 11.0.0: a smart collection: the games this search finds (LibraryTools.swift). nil = picked by hand.
+    var rule: String?
 
     static let palette: [Color] = [.blue, .purple, .pink, .red, .orange, .yellow, .green, .teal, .gray]
 
@@ -108,6 +110,15 @@ final class CollectionStore: ObservableObject {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         collections.append(GameCollection(name: trimmed, colorIndex: collections.count, gameIDs: [], isHidden: false))
+        save()
+    }
+
+    /// 11.0.0: a collection that fills itself with what the search finds.
+    func createSmart(name: String, rule: String) {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let search = rule.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, !search.isEmpty else { return }
+        collections.append(GameCollection(name: title, colorIndex: collections.count, gameIDs: [], isHidden: false, rule: search))
         save()
     }
 
@@ -282,6 +293,15 @@ final class AppState: ObservableObject {
     @Published var pendingBackup: URL?
     /// A game to start, from a nexplayapp://play/<game-id> link (Shortcuts, Home Screen bookmarks).
     @Published var pendingPlay: UUID?
+    /// 11.0.0: a settings page to open (command palette).
+    @Published var settingsPage: NexSettingsPage?
+    /// 11.0.0: a game page to open (Spotlight, Shortcuts).
+    @Published var pendingPage: UUID?
+
+    /// The running app's state, for App Intents.
+    static weak var current: AppState?
+
+    init() { AppState.current = self }
 }
 
 /// Links that start a game: nexplayapp://play/<game-id>. The game menu copies one for the Shortcuts app.

@@ -368,6 +368,7 @@ struct WindowsPanelView: View {
     }
 
     @ViewBuilder private var toolsTab: some View {
+        if let controls { NexSharedTools(game: controls.game) { onClose() } }
         if let bcd { bcd.content("tools", $pages, $question) }
         NexMenuSection("NexPlay") {
             NexMenuRow(title: copied ? "Copied" : "Copy Log for Claude", symbol: "doc.on.doc") {

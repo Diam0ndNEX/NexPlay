@@ -385,6 +385,7 @@ struct NativeGamePanel: View {
     // MARK: Tools
 
     @ViewBuilder private var toolsTab: some View {
+        NexSharedTools(game: setup.game) { setup.close() }
         NexMenuSection("Support") {
             NexMenuRow(title: "Report a Problem", detail: "Makes the logs ZIP and opens the share sheet",
                        symbol: "ladybug") {

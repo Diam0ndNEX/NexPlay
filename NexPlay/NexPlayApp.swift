@@ -1,3 +1,4 @@
+import CoreSpotlight
 import SwiftUI
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
@@ -132,6 +133,13 @@ struct NexPlayApp: App {
         SettingsKey.thermalGuard: true,
         SettingsKey.hudCorner: "topLeft",
         SettingsKey.hudLayout: "tune",
+        SettingsKey.dailyGoalMinutes: 0,
+        SettingsKey.breakReminderMinutes: 0,
+        SettingsKey.journalEnabled: true,
+        SettingsKey.homeSections: "",
+        SettingsKey.libraryGrouping: "none",
+        SettingsKey.libraryCardSize: "medium",
+        SettingsKey.spotlightGames: false,
     ]
 
     private var colorScheme: ColorScheme? {
@@ -154,6 +162,10 @@ struct NexPlayApp: App {
                 .environmentObject(appState)
                 .preferredColorScheme(colorScheme)
                 .onOpenURL { url in open(url) }
+                // 11.0.0: a game tapped in iOS search opens its page.
+                .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                    if let id = SpotlightIndex.gameID(activity) { appState.pendingPage = id }
+                }
                 .task {
                     nex_launch_mark("5 first screen shown")
                     OrientationManager.unlock()

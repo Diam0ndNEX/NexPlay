@@ -222,7 +222,7 @@ struct GameSettingsView: View {
         Section {
             Picker(selection: Binding(
                 get: { game.playStatus },
-                set: { value in store.mutate(gameID) { $0.status = value } }
+                set: { value in store.mutate(gameID) { $0.setStatus(value) } }
             )) {
                 ForEach(GameStatus.allCases) { status in
                     Label(status.title, systemImage: status.symbol).tag(status)
@@ -241,7 +241,7 @@ struct GameSettingsView: View {
 
     private func organizationSection(_ game: Game) -> some View {
         Section {
-            ForEach(collections.collections) { collection in
+            ForEach(collections.collections.filter { !$0.isSmart }) { collection in
                 Toggle(collection.name, isOn: Binding(
                     get: { collection.gameIDs.contains(gameID) },
                     set: { _ in collections.toggle(gameID, in: collection.id) }
@@ -531,7 +531,10 @@ struct GameSettingsView: View {
         if !embedded { dismiss() }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 700_000_000)
+            // A hidden game leaves nothing in the play journal.
+            if privacy.isHidden(target.id) || collections.hiddenGameIDs.contains(target.id) { PlayJournal.shared.forget(target.id) }
             await store.delete(target)
+            MacroStore.delete(target.id)
             collections.forget(target.id)
             privacy.setHidden(target.id, false)
             LayoutStore.delete(for: target.id)

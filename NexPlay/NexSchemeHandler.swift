@@ -34,6 +34,7 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     private let rootPath: String
+    private let resolver: PathResolver
     private let protectedPaths: Set<String>
     /// 8.18.0: concurrent. Reads (GET/HEAD) run side by side (a menu asks for many pictures and sounds at once,
     /// one after the other they waited in line); writes, deletes and moves run alone (barrier), in order.
@@ -57,6 +58,7 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
         let standard = rootDirectory.standardizedFileURL.path
         let root = NexSchemeHandler.realPath(standard) ?? standard
         rootPath = root
+        resolver = PathResolver(root: root)
         var protected: Set<String> = [root]
         for dir in protectedDirectories {
             let path = dir.standardizedFileURL.path
@@ -130,33 +132,8 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
     /// The file a URL path names, or nil when it leaves the game folder.
     /// Games made on Windows often use other capitals than the file on disk has, and iOS tells them apart,
     /// so a name that is missing is looked up again without case. Symlinks must stay inside the game folder.
-    private func resolve(_ urlPath: String) -> String? {
-        let fm = FileManager.default
-        var path = rootPath
-        // 9.2.0: Windows games also write "\" between folders, and names from ZIPs made on a Mac can be stored
-        // decomposed (NFD) while the game asks for them composed (NFC): both are matched like on a PC.
-        for part in urlPath.split(whereSeparator: { $0 == "/" || $0 == "\\" }).map(String.init) {
-            if part == "." || part == ".." { return nil }
-            var next = (path as NSString).appendingPathComponent(part)
-            if !fm.fileExists(atPath: next),
-               let names = try? fm.contentsOfDirectory(atPath: path) {
-                let wanted = part.precomposedStringWithCanonicalMapping
-                if let match = names.first(where: { $0.caseInsensitiveCompare(part) == .orderedSame })
-                    ?? names.first(where: {
-                        $0.precomposedStringWithCanonicalMapping.caseInsensitiveCompare(wanted) == .orderedSame
-                    }) {
-                    next = (path as NSString).appendingPathComponent(match)
-                }
-            }
-            if fm.fileExists(atPath: next) {
-                guard let real = NexSchemeHandler.realPath(next),
-                      real == rootPath || real.hasPrefix(rootPath + "/")
-                else { return nil }
-            }
-            path = next
-        }
-        return path
-    }
+    /// 11.0.0: PathResolver (Core) keeps each folder's names instead of listing the folder again for every such request.
+    private func resolve(_ urlPath: String) -> String? { resolver.resolve(urlPath) }
 
     /// True for the game folder and the entry folder, which must never be changed as a whole.
     private func isProtected(_ path: String) -> Bool {
@@ -197,6 +174,7 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
             if isProtected(path) { return failure(url, 403) }
             onWrite?(relative(path).lowercased())
             guard FileManager.default.fileExists(atPath: path) else { return failure(url, 404) }
+            defer { resolver.reset() }
             do {
                 try FileManager.default.removeItem(atPath: path)
                 return empty(url, 204)
@@ -251,6 +229,7 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
         onWrite?(relative(target).lowercased())
         let fm = FileManager.default
         guard fm.fileExists(atPath: path) else { return failure(url, 404) }
+        defer { resolver.reset() }
         do {
             // Node's rename replaces the file at the destination.
             if fm.fileExists(atPath: target) { try fm.removeItem(atPath: target) }
@@ -296,6 +275,17 @@ final class NexSchemeHandler: NSObject, WKURLSchemeHandler {
             data = contents
         } else if let replaced = fileOverride?(key) {
             data = replaced
+        } else if request.method == "HEAD", request.range == nil {
+            // 11.0.0: existsSync() and stat() only ask for the size: the file itself isn't opened.
+            guard let attributes = try? fm.attributesOfItem(atPath: path) else { return failure(url, 404) }
+            var headers = baseHeaders()
+            headers["Content-Type"] = MIME.type(for: fileURL)
+            headers["Accept-Ranges"] = "bytes"
+            headers["X-Nex-Kind"] = "file"
+            let date = attributes[.modificationDate] as? Date ?? Date(timeIntervalSince1970: 0)
+            headers["X-Nex-Mtime"] = String(Int64(date.timeIntervalSince1970 * 1000))
+            headers["Content-Length"] = String((attributes[.size] as? NSNumber)?.int64Value ?? 0)
+            return make(url, 200, headers, Data())
         } else {
             guard fm.fileExists(atPath: path),
                   let contents = try? Data(contentsOf: fileURL, options: .mappedIfSafe)

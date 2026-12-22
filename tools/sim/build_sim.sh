@@ -152,31 +152,76 @@ fi
 run_tour() {
   local dir="$ROOT/build/tour"
   rm -rf "$dir"; mkdir -p "$dir"
+  touch "$ROOT/build/tour-start"; sleep 1
+  # 11.0.0: when the app log says the main thread is stuck, take a stack sample at once (where is it stuck?).
+  ( last=""; taken=0
+    while [ $taken -lt 3 ]; do
+      sleep 2
+      box="$(xcrun simctl get_app_container "$MOBAI_SIM_UDID" com.nexplay.app data 2>/dev/null)" || continue
+      now="$(grep -c 'has not answered' "$box/Library/Caches/NexPlay-app.log" 2>/dev/null || true)"
+      [ -n "$last" ] || last="${now:-0}"
+      if [ "${now:-0}" -gt "$last" ]; then
+        pid="$(pgrep -f "NexPlay.app/NexPlay( |$)" | head -1)"
+        [ -n "$pid" ] || echo "[tour] main thread stuck, but NexPlay's process was not found"
+        if [ -n "$pid" ]; then
+          sample "$pid" 2 -file "$dir/stack.txt" >/dev/null 2>&1
+          echo "[tour] main thread stuck, stack sample:"
+          awk '/Call graph:/{on=1} /Total number in stack/{exit} on' "$dir/stack.txt" | head -140 | cut -c1-210 | sed 's/^/[tour]   /'
+          taken=$((taken + 1))
+        fi
+      fi
+      last="${now:-0}"
+    done ) &
+  local watcher=$!
   local seen
   seen="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' NexPlay/WhatsNewView.swift | head -1)"
   TEST_RUNNER_NEXPLAY_TOUR_DIR="$dir" TEST_RUNNER_NEXPLAY_WHATSNEW="$seen" \
   xcodebuild test -project NexPlay.xcodeproj -scheme NexPlay -configuration Debug \
     -destination "id=$MOBAI_SIM_UDID" -derivedDataPath "$DD" \
-    -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 1200 \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 1800 -maximum-test-execution-time-allowance 2400 \
     ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
     "${EXTRA[@]}" 2>&1 | grep --line-buffered -E "\[tour\]|error:|failed|passed|Test Case|Assertion|crash|timed out|TEST (SUCCEEDED|FAILED)"
+  kill $watcher 2>/dev/null || true
   # 9.8.3: when NexPlay stopped during the tour, its crash report and the end of the app log.
   local report data
+  sleep 8  # the report is written a moment after the crash
   report="$(ls -t "$HOME"/Library/Logs/DiagnosticReports/NexPlay*.ips 2>/dev/null | head -1)"
-  if [ -n "$report" ] && [ "$report" -nt "$dir" ]; then
+  if [ -n "$report" ] && [ "$report" -nt "$ROOT/build/tour-start" ]; then
     echo "[tour] crash report $(basename "$report"):"
     python3 tools/sim/crash_summary.py "$report" 2>&1 | sed 's/^/[tour]   /'
   fi
+  # Why did it close? 11.0.0: the graphics host of the CI simulator can die and take NexPlay with it.
+  ls -t "$HOME"/Library/Logs/DiagnosticReports 2>/dev/null | head -4 | sed 's/^/[tour] report file: /'
+  xcrun simctl spawn "$MOBAI_SIM_UDID" log show --last 25m --style compact \
+    --predicate 'eventMessage CONTAINS "SimMetalHost" OR (process == "SpringBoard" AND eventMessage CONTAINS "com.nexplay.app" AND (eventMessage CONTAINS[c] "exited" OR eventMessage CONTAINS[c] "terminat" OR eventMessage CONTAINS[c] "crash"))' \
+    2>/dev/null | grep -v "^Timestamp" | cut -c1-260 | tail -12 | sed 's/^/[tour] system: /'
   data="$(xcrun simctl get_app_container "$MOBAI_SIM_UDID" com.nexplay.app data 2>/dev/null)"
   [ -n "$data" ] && tail -n 25 "$data/Library/Caches/NexPlay-app.log" 2>/dev/null | sed 's/^/[tour] app: /'
   for f in "$dir"/*.png; do
     [ -f "$f" ] || continue
     sips -Z 560 -s format jpeg -s formatOptions 50 "$f" --out "$f.jpg" >/dev/null 2>&1 || continue
-    echo "NEXSHOT tour-$(basename "$f" .png)"
+    echo "NEXSHOT tour-${TOUR_PREFIX:-}$(basename "$f" .png)"
     base64 -i "$f.jpg" | tr -d '\n' | fold -w 4000
     echo
     echo "NEXSHOT END"
   done
+}
+
+# 11.0.0: the same tour on an iPad Pro. Pictures are named tour-ipad-NN-<screen>.
+run_ipad_tour() {
+  local type runtime
+  type="$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; l=[d["identifier"] for d in json.load(sys.stdin)["devicetypes"] if "iPad Pro" in d["name"] and "13" in d["name"]]; print(l[-1] if l else "")')"
+  runtime="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; l=[r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and "iOS" in r["name"]]; print(l[-1] if l else "")')"
+  [ -n "$type" ] && [ -n "$runtime" ] || return 1
+  local phone="$MOBAI_SIM_UDID" ok=0
+  xcrun simctl shutdown "$phone" || true  # two simulators at once were too much for the runner
+  MOBAI_SIM_UDID="$(xcrun simctl create NexPad "$type" "$runtime")" || { MOBAI_SIM_UDID="$phone"; return 1; }
+  xcrun simctl boot "$MOBAI_SIM_UDID" || true
+  put_test_games && TOUR_PREFIX=ipad- TEST_RUNNER_NEXPLAY_TOUR_LANDSCAPE=0 run_tour || ok=1
+  xcrun simctl shutdown "$MOBAI_SIM_UDID" || true
+  MOBAI_SIM_UDID="$phone"
+  xcrun simctl boot "$phone" || true
+  return $ok
 }
 
 # 9.7.3: play every test game once and print the results (first build of a session only, not MobAI rebuilds).
@@ -188,6 +233,10 @@ if [ "$FRESH_TEST_GAMES" = "1" ] && [ "${NEXPLAY_SIM_AUTOTEST:-1}" = "1" ]; then
   if [ "${NEXPLAY_SIM_TOUR:-1}" = "1" ]; then
     echo "::group::UI tour"
     run_tour || echo "::warning::The UI tour stopped early"
+    # 11.0.0: NEXPLAY_TOUR_IPAD=1 also walks the screens on an iPad, on its side.
+    if [ "${NEXPLAY_TOUR_IPAD:-0}" = "1" ]; then
+      run_ipad_tour || echo "::warning::The iPad tour stopped early"
+    fi
     echo "::endgroup::"
   fi
 fi

@@ -3,25 +3,36 @@ import UniformTypeIdentifiers
 
 enum CoverCache {
     private static let cache = NSCache<NSString, UIImage>()
+    /// Games known to have no picture this run.
+    @MainActor private static var artless: Set<UUID> = []
 
     static func cached(for game: Game) -> UIImage? {
         cache.object(forKey: game.id.uuidString as NSString)
     }
 
     /// Decodes the cover off the main thread and keeps it in memory.
-    static func load(for game: Game) async -> UIImage? {
+    @MainActor static func load(for game: Game) async -> UIImage? {
         if let image = cached(for: game) { return image }
         let target = game
+        // 11.0.0: a game without art was searched through again for every card that appeared.
+        if artless.contains(game.id) { return nil }
         let image = await Task.detached(priority: .utility) { () -> UIImage? in
+            if let stored = CoverDisk.read(target.id) { return stored }
             guard let image = GameArt.hero(for: target) else { return nil }
             let side = max(image.size.width, image.size.height)
-            if side > 600, let small = image.preparingThumbnail(of: CGSize(width: image.size.width * 600 / side,
-                                                                          height: image.size.height * 600 / side)) {
-                return small
+            var small = image
+            if side > CoverDisk.side {
+                let factor = CoverDisk.side / side
+                small = image.preparingThumbnail(of: CGSize(width: image.size.width * factor, height: image.size.height * factor)) ?? image
             }
-            return image.preparingForDisplay() ?? image
+            CoverDisk.write(small, for: target.id)
+            return small.preparingForDisplay() ?? small
         }.value
-        if let image { cache.setObject(image, forKey: game.id.uuidString as NSString) }
+        if let image {
+            cache.setObject(image, forKey: game.id.uuidString as NSString)
+        } else {
+            artless.insert(game.id)
+        }
         return image
     }
 
@@ -30,8 +41,15 @@ enum CoverCache {
 
     static func forget(_ game: Game) {
         cache.removeObject(forKey: game.id.uuidString as NSString)
-        // 8.19.0: a new cover (Files, Photos, Media's Set Cover) showed on the cards only after a restart.
-        NotificationCenter.default.post(name: changed, object: game.id)
+        CoverDisk.forget(game.id)
+        HeroCache.forget(game.id)
+        ArtColor.forget(game.id)
+        let id = game.id
+        Task { @MainActor in
+            artless.remove(id)
+            // 8.19.0: a new cover (Files, Photos, Media's Set Cover) showed on the cards only after a restart.
+            NotificationCenter.default.post(name: changed, object: id)
+        }
     }
 }
 
@@ -40,6 +58,8 @@ struct CoverView: View {
     @State private var image: UIImage?
     /// 8.1.1: small covers (shelf thumbnails, list rows) leave the title out of the placeholder.
     var compact = false
+    /// 11.0.0: the engine badge is drawn on top by the card.
+    var badged = false
 
     var body: some View {
         Color.clear
@@ -52,7 +72,7 @@ struct CoverView: View {
                         .scaledToFill()
                 } else {
                     // 8.1.1: engine-tinted placeholder (gradient, glyph, title) instead of a single letter.
-                    NexPlaceholderCover(title: game.name, engine: game.engine, compact: compact)
+                    NexPlaceholderCover(title: game.name, engine: game.engine, compact: compact, badged: badged)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -91,15 +111,17 @@ struct EngineBadge: View {
 struct GameCard: View {
     let game: Game
     var titleUnder = true
+    /// 11.0.0: small covers show only the picture and the name.
+    var small = false
     var selected: Bool?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            CoverView(game: game, compact: !titleUnder)
+        VStack(alignment: .leading, spacing: small ? 5 : 8) {
+            CoverView(game: game, compact: !titleUnder, badged: !small)
                 .overlay(alignment: .top) {
                     HStack {
-                        EngineBadge(engine: game.engine)
-                        if game.status != nil && game.playStatus != .backlog {
+                        if !small { EngineBadge(engine: game.engine) }
+                        if !small && game.status != nil && game.playStatus != .backlog {
                             Image(systemName: game.playStatus.symbol)
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(game.playStatus.color)
@@ -138,7 +160,7 @@ struct GameCard: View {
                     .opacity(titleUnder ? 1 : 0)
                 }
                 .overlay(alignment: .bottomLeading) {
-                    if !titleUnder {
+                    if !titleUnder && !small {
                         Text(game.name)
                             .font(NexType.label)
                             .foregroundStyle(.white)
@@ -164,15 +186,22 @@ struct GameCard: View {
                             .padding(8)
                     }
                 }
-            if titleUnder {
+            if small {
+                Text(game.name).font(NexType.captionStrong).foregroundStyle(NexColor.text).lineLimit(1)
+            } else if titleUnder {
                 Text(game.name)
                     .font(NexType.label)
                     .foregroundStyle(NexColor.text)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                Text(formatDuration(game.playSeconds))
-                    .font(NexType.caption)
-                    .foregroundStyle(NexColor.textSoft)
+                HStack(spacing: 6) {
+                    Text(formatDuration(game.playSeconds))
+                    if let stars = game.rating {
+                        Label("\(stars)", systemImage: "star.fill").labelStyle(RatingLabelStyle())
+                    }
+                }
+                .font(NexType.caption)
+                .foregroundStyle(NexColor.textSoft)
             }
         }
         // 9.0.0: iPad pointer (trackpad, mouse): the card lifts under the pointer.
@@ -180,6 +209,77 @@ struct GameCard: View {
         .hoverEffect(.lift)
         .accessibilityElement(children: .combine)
     }
+}
+
+/// "★ 4" beside the play time.
+struct RatingLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 2) {
+            configuration.icon.foregroundStyle(Color(red: 1, green: 0.8, blue: 0.25)).imageScale(.small)
+            configuration.title.monospacedDigit()
+        }
+    }
+}
+
+/// 11.0.0: a wide card over the game's art (Card Size › Banners).
+struct GameBanner: View {
+    let game: Game
+    var selected: Bool?
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        GameArtFill(game: game, large: true)
+            .frame(height: 168)
+            .overlay {
+                LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.82)], startPoint: .top, endPoint: .bottom)
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(game.name).font(NexType.title(20)).foregroundStyle(.white).lineLimit(1)
+                    HStack(spacing: 8) {
+                        Text(game.engine.badge)
+                        Text(formatDuration(game.playSeconds))
+                        if let stars = game.rating { Label("\(stars)", systemImage: "star.fill").labelStyle(RatingLabelStyle()) }
+                    }
+                    .font(NexType.caption)
+                    .foregroundStyle(.white.opacity(0.8))
+                }
+                .padding(16)
+            }
+            .overlay(alignment: .topTrailing) {
+                HStack(spacing: 6) {
+                    if game.isFavorite { Image(systemName: "heart.fill").foregroundStyle(.pink) }
+                    if let selected {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.title2)
+                            .foregroundStyle(selected ? NexColor.accentSoft : .white)
+                    }
+                }
+                .padding(14)
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(game.tagColor ?? Color.white.opacity(0.1), lineWidth: game.tagColor == nil ? 1 : 3))
+            .contentShape(.hoverEffect, shape)
+            .hoverEffect(.lift)
+            .accessibilityElement(children: .combine)
+    }
+}
+
+/// The import card with its own view of the progress, so the library behind it stays still.
+struct ImportCardHost: View {
+    @ObservedObject var meter: ImportMeter
+    let cancel: () -> Void
+
+    var body: some View {
+        ImportProgressCard(progress: meter.progress, onCancel: cancel)
+    }
+}
+
+/// Games whose tags are being edited.
+struct TagRequest: Identifiable {
+    let id = UUID()
+    let ids: [UUID]
+    let tags: [String]
 }
 
 struct GameRow: View {
@@ -225,7 +325,7 @@ enum LibraryFilter: Hashable {
 
 /// 7.4.0: the app's tabs (a floating glass bar at the bottom).
 enum RootTab: String, CaseIterable, Identifiable {
-    case home, library, settings
+    case home, library, activity, settings
 
     var id: String { rawValue }
 
@@ -233,6 +333,7 @@ enum RootTab: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "Home"
         case .library: return "Library"
+        case .activity: return "Activity"
         case .settings: return "Settings"
         }
     }
@@ -241,6 +342,7 @@ enum RootTab: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "house.fill"
         case .library: return "square.grid.2x2.fill"
+        case .activity: return "chart.bar.fill"
         case .settings: return "gearshape.fill"
         }
     }
@@ -285,7 +387,7 @@ struct NexTabBar: View {
                         Text(item.title).font(.system(size: 11, weight: .semibold, design: .rounded))
                     }
                     .foregroundStyle(tab == item ? NexColor.onAccent : NexColor.textSoft)
-                    .frame(width: 84, height: 50)
+                    .frame(width: 78, height: 50)
                     .background {
                         if tab == item {
                             Capsule().fill(NexColor.accentGradient)
@@ -331,6 +433,18 @@ struct LibraryView: View {
     @AppStorage(SettingsKey.libraryLayout) private var layout = "grid"
     @AppStorage(SettingsKey.titleUnderCard) private var titleUnder = true
     @AppStorage(SettingsKey.showContinueCard) private var showContinue = true
+    // 11.0.0
+    @AppStorage(SettingsKey.libraryGrouping) private var groupingRaw = LibraryGrouping.none.rawValue
+    @AppStorage(SettingsKey.libraryCardSize) private var cardSizeRaw = LibraryCardSize.medium.rawValue
+    @AppStorage(SettingsKey.homeSections) private var homeSections = ""
+    @ObservedObject private var journal = PlayJournal.shared
+    @State private var showHomeEditor = false
+    @State private var showPalette = false
+    /// What the command palette chose, run once it has closed.
+    @State private var paletteChoice: PaletteChoice?
+    @State private var tagging: TagRequest?
+    @State private var savingSearch = false
+    @State private var smartName = ""
 
     @State private var search = ""
     @State private var filter: LibraryFilter = .all
@@ -344,7 +458,6 @@ struct LibraryView: View {
     @State private var pendingDelete: [Game] = []
     @State private var sizes: [UUID: Int64] = [:]
     @State private var shareURL: URL?
-    @State private var showStats = false
     @State private var askingLink = false
     @State private var linkText = ""
     @State private var showWhatsNew = false
@@ -357,8 +470,6 @@ struct LibraryView: View {
     @State private var gridWidth: CGFloat = 390
     @AppStorage(SettingsKey.onboarding7Seen) private var onboardingSeen = false
     @State private var showSetupCenter = false
-    /// 8.7.2: the card a game page zooms out of (iOS 18 zoom transition; off with Reduce Motion).
-    @Namespace private var cardSpace
     @ObservedObject private var jit = JITManager.shared
     /// 9.0.0 iPad: regular width shows the library with a sidebar and bigger Home cards.
     @Environment(\.horizontalSizeClass) private var horizontal
@@ -366,8 +477,9 @@ struct LibraryView: View {
     @State private var dropTargeted = false
 
     private var regular: Bool { horizontal == .regular }
-    private var gridMinimum: CGFloat { regular ? 172 : 150 }
-    private var shelfCover: CGFloat { regular ? 150 : 112 }
+    private var cardSize: LibraryCardSize { LibraryCardSize(rawValue: cardSizeRaw) ?? .medium }
+    private var grouping: LibraryGrouping { LibraryGrouping(rawValue: groupingRaw) ?? .none }
+    private var gridMinimum: CGFloat { cardSize.minimum(regular: regular) }
 
     private var sort: LibrarySortOrder { LibrarySortOrder(rawValue: sortRaw) ?? .playedRecent }
 
@@ -390,42 +502,31 @@ struct LibraryView: View {
         case .ready: list = list.filter { GameReadiness.setupReason(for: $0) == nil }
         case .engine(let engine): list = list.filter { $0.engine == engine }
         case .collection(let id):
-            let ids = collections.collections.first { $0.id == id }?.gameIDs ?? []
-            list = ids.compactMap { gid in list.first { $0.id == gid } }
-            if !search.isEmpty { list = list.filter { $0.name.localizedCaseInsensitiveContains(search) } }
-            return list
+            guard let collection = collections.collections.first(where: { $0.id == id }) else { return [] }
+            let members = collection.members(of: list)
+            let found = searched(members)
+            // A hand-made collection keeps its own order.
+            return collection.isSmart ? sort.sort(found, sizes: sizes) : found
         }
-        if !search.isEmpty {
-            list = list.filter { $0.name.localizedCaseInsensitiveContains(search) }
-        }
+        list = searched(list)
         return sort.sort(list, sizes: sizes)
     }
 
-    private var continueGame: Game? {
-        guard showContinue, search.isEmpty, !selecting else { return nil }
-        return store.games.filter(isVisible).filter { $0.lastPlayed != nil }.max { ($0.lastPlayed ?? .distantPast) < ($1.lastPlayed ?? .distantPast) }
+    /// 11.0.0: the search language (Core/SearchQuery.swift): words, engine:mz, status:playing, tag:, rating:4, is:favorite, -word.
+    private func searched(_ list: [Game]) -> [Game] {
+        let query = SearchQuery(search)
+        return query.isEmpty ? list : list.filter { query.matches(SearchFields(game: $0)) }
     }
 
-    /// The newest games, for the Recently Added shelf (only on the plain library view with enough games).
-    private var recentlyAdded: [Game] {
-        let list = store.games.filter(isVisible)
-        return Array(list.sorted { $0.addedAt > $1.addedAt }.prefix(10))
+    /// Games whose names must not show anywhere right now (hidden ones while the privacy lock is on).
+    private var lockedIDs: Set<UUID> {
+        privacy.isUnlocked ? [] : privacy.hiddenGames.union(hiddenCollectionGames)
     }
 
-    /// Home shelves (7.4.0).
-    private var recentlyPlayed: [Game] {
-        let skip = continueGame?.id
-        let list = store.games.filter { isVisible($0) && $0.lastPlayed != nil && $0.id != skip }
-        return Array(list.sorted { ($0.lastPlayed ?? .distantPast) > ($1.lastPlayed ?? .distantPast) }.prefix(12))
-    }
-
-    private var favorites: [Game] {
-        store.games.filter { isVisible($0) && $0.isFavorite }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
-
-    private var needsSetup: [Game] {
+    private var homeModel: HomeModel {
+        // Setup reasons depend on the pairing file.
         _ = jit.pairingPresent
-        return store.games.filter { isVisible($0) && GameReadiness.setupReason(for: $0) != nil }
+        return HomeModel(games: store.games.filter(isVisible), sections: homeSections, showHero: showContinue)
     }
 
     private var summary: String {
@@ -483,14 +584,70 @@ struct LibraryView: View {
         }
     }
 
+    // Split in parts, so the compiler can check each on its own.
     var body: some View {
+        dialogs
+        .onAppear { startPad() }
+        .onChange(of: playing?.id) { _, id in
+            // The player's controller code took the handlers; take them back when the game closes.
+            if id == nil { startPad() }
+        }
+        .onChange(of: appState.pendingPlay) { _, id in
+            guard let id else { return }
+            appState.pendingPlay = nil
+            startFromLink(id)
+        }
+        .onChange(of: appState.pendingPage) { _, id in
+            guard let id else { return }
+            appState.pendingPage = nil
+            guard let game = store.game(id: id), isVisible(game), playing == nil else { return }
+            detail = game
+        }
+        .task {
+            // Asked for before this screen existed (a Shortcut or Spotlight started NexPlay).
+            if let id = appState.pendingPlay { appState.pendingPlay = nil; startFromLink(id) }
+            if let id = appState.pendingPage, let game = store.game(id: id), isVisible(game) {
+                appState.pendingPage = nil
+                detail = game
+            }
+        }
+        .task(id: store.games) {
+            // Trophies and Spotlight follow the library, a moment after the last change.
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled, playing == nil else { return }
+            for trophy in TrophyCase.check(games: store.games).prefix(1) {
+                NexHaptics.success()
+                NexBanner.show("Trophy unlocked: \(trophy.title)", symbol: trophy.symbol, seconds: 4)
+            }
+            SpotlightIndex.update(store.games, hidden: privacy.hiddenGames.union(hiddenCollectionGames))
+        }
+        .task(id: sort) {
+            guard sort.needsSizes else { return }
+            let games = store.games
+            sizes = await Task.detached(priority: .utility) {
+                var result: [UUID: Int64] = [:]
+                for game in games { result[game.id] = GameScanner.size(of: Paths.folder(for: game)) }
+                return result
+            }.value
+        }
+    }
+
+
+    private var tabs: some View {
         ZStack(alignment: .bottom) {
-            if tab == .settings {
+            switch tab {
+            case .settings:
                 SettingsView(embedded: true)
                     .environmentObject(store)
                     .environmentObject(privacy)
                     .environment(\.nexTabBarInset, NexMetrics.tabBarClearance)
-            } else {
+            case .activity:
+                ActivityScreen(locked: lockedIDs) { game in detail = game }
+                    .environmentObject(store)
+                    .environment(\.nexTabBarInset, NexMetrics.tabBarClearance)
+            case .home:
+                homeStack
+            case .library:
                 libraryStack
             }
             if !selecting {
@@ -500,6 +657,10 @@ struct LibraryView: View {
             }
         }
         .background { shortcutButtons }
+    }
+
+    private var screens: some View {
+        tabs
         .fullScreenCover(item: $playing) { game in
             GameScreen(game: game, store: store, onExit: {
                 playing = nil
@@ -539,16 +700,46 @@ struct LibraryView: View {
                 Task { await store.importFromLink(link) }
             }
         } message: {
-            Text("Paste a download link to a ZIP, 7z, RAR, HTML or SWF file. Google Drive, Dropbox, OneDrive and GitHub share links work too.")
+            Text("Paste one or more download links to ZIP, 7z, RAR, HTML or SWF files. Google Drive, Dropbox, OneDrive and GitHub share links work too.")
         }
-        .sheet(isPresented: $showStats) {
+        .sheet(isPresented: $showHomeEditor) { HomeEditor() }
+        .sheet(isPresented: $showSetupCenter) {
             NavigationStack {
-                StatsView()
+                SetupCenterView()
                     .toolbar {
-                        ToolbarItem(placement: .navigationBarTrailing) { SheetCloseButton { showStats = false } }
+                        ToolbarItem(placement: .navigationBarTrailing) { SheetCloseButton { showSetupCenter = false } }
                     }
             }
-            .environmentObject(store)
+        }
+        .sheet(isPresented: $showPalette, onDismiss: runPaletteChoice) {
+            CommandPalette(games: store.games.filter(isVisible)) { choice in
+                paletteChoice = choice
+                showPalette = false
+            }
+        }
+        .sheet(item: $tagging) { request in
+            TagEditor(title: request.ids.count == 1 ? "Tags" : "Add Tags to \(request.ids.count) Games",
+                      suggestions: GameTags.all(store.games.filter(isVisible)), tags: request.tags) { tags in
+                for id in request.ids {
+                    store.mutate(id) { game in
+                        game.tags = GameTags.clean(request.ids.count == 1 ? tags : (game.tags ?? []) + tags)
+                    }
+                }
+                endSelecting()
+            }
+        }
+        .alert("Smart Collection", isPresented: $savingSearch) {
+            TextField("Name", text: $smartName)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                collections.createSmart(name: smartName, rule: search)
+                if let made = collections.collections.last, made.isSmart {
+                    search = ""
+                    filter = .collection(made.id)
+                }
+            }
+        } message: {
+            Text("Keeps the search \u{201C}\(search)\u{201D} as a collection that fills itself.")
         }
         .sheet(isPresented: $showWhatsNew, onDismiss: { whatsNewSeen = WhatsNewView.version }) {
             WhatsNewView(standalone: true)
@@ -583,6 +774,10 @@ struct LibraryView: View {
         )) { item in
             ActivityView(items: [item.url])
         }
+    }
+
+    private var dialogs: some View {
+        screens
         .alert("Import", isPresented: Binding(
             get: { store.importMessage != nil },
             set: { if !$0 { store.importMessage = nil } }
@@ -610,32 +805,6 @@ struct LibraryView: View {
         } message: {
             Text("Save files are kept in Rescued Saves. Browser-mode saves are deleted.")
         }
-        .onAppear { startPad() }
-        .onChange(of: playing?.id) { _, id in
-            // The player's controller code took the handlers; take them back when the game closes.
-            if id == nil { startPad() }
-        }
-        .onChange(of: appState.pendingPlay) { _, id in
-            guard let id else { return }
-            appState.pendingPlay = nil
-            // Hidden games only start from a link while hidden games are shown.
-            guard let game = store.game(id: id), isVisible(game), playing == nil else { return }
-            // 7.10.0: a game that crashed at start opens its page instead of starting again.
-            if LaunchGuard.crashedRuntime(for: game.id) != nil {
-                detail = game
-                return
-            }
-            playFromPage(game)
-        }
-        .task(id: sort) {
-            guard sort.needsSizes else { return }
-            let games = store.games
-            sizes = await Task.detached(priority: .utility) {
-                var result: [UUID: Int64] = [:]
-                for game in games { result[game.id] = GameScanner.size(of: Paths.folder(for: game)) }
-                return result
-            }.value
-        }
     }
 
     private var libraryStack: some View {
@@ -643,8 +812,6 @@ struct LibraryView: View {
             ZStack(alignment: .bottom) {
                 if store.games.isEmpty && !store.isImporting {
                     emptyState
-                } else if tab == .home {
-                    homeContent
                 } else if regular {
                     // 9.0.0 iPad: filters and collections in a sidebar instead of the chip row.
                     HStack(spacing: 0) {
@@ -654,153 +821,130 @@ struct LibraryView: View {
                 } else {
                     content
                 }
-                if dropTargeted { dropOverlay }
                 if selecting { selectionBar }
-                if !selecting {
-                    HStack {
-                        Spacer()
-                        addMenu
-                    }
-                    .padding(.trailing, 18)
-                    .padding(.bottom, 74)
-                }
-                if store.isImporting {
-                    ImportProgressCard(progress: store.importProgress) { store.cancelImport() }
-                        .padding(.bottom, selecting ? 76 : 136)
-                }
+                floating
             }
             .nexAnimation(NexMotion.smooth, value: store.isImporting)
             .background(AppBackground().ignoresSafeArea())
-            .navigationTitle(tab == .home ? "NexPlay" : "Library")
+            .navigationTitle("Library")
             // 7.13.5: under the title. The default placement on iOS 26+ is a bottom bar, which sat behind NexTabBar.
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search games")
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search, or engine:mz status:playing tag:…")
             .searchFocused($searchFocused)
+            .searchSuggestions { searchSuggestions }
             .toolbar { toolbar }
             // 9.0.0: games dropped from Files (iPad Split View, Slide Over, Stage Manager) are imported.
             .onDrop(of: [UTType.item], isTargeted: $dropTargeted) { providers in
                 acceptDrop(providers)
             }
-            .onChange(of: search) { _, text in
-                if !text.isEmpty && tab == .home { tab = .library }
-            }
-            .sheet(isPresented: $showSetupCenter) {
-                NavigationStack {
-                    SetupCenterView()
-                        .toolbar {
-                            ToolbarItem(placement: .navigationBarTrailing) { SheetCloseButton { showSetupCenter = false } }
-                        }
+        }
+    }
+
+    // MARK: - Home (11.0.0: HomeScreen.swift)
+
+    private var homeStack: some View {
+        ZStack(alignment: .bottom) {
+            if store.games.isEmpty && !store.isImporting {
+                emptyState
+            } else {
+                NexHomeView(model: homeModel, summary: PlaySummary(journal.sessions, hidden: lockedIDs),
+                            collections: homeCollections, regular: regular, focusID: focusID,
+                            unlocked: hasHiddenContent ? privacy.isUnlocked : nil, actions: homeActions) { game in
+                    contextMenu(for: game)
                 }
+            }
+            floating
+        }
+        .background(AppBackground().ignoresSafeArea())
+        .onDrop(of: [UTType.item], isTargeted: $dropTargeted) { providers in acceptDrop(providers) }
+    }
+
+    private var homeCollections: [HomeCollection] {
+        let games = store.games.filter(isVisible)
+        return visibleCollections.map { HomeCollection(collection: $0, games: $0.members(of: games)) }.filter { !$0.games.isEmpty }
+    }
+
+    private var homeActions: HomeActions {
+        HomeActions(play: { play($0) }, open: { tap($0) }, search: { showPalette = true },
+                    library: { filter = .all; tab = .library }, activity: { tab = .activity },
+                    setup: { showSetupCenter = true }, surprise: { surprise() }, edit: { showHomeEditor = true }, lock: { toggleLock() },
+                    collection: { id in filter = .collection(id); tab = .library })
+    }
+
+    /// The drop target, the + button and the import card, over Home and Library.
+    @ViewBuilder private var floating: some View {
+        if dropTargeted { dropOverlay }
+        if !selecting {
+            HStack {
+                Spacer()
+                addMenu
+            }
+            .padding(.trailing, 18)
+            .padding(.bottom, 74)
+        }
+        if store.isImporting {
+            ImportCardHost(meter: store.importMeter) { store.cancelImport() }
+                .padding(.bottom, selecting ? 76 : 136)
+        }
+    }
+
+    private func runPaletteChoice() {
+        guard let choice = paletteChoice else { return }
+        paletteChoice = nil
+        switch choice {
+        case .open(let id): if let game = store.game(id: id) { detail = game }
+        case .play(let id): if let game = store.game(id: id) { play(game) }
+        case .settings(let page):
+            tab = .settings
+            appState.settingsPage = page
+        case .search(let text):
+            filter = .all
+            search = text
+            tab = .library
+        case .command(let command):
+            switch command {
+            case .addFile: importFiles()
+            case .addFolder: importFolders()
+            case .download:
+                linkText = Self.pastedLink()
+                askingLink = true
+            case .activity: tab = .activity
+            case .surprise: surprise()
+            case .editHome: showHomeEditor = true
+            case .setup: showSetupCenter = true
+            case .collections: showCollections = true
             }
         }
     }
 
-    // MARK: - Home (7.4.0)
-
-    private var homeContent: some View {
-        ScrollViewReader { proxy in
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text(summary).font(NexType.caption).foregroundStyle(NexColor.textSoft)
-                if let game = continueGame { continueCard(game) }
-                if !needsSetup.isEmpty { setupCard }
-                if !recentlyPlayed.isEmpty { shelf("Recently Played", symbol: "clock.fill", games: recentlyPlayed) }
-                if !favorites.isEmpty { shelf("Favorites", symbol: "heart.fill", games: favorites) }
-                if !recentlyAdded.isEmpty { shelf("Recently Added", symbol: "sparkles", games: recentlyAdded) }
-                if !needsSetup.isEmpty { shelf("Needs Setup", symbol: "exclamationmark.triangle.fill", games: needsSetup) }
-                Button {
-                    NexHaptics.tap()
-                    tab = .library
-                } label: {
-                    Label("All \(store.games.filter(isVisible).count) Games", systemImage: "square.grid.2x2.fill")
-                }
-                .buttonStyle(NexGlassButtonStyle())
-            }
-            .padding()
-            // 8.1.1: room for the + button and the tab bar.
-            .padding(.bottom, NexMetrics.tabBarClearance + 56)
+    /// A play link, a Shortcut or Siri.
+    private func startFromLink(_ id: UUID) {
+        // Hidden games only start from a link while hidden games are shown.
+        guard let game = store.game(id: id), isVisible(game), playing == nil else { return }
+        // 7.10.0: a game that crashed at start opens its page instead of starting again.
+        if LaunchGuard.crashedRuntime(for: game.id) != nil {
+            detail = game
+            return
         }
-        .onChange(of: focusID) { _, id in
-            guard let id else { return }
-            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
-        }
-        }
+        playFromPage(game)
     }
 
-    private var setupCard: some View {
-        Button { showSetupCenter = true } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "checklist")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 46, height: 46)
-                    .background(NexColor.warning.gradient, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("\(needsSetup.count) game\(needsSetup.count == 1 ? " needs" : "s need") setup")
-                        .font(NexType.heading).foregroundStyle(NexColor.text)
-                    Text("Open Setup Center for the pairing file, JIT and runtimes.")
-                        .font(NexType.caption).foregroundStyle(NexColor.textSoft)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").foregroundStyle(NexColor.textSoft)
-            }
-            .padding(14)
-            .background(NexColor.surface, in: RoundedRectangle(cornerRadius: NexMetrics.cornerL, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: NexMetrics.cornerL, style: .continuous).strokeBorder(NexColor.warning.opacity(0.6), lineWidth: 1))
-        }
-        .buttonStyle(PressScaleStyle())
+    private func toggleLock() {
+        if privacy.isUnlocked { privacy.lock() } else { Task { await privacy.unlock() } }
     }
 
-    private func shelf(_ title: String, symbol: String, games: [Game]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label {
-                Text(title).foregroundStyle(NexColor.text)
-            } icon: {
-                Image(systemName: symbol).foregroundStyle(NexColor.accentSoft)
-            }
-            .font(NexType.heading)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: regular ? 16 : 12) {
-                    ForEach(games) { game in
-                        VStack(alignment: .leading, spacing: 6) {
-                            CoverView(game: game, compact: true)
-                                .frame(width: shelfCover)
-                                .nexZoomSource(game.id, in: cardSpace)
-                                .focusRing(focusID == game.id)
-                                .overlay(alignment: .topTrailing) {
-                                    if GameReadiness.setupReason(for: game) != nil {
-                                        Circle().fill(NexColor.warning).frame(width: 10, height: 10)
-                                            .overlay(Circle().stroke(Color.black.opacity(0.4)))
-                                            .padding(7)
-                                    }
-                                }
-                            Text(game.name)
-                                .font(NexType.captionStrong)
-                                .foregroundStyle(NexColor.text)
-                                .lineLimit(2)
-                                .frame(width: shelfCover, height: 32, alignment: .topLeading)
-                        }
-                        .id(game.id)
-                        .contentShape(Rectangle())
-                        .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .hoverEffect(.lift)
-                        .onTapGesture { tap(game) }
-                        .contextMenu { contextMenu(for: game) }
-                    }
-                }
-                .padding(.vertical, 6)
-                .padding(.horizontal, 4)
-            }
-        }
+    private func endSelecting() {
+        selecting = false
+        selection = []
     }
 
     /// 10.0.0: a link on the clipboard fills the Download from Link field (also when words surround it).
     @MainActor static func pastedLink() -> String {
         guard UIPasteboard.general.hasStrings || UIPasteboard.general.hasURLs else { return "" }
-        if let url = UIPasteboard.general.url, let scheme = url.scheme?.lowercased(), scheme.hasPrefix("http") {
+        let links = LinkNormalizer.links(in: UIPasteboard.general.string ?? "")
+        if links.isEmpty, let url = UIPasteboard.general.url, let scheme = url.scheme?.lowercased(), scheme.hasPrefix("http") {
             return url.absoluteString
         }
-        return LinkNormalizer.firstLink(in: UIPasteboard.general.string ?? "")?.absoluteString ?? ""
+        return links.map(\.absoluteString).joined(separator: " ")
     }
 
     /// The floating + (Files, Folder, Folder of Games, Link).
@@ -864,8 +1008,8 @@ struct LibraryView: View {
                         .padding(.horizontal, 8)
                 }
                 ForEach(visibleCollections) { collection in
-                    sidebarRow(collection.name, symbol: collection.isHidden ? "lock.fill" : "folder.fill", color: collection.color,
-                               count: collection.gameIDs.count, value: .collection(collection.id))
+                    sidebarRow(collection.name, symbol: collection.isHidden ? "lock.fill" : (collection.isSmart ? "wand.and.stars" : "folder.fill"), color: collection.color,
+                               count: collection.members(of: all).count, value: .collection(collection.id))
                 }
             }
             .padding(.horizontal, 12)
@@ -950,7 +1094,7 @@ struct LibraryView: View {
                 store.importMessage = "NexPlay couldn't read the dropped items. Try + > Game File instead."
                 return
             }
-            if tab == .settings { tab = .library }
+            if tab == .settings || tab == .activity { tab = .library }
             await store.importItems(urls)
         }
         return true
@@ -962,9 +1106,11 @@ struct LibraryView: View {
         Group {
             Button("Home") { tab = .home }.keyboardShortcut("1", modifiers: .command)
             Button("Library") { tab = .library }.keyboardShortcut("2", modifiers: .command)
-            Button("Settings") { tab = .settings }.keyboardShortcut("3", modifiers: .command)
+            Button("Activity") { tab = .activity }.keyboardShortcut("3", modifiers: .command)
+            Button("Settings") { tab = .settings }.keyboardShortcut("4", modifiers: .command)
+            Button("Find Anything") { showPalette = true }.keyboardShortcut("k", modifiers: .command)
             Button("Search Games") {
-                if tab == .settings { tab = .library }
+                if tab != .library { tab = .library }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { searchFocused = true }
             }
             .keyboardShortcut("f", modifiers: .command)
@@ -986,19 +1132,13 @@ struct LibraryView: View {
 
     /// The games the focus ring moves through on the current tab.
     private var navList: [Game] {
-        if tab == .library { return visible }
-        var seen = Set<UUID>()
-        var list: [Game] = []
-        let parts: [[Game]] = [continueGame.map { [$0] } ?? [], recentlyPlayed, favorites, recentlyAdded, needsSetup]
-        for game in parts.joined() where !seen.contains(game.id) {
-            seen.insert(game.id)
-            list.append(game)
-        }
-        return list
+        if tab == .activity { return [] }
+        if tab == .library { return grouping == .none ? visible : grouping.groups(visible).flatMap(\.games) }
+        return homeModel.order
     }
 
     private var navColumns: Int {
-        guard tab == .library, layout != "list" else { return 1 }
+        guard tab == .library, layout != "list", grouping == .none else { return 1 }
         return max(1, Int((gridWidth - 32 + 14) / (gridMinimum + 14)))
     }
 
@@ -1014,7 +1154,7 @@ struct LibraryView: View {
     }
 
     private func moveFocus(_ dx: Int, _ dy: Int) {
-        guard playing == nil, detail == nil, tab != .settings, !selecting else { return }
+        guard playing == nil, detail == nil, tab == .home || tab == .library, !selecting else { return }
         let list = navList
         guard !list.isEmpty else { return }
         guard let current = focusID, let index = list.firstIndex(where: { $0.id == current }) else {
@@ -1070,6 +1210,17 @@ struct LibraryView: View {
         return ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if !search.isEmpty && !visible.isEmpty {
+                    HStack {
+                        Text("\(visible.count) found").font(NexType.caption).foregroundStyle(NexColor.textSoft)
+                        Spacer()
+                        Button {
+                            smartName = ""
+                            savingSearch = true
+                        } label: { Label("Save as Collection", systemImage: "wand.and.stars").font(NexType.captionStrong) }
+                            .buttonStyle(NexGlassButtonStyle(fullWidth: false))
+                    }
+                }
                 if !store.games.isEmpty && search.isEmpty {
                     Text(summary).font(NexType.caption).foregroundStyle(NexColor.textSoft)
                 }
@@ -1085,6 +1236,10 @@ struct LibraryView: View {
                             .font(NexType.body)
                             .foregroundStyle(NexColor.textSoft)
                             .multilineTextAlignment(.center)
+                        if case .collection(let id) = filter, let rule = collections.collections.first(where: { $0.id == id })?.rule {
+                            Text("This collection fills itself with \(rule).")
+                                .font(NexType.caption).foregroundStyle(NexColor.textSoft)
+                        }
                         if !search.isEmpty || filter != .all {
                             Button {
                                 NexHaptics.tap()
@@ -1098,27 +1253,25 @@ struct LibraryView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 40)
-                } else if layout == "list" {
-                    LazyVStack(spacing: 10) {
-                        ForEach(visible) { game in
-                            GameRow(game: game, selected: selecting ? selection.contains(game.id) : nil)
-                                .nexZoomSource(game.id, in: cardSpace)
-                                .focusRing(focusID == game.id)
-                                .id(game.id)
-                                .onTapGesture { tap(game) }
-                                .contextMenu { contextMenu(for: game) }
-                        }
-                    }
+                } else if grouping == .none {
+                    games(visible)
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: gridMinimum), spacing: 14)], spacing: 18) {
-                        ForEach(visible) { game in
-                            GameCard(game: game, titleUnder: titleUnder, selected: selecting ? selection.contains(game.id) : nil)
-                                .nexZoomSource(game.id, in: cardSpace)
-                                .focusRing(focusID == game.id)
-                                .id(game.id)
-                                .contentShape(Rectangle())
-                                .onTapGesture { tap(game) }
-                                .contextMenu { contextMenu(for: game) }
+                    // 11.0.0: groups with sticky titles.
+                    LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
+                        ForEach(grouping.groups(visible)) { group in
+                            Section {
+                                games(group.games)
+                            } header: {
+                                HStack(spacing: 8) {
+                                    Text(group.title).font(NexType.heading).foregroundStyle(NexColor.text)
+                                    Text("\(group.games.count)").font(NexType.captionStrong.monospacedDigit()).foregroundStyle(NexColor.textSoft)
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 34)
+                                .nexGlassCapsule()
+                                .padding(.vertical, 2)
+                                .accessibilityAddTraits(.isHeader)
+                            }
                         }
                     }
                 }
@@ -1136,6 +1289,52 @@ struct LibraryView: View {
             guard let id else { return }
             withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
         }
+        }
+    }
+
+    /// The games as cards, banners or rows.
+    @ViewBuilder private func games(_ list: [Game]) -> some View {
+        if layout == "list" {
+            LazyVStack(spacing: 10) {
+                ForEach(list) { game in
+                    GameRow(game: game, selected: selecting ? selection.contains(game.id) : nil)
+                        .focusRing(focusID == game.id)
+                        .id(game.id)
+                        .onTapGesture { tap(game) }
+                        .contextMenu { contextMenu(for: game) }
+                }
+            }
+        } else {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: gridMinimum), spacing: 14)], spacing: cardSize == .small ? 14 : 18) {
+                ForEach(list) { game in
+                    Group {
+                        if cardSize == .large {
+                            GameBanner(game: game, selected: selecting ? selection.contains(game.id) : nil)
+                        } else {
+                            GameCard(game: game, titleUnder: titleUnder && cardSize == .medium, small: cardSize == .small,
+                                     selected: selecting ? selection.contains(game.id) : nil)
+                        }
+                    }
+                    .focusRing(focusID == game.id)
+                    .id(game.id)
+                    .contentShape(Rectangle())
+                    .onTapGesture { tap(game) }
+                    .contextMenu { contextMenu(for: game) }
+                }
+            }
+        }
+    }
+
+    /// Filters to tap while searching.
+    @ViewBuilder private var searchSuggestions: some View {
+        if search.isEmpty {
+            ForEach(["status:playing", "is:unplayed", "is:favorite", "rating:4"], id: \.self) { text in
+                Label(text, systemImage: "line.3.horizontal.decrease.circle").searchCompletion(text)
+            }
+            ForEach(GameTags.all(store.games.filter(isVisible)).prefix(4), id: \.self) { tag in
+                let text = tag.contains(" ") ? "tag:\"\(tag)\"" : "tag:\(tag)"
+                Label(tag, systemImage: "tag.fill").searchCompletion(text)
+            }
         }
     }
 
@@ -1194,111 +1393,74 @@ struct LibraryView: View {
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    /// The last played game as a big card over its own blurred cover, with Resume and Details.
-    private func continueCard(_ game: Game) -> some View {
-        ZStack(alignment: .leading) {
-            CoverView(game: game)
-                .frame(maxWidth: .infinity)
-                .blur(radius: 28)
-                .opacity(0.7)
-                .frame(height: continueHeight)
-                .clipped()
-                .overlay(LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.65)], startPoint: .top, endPoint: .bottom))
-            HStack(alignment: .center, spacing: 16) {
-                CoverView(game: game)
-                    .frame(width: regular ? 150 : 104)
-                    .shadow(color: .black.opacity(0.5), radius: 10, y: 6)
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Continue Playing", systemImage: "clock.arrow.circlepath")
-                        .font(NexType.captionStrong)
-                        .foregroundStyle(.white.opacity(0.75))
-                    Text(game.name)
-                        .font(NexType.title(regular ? 26 : 20))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
-                    Text(continueLine(game))
-                        .font(NexType.caption)
-                        .foregroundStyle(.white.opacity(0.7))
-                        .lineLimit(1)
-                    HStack(spacing: 10) {
-                        Button {
-                            NexHaptics.press()
-                            play(game)
-                        } label: {
-                            Label("Resume", systemImage: "play.fill")
-                                .font(NexType.label.weight(.bold))
-                                .foregroundStyle(NexColor.onAccent)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 9)
-                                .background(NexColor.accentGradient, in: Capsule())
-                        }
-                        .buttonStyle(PressScaleStyle())
-                        Button { detail = game } label: {
-                            Image(systemName: "info")
-                                .font(.subheadline.weight(.bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 36, height: 36)
-                                .nexGlass(in: Circle(), interactive: true)
-                        }
-                        .buttonStyle(PressScaleStyle())
-                        .accessibilityLabel("Game page")
-                    }
-                    .padding(.top, 2)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(regular ? 22 : 16)
-        }
-        .frame(height: continueHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(game.tagColor ?? NexColor.stroke, lineWidth: 1))
-        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .focusRing(focusID == game.id)
-        .id(game.id)
-        .onTapGesture { detail = game }
-        .contextMenu { contextMenu(for: game) }
-    }
-
-    private var continueHeight: CGFloat { regular ? 230 : 176 }
-
-    private func continueLine(_ game: Game) -> String {
-        var parts = [game.engine.badge, formatHours(game.playSeconds)]
-        if let last = game.lastPlayed { parts.append(last.formatted(.relative(presentation: .named))) }
-        return parts.joined(separator: " · ")
-    }
-
     private var selectionBar: some View {
-        HStack {
-            Button("Cancel") { selecting = false; selection = [] }
-            Spacer()
+        let ids = Array(selection)
+        return HStack(spacing: 14) {
+            Button("Cancel") { endSelecting() }
+            Button(selection.count == visible.count ? "None" : "All") {
+                selection = selection.count == visible.count ? [] : Set(visible.map(\.id))
+            }
+            Spacer(minLength: 0)
+            Text("\(selection.count)").font(NexType.number).foregroundStyle(NexColor.textSoft)
+            Spacer(minLength: 0)
             Menu {
-                ForEach(collections.collections) { collection in
-                    Button(collection.name) { collections.add(Array(selection), to: collection.id) }
+                Menu {
+                    ForEach(GameStatus.allCases) { status in
+                        Button { apply(ids) { $0.setStatus(status) } } label: { Label(status.title, systemImage: status.symbol) }
+                    }
+                } label: { Label("Status", systemImage: "flag.fill") }
+                Menu {
+                    ForEach((1...5).reversed(), id: \.self) { stars in
+                        Button(String(repeating: "★", count: stars)) { apply(ids) { $0.rating = stars } }
+                    }
+                    Button("No Rating") { apply(ids) { $0.rating = nil } }
+                } label: { Label("Rating", systemImage: "star.fill") }
+                Button { tagging = TagRequest(ids: ids, tags: []) } label: { Label("Add Tags…", systemImage: "tag.fill") }
+                Button { apply(ids) { $0.isFavorite = true } } label: { Label("Favorite", systemImage: "heart.fill") }
+                Button { apply(ids) { $0.isFavorite = false } } label: { Label("Unfavorite", systemImage: "heart.slash") }
+                let handMade = collections.collections.filter { !$0.isSmart }
+                if !handMade.isEmpty {
+                    Menu {
+                        ForEach(handMade) { collection in
+                            Button(collection.name) {
+                                collections.add(ids, to: collection.id)
+                                endSelecting()
+                            }
+                        }
+                    } label: { Label("Add to Collection", systemImage: "folder.badge.plus") }
                 }
-            } label: { Label("Add to", systemImage: "folder.badge.plus") }
-                .disabled(selection.isEmpty || collections.collections.isEmpty)
-            Spacer()
+                Button {
+                    for id in ids { privacy.setHidden(id, true) }
+                    endSelecting()
+                } label: { Label("Hide", systemImage: "eye.slash") }
+            } label: { Label("Edit", systemImage: "slider.horizontal.3") }
+                .disabled(selection.isEmpty)
             Button(role: .destructive) {
                 pendingDelete = store.games.filter { selection.contains($0.id) }
-            } label: { Label("Delete (\(selection.count))", systemImage: "trash") }
+            } label: { Image(systemName: "trash").foregroundStyle(selection.isEmpty ? NexColor.textSoft : NexColor.danger) }
                 .disabled(selection.isEmpty)
+                .accessibilityLabel("Delete \(selection.count) games")
         }
         .font(NexType.label)
         .padding(.horizontal, 18)
-        .padding(.vertical, 12)
+        .padding(.vertical, 14)
         .nexGlass(in: RoundedRectangle(cornerRadius: NexMetrics.cornerL, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
+    }
+
+    /// One change to every selected game, then selecting ends.
+    private func apply(_ ids: [UUID], _ change: (inout Game) -> Void) {
+        for id in ids { store.mutate(id, change) }
+        NexHaptics.success()
+        endSelecting()
     }
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .navigationBarLeading) {
             if hasHiddenContent {
-                Button {
-                    if privacy.isUnlocked { privacy.lock() } else { Task { await privacy.unlock() } }
-                } label: { Image(systemName: privacy.isUnlocked ? "lock.open" : "lock") }
+                Button { toggleLock() } label: { Image(systemName: privacy.isUnlocked ? "lock.open" : "lock") }
                     .accessibilityLabel(privacy.isUnlocked ? "Hide hidden games" : "Show hidden games")
             }
         }
@@ -1307,13 +1469,21 @@ struct LibraryView: View {
                 Picker("Sort", selection: $sortRaw) {
                     ForEach(LibrarySortOrder.allCases) { Text($0.title).tag($0.rawValue) }
                 }
+                .pickerStyle(.menu)
                 Picker("Layout", selection: $layout) {
                     Label("Grid", systemImage: "square.grid.2x2").tag("grid")
                     Label("List", systemImage: "list.bullet").tag("list")
                 }
-                Button { selecting = true; selection = [] } label: { Label("Select", systemImage: "checkmark.circle") }
+                Picker("Card Size", selection: $cardSizeRaw) {
+                    ForEach(LibraryCardSize.allCases) { Label($0.title, systemImage: $0.symbol).tag($0.rawValue) }
+                }
+                .pickerStyle(.menu)
+                Picker("Group By", selection: $groupingRaw) {
+                    ForEach(LibraryGrouping.allCases) { Label($0.title, systemImage: $0.symbol).tag($0.rawValue) }
+                }
+                .pickerStyle(.menu)
                 Divider()
-                Button { showStats = true } label: { Label("Play Stats", systemImage: "chart.bar.fill") }
+                Button { selecting = true; selection = [] } label: { Label("Select", systemImage: "checkmark.circle") }
                 Button { surprise() } label: { Label("Surprise Me", systemImage: "dice.fill") }
                     .disabled(store.games.isEmpty)
             } label: { Image(systemName: "arrow.up.arrow.down") }
@@ -1326,7 +1496,7 @@ struct LibraryView: View {
             Image(systemName: "gamecontroller.fill")
                 .font(.system(size: 54))
                 .foregroundStyle(NexColor.accentSoft)
-            Text("No games yet").font(NexType.display(26)).foregroundStyle(NexColor.text)
+            Text("No games yet").nexDisplay(26).foregroundStyle(NexColor.text)
             Text("Add a game as a ZIP, 7z or RAR archive (split parts too: pick them all), an .exe, or a folder. NexPlay plays RPG Maker XP to MZ and 2000/2003, Ren'Py, Godot, Flash, Twine, Construct, TyranoBuilder, other HTML5 games and Windows games. Tip: open an archive from the Files app with NexPlay.")
                 .font(NexType.body)
                 .multilineTextAlignment(.center)
@@ -1382,7 +1552,7 @@ struct LibraryView: View {
             ForEach(GameStatus.allCases) { status in
                 Button {
                     NexHaptics.selection()
-                    store.mutate(game.id) { $0.status = status }
+                    store.mutate(game.id) { $0.setStatus(status) }
                 } label: {
                     if game.playStatus == status {
                         Label(status.title, systemImage: "checkmark")
@@ -1392,9 +1562,25 @@ struct LibraryView: View {
                 }
             }
         } label: { Label("Status: \(game.playStatus.title)", systemImage: game.playStatus.symbol) }
-        if !collections.collections.isEmpty {
+        Menu {
+            ForEach((1...5).reversed(), id: \.self) { stars in
+                Button {
+                    store.mutate(game.id) { $0.rating = stars }
+                } label: {
+                    if game.rating == stars {
+                        Label(String(repeating: "★", count: stars), systemImage: "checkmark")
+                    } else {
+                        Text(String(repeating: "★", count: stars))
+                    }
+                }
+            }
+            if game.rating != nil { Button("Clear Rating") { store.mutate(game.id) { $0.rating = nil } } }
+        } label: { Label("Rating", systemImage: "star") }
+        Button { tagging = TagRequest(ids: [game.id], tags: game.tags ?? []) } label: { Label("Tags…", systemImage: "tag") }
+        let handMade = collections.collections.filter { !$0.isSmart }
+        if !handMade.isEmpty {
             Menu {
-                ForEach(collections.collections) { collection in
+                ForEach(handMade) { collection in
                     Button {
                         collections.toggle(game.id, in: collection.id)
                     } label: {
@@ -1422,7 +1608,10 @@ struct LibraryView: View {
             try? await Task.sleep(nanoseconds: 450_000_000)
             if let open = detail, games.contains(where: { $0.id == open.id }) { detail = nil }
             for game in games {
+                // A hidden game leaves nothing in the play journal.
+                if privacy.isHidden(game.id) || hiddenCollectionGames.contains(game.id) { PlayJournal.shared.forget(game.id) }
                 await store.delete(game)
+                MacroStore.delete(game.id)
                 collections.forget(game.id)
                 privacy.setHidden(game.id, false)
                 LayoutStore.delete(for: game.id)
@@ -1496,7 +1685,7 @@ struct CollectionsManagerView: View {
                             Text(collection.name)
                             if collection.isHidden { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary) }
                             Spacer()
-                            Text("\(collection.gameIDs.count)").foregroundStyle(.secondary)
+                            Text(collection.rule ?? "\(collection.gameIDs.count)").foregroundStyle(.secondary).lineLimit(1)
                         }
                         .contextMenu {
                             Button("Rename") { renameText = collection.name; renaming = collection }
@@ -1518,7 +1707,7 @@ struct CollectionsManagerView: View {
                     }
                     .onMove { collections.move(from: $0, to: $1) }
                 } footer: {
-                    Text("Long-press a collection to rename, recolor, hide or delete it. Drag to reorder. Deleting a collection keeps its games.")
+                    Text("Long-press a collection to rename, recolor, hide or delete it. Drag to reorder. Deleting a collection keeps its games. A collection that fills itself: search in the library, then Save as Collection.")
                 }
             }
             .environment(\.editMode, .constant(.active))

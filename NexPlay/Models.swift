@@ -200,6 +200,16 @@ struct Game: Identifiable, Codable, Hashable {
     /// 7.12.0: arguments, environment and language for the game's runtime.
     var runOptions: RunOptions?
 
+    // 11.0.0: all optional, so old libraries still load.
+    /// 1...5 stars; nil = not rated.
+    var rating: Int?
+    /// The player's own tags.
+    var tags: [String]?
+    /// The game page's checklist.
+    var todo: [GameTodo]?
+    /// When the game was marked as completed.
+    var completedAt: Date?
+
     /// The hostname used in nexplay://<host>/ URLs. Unique per game, so every game has its own web storage.
     var host: String { id.uuidString.lowercased() }
 
@@ -214,6 +224,13 @@ struct Game: Identifiable, Codable, Hashable {
         }
         return false
     }
+}
+
+/// One line of a game's checklist.
+struct GameTodo: Codable, Identifiable, Hashable {
+    var id: UUID = UUID()
+    var text: String
+    var done: Bool = false
 }
 
 /// How an RPG Maker game fills a screen whose shape differs from the game's.
@@ -331,6 +348,14 @@ enum GameColor: String, CaseIterable, Identifiable {
 
 extension Game {
     var playStatus: GameStatus { status ?? .backlog }
+
+    /// Changes the status and remembers when the game was completed.
+    mutating func setStatus(_ new: GameStatus) {
+        if new == .completed && playStatus != .completed { completedAt = Date() }
+        if new != .completed { completedAt = nil }
+        status = new
+    }
+
     /// Added in the last week and never started: the card shows "NEW".
     var isNew: Bool { playCount == 0 && lastPlayed == nil && Date().timeIntervalSince(addedAt) < 7 * 86_400 }
     var tagColor: Color? { colorTag.flatMap { GameColor(rawValue: $0) }?.color }

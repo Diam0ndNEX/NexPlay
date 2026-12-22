@@ -1,0 +1,171 @@
+import Foundation
+
+// Checks for NexPlay/Core (run by tools/ci/check.sh and the build's check job).
+var failures = 0
+var passed = 0
+func check(_ ok: Bool, _ what: String, line: Int = #line) {
+    if ok { passed += 1 } else { failures += 1; print("FAIL line \(line): \(what)") }
+}
+
+var cal = Calendar(identifier: .gregorian)
+cal.timeZone = TimeZone(identifier: "Europe/Vienna")!
+cal.firstWeekday = 2
+func day(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date {
+    cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+}
+let a = UUID(), b = UUID()
+func s(_ g: UUID, _ start: Date, _ seconds: Double) -> PlaySession {
+    PlaySession(gameID: g, name: g == a ? "A" : "B", engine: "web", start: start, seconds: seconds)
+}
+let now = day(2026, 12, 22, 18)
+
+// joining
+let pieces = [s(a, day(2026, 12, 22, 10), 600), s(a, day(2026, 12, 22, 10, 12), 600), s(b, day(2026, 12, 22, 10, 23), 60),
+              s(a, day(2026, 12, 22, 12), 60)]
+let joined = JournalMath.joined(pieces.shuffled())
+check(joined.count == 3, "joined \(joined.count)")
+check(joined[0].seconds == 1200, "gap isn't counted")
+check(JournalMath.joined([s(a, now, .nan), s(a, now, -5), s(a, now, 0)]).isEmpty, "bad pieces dropped")
+
+// midnight split
+let split = JournalMath.perDay([s(a, day(2026, 12, 21, 23), 7200)], calendar: cal)
+check(split[day(2026, 12, 21)] == 3600 && split[day(2026, 12, 22)] == 3600, "midnight split")
+// daylight saving days (23 and 25 hours) add up
+for d in [day(2026, 3, 28, 12), day(2026, 10, 24, 12)] {
+    let sum = JournalMath.perDay([s(a, d, 172_800)], calendar: cal).values.reduce(0, +)
+    check(abs(sum - 172_800) < 1, "dst sum")
+}
+
+// streaks
+var per: [Date: Double] = [:]
+for d in 18...21 { per[day(2026, 12, d)] = 600 }
+for d in 1...6 { per[day(2026, 12, d)] = 600 }
+check(JournalMath.streak(perDay: per, now: now, calendar: cal) == (4, 6), "today not played yet keeps the streak")
+per[day(2026, 12, 22)] = 30
+check(JournalMath.streak(perDay: per, now: now, calendar: cal).current == 4, "30 s isn't a day")
+per[day(2026, 12, 22)] = 90
+check(JournalMath.streak(perDay: per, now: now, calendar: cal).current == 5, "today counts")
+check(JournalMath.streak(perDay: per, now: day(2026, 12, 25), calendar: cal).current == 0, "broken")
+check(JournalMath.streak(perDay: [:], now: now, calendar: cal) == (0, 0), "empty")
+
+// days, heat
+let week = JournalMath.lastDays(7, perDay: per, now: now, calendar: cal)
+check(week.count == 7 && week.last?.date == day(2026, 12, 22) && week.first?.date == day(2026, 12, 16), "last 7 days")
+let heat = JournalMath.heatWeeks(3, perDay: per, now: now, calendar: cal)
+check(heat.count == 3 && heat.allSatisfy { $0.count == 7 }, "heat size")
+check(heat[2][0]?.date == day(2026, 12, 21) && heat[2][1]?.seconds == 90 && heat[2][2] == nil, "week starts Monday, future empty")
+check([0, 59, 60, 1800, 3600, 10800].map { JournalMath.heat($0) } == [0, 0, 1, 2, 3, 4], "heat levels")
+
+// ranges, shares, hours
+let many = [s(a, day(2026, 12, 20), 100), s(b, day(2026, 11, 30), 500), s(b, day(2025, 1, 1), 50)]
+check(JournalMath.within(many, range: .week, now: now, calendar: cal).count == 1, "week")
+check(JournalMath.within(many, range: .month, now: now, calendar: cal).count == 2, "month")
+check(JournalMath.within(many, range: .all, now: now, calendar: cal).count == 3, "all")
+let shares = JournalMath.shares(many)
+check(shares.first?.id == b && shares.first?.seconds == 550 && shares.first?.sessions == 2, "shares")
+let hours = JournalMath.perHour([s(a, day(2026, 12, 20, 9, 30), 3600)], calendar: cal)
+check(hours[9] == 1800 && hours[10] == 1800, "per hour")
+
+// search
+let kp = SearchFields(title: "Karryn's Prison", developer: "Remtairy", engine: ["MV", "RPG Maker MV"], status: "Playing",
+                      tags: ["visual novel", "RPG"], notes: "", rating: 4, flags: ["favorite", "played"])
+let pk = SearchFields(title: "Pokémon Clone", engine: ["Ace", "RPG Maker VX Ace"], status: "On Hold", flags: ["unplayed", "new"])
+func q(_ t: String, _ f: SearchFields) -> Bool { SearchQuery(t).matches(f) }
+check(q("prison", kp) && q("KARRYN remtairy", kp) && !q("prison godot", kp), "words")
+check(q("pokemon", pk), "accents")
+check(q("engine:mv", kp) && !q("engine:mz", kp) && q("engine:ace", pk) && q("engine:rpgmaker", pk), "engine")
+check(q("status:onhold", pk) && q("status:hold", pk) == false && q("status:play", kp), "status")
+check(q("tag:\"visual novel\"", kp) && q("tag:rpg", kp) && !q("tag:rpg", pk), "tag")
+check(q("rating:4", kp) && !q("rating:5", kp) && !q("stars:1", pk), "rating")
+check(q("is:fav", kp) && q("is:unplayed", pk) && !q("is:new", kp), "flags")
+check(!q("-prison", kp) && q("-prison", pk) && q("-is:favorite", pk), "excluded")
+check(q("status:", kp) && q("", kp) && q("   ", kp), "half-typed filters keep the list")
+check(q("maker: ", kp) == false, "a colon in a word")
+
+// fuzzy
+check(FuzzyMatch.score("kpr", in: "Karryn's Prison") != nil, "initials")
+check(FuzzyMatch.score("xyz", in: "Karryn's Prison") == nil, "no match")
+check((FuzzyMatch.score("play", in: "Play Stats") ?? 0) > (FuzzyMatch.score("play", in: "Continue Playing Card") ?? 0), "prefix wins")
+check(FuzzyMatch.score("aaa", in: "a long sentence that has letters and more of a") == nil, "scattered letters")
+
+// trophies
+var facts = TrophyFacts()
+check(TrophyRules.all(facts).allSatisfy { !$0.isUnlocked && $0.fraction == 0 }, "nothing at the start")
+facts.hours = 10.04; facts.started = 1
+let unlocked = Set(TrophyRules.all(facts).filter(\.isUnlocked).map(\.id))
+check(unlocked == ["first", "hours10"], "\(unlocked)")
+check(Set(TrophyRules.all(facts).map(\.id)).count == TrophyRules.all(facts).count, "unique ids")
+check(TrophyRules.all(facts).first { $0.id == "hours50" }?.progressText == "10 / 50", "progress text")
+
+// macros
+var r = MacroRecorder()
+r.add(keyCode: 13, down: false, time: 5)          // released before anything was pressed
+r.add(keyCode: 90, down: true, time: 10)
+r.add(keyCode: 90, down: true, time: 10.1)        // repeat
+r.add(keyCode: 90, down: false, time: 10.5)
+r.add(keyCode: 37, down: true, time: 11)
+let steps = r.finish(time: 12)
+check(steps.count == 4 && steps[0].at == 0 && steps[3].keyCode == 37 && !steps[3].down && abs(steps[3].at - 2) < 0.001, "macro \(steps)")
+var none = MacroRecorder()
+check(none.finish(time: 3).isEmpty, "empty macro")
+let macro = GameMacro(name: "m", steps: steps)
+check(macro.presses == 2 && abs(macro.duration - 2) < 0.001, "macro numbers")
+check((try? JSONDecoder().decode(GameMacro.self, from: JSONEncoder().encode(macro))) == macro, "macro round trip")
+
+// save lists (made with lz-string 1.5.0's compressToBase64: tools/tests/logic/lz.json)
+let lz = try! JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: "tools/tests/logic/lz.json"))) as! [[String]]
+for pair in lz { check(LZString.decompressFromBase64(pair[1]) == pair[0], "lz-string \(pair[0].prefix(30))") }
+check(LZString.decompressFromBase64("not base64 !") == nil && LZString.decompressFromBase64("") == nil, "lz-string garbage")
+for length in 1..<200 { _ = LZString.decompressFromBase64(String(lz.last![1].prefix(length))) }   // cut files must not crash
+let slots = SaveReader.slots(json: "[null,{\"title\":\"Demo\",\"playtime\":\"01:02:03\",\"timestamp\":1700000000000,\"characters\":[[\"a\",0],[\"b\",1]]}]")
+check(slots.count == 1 && slots[1]?.playtime == "01:02:03" && slots[1]?.party == 2, "slots")
+check(SaveReader.mzDeflate(Data("x\u{9C}abcdefgh".utf8)) == Data("abcd".utf8), "mz wrapper")
+
+// paths: the new lookup against the old one
+let fm = FileManager.default
+let base = PathResolver.realPath(fm.temporaryDirectory.path)! + "/nexpaths-\(UUID().uuidString)"
+let game = base + "/game"
+for dir in ["www/img/Pictures", "www/data", "www/save", "caf\u{E9}", "big"] { try! fm.createDirectory(atPath: game + "/" + dir, withIntermediateDirectories: true) }
+for file in ["www/index.html", "www/img/Pictures/Hero_A.png", "www/data/Map001.json", "caf\u{E9}/x.txt"] { fm.createFile(atPath: game + "/" + file, contents: Data("x".utf8)) }
+fm.createFile(atPath: base + "/secret.txt", contents: Data())
+try! fm.createSymbolicLink(atPath: game + "/out", withDestinationPath: base)
+try! fm.createSymbolicLink(atPath: game + "/in", withDestinationPath: game + "/www")
+func old(_ urlPath: String, _ rootPath: String) -> String? {
+    var path = rootPath
+    for part in urlPath.split(whereSeparator: { $0 == "/" || $0 == "\\" }).map(String.init) {
+        if part == "." || part == ".." { return nil }
+        var next = (path as NSString).appendingPathComponent(part)
+        if !fm.fileExists(atPath: next), let names = try? fm.contentsOfDirectory(atPath: path) {
+            let wanted = part.precomposedStringWithCanonicalMapping
+            if let match = names.first(where: { $0.caseInsensitiveCompare(part) == .orderedSame })
+                ?? names.first(where: { $0.precomposedStringWithCanonicalMapping.caseInsensitiveCompare(wanted) == .orderedSame }) {
+                next = (path as NSString).appendingPathComponent(match)
+            }
+        }
+        if fm.fileExists(atPath: next) {
+            guard let real = PathResolver.realPath(next), real == rootPath || real.hasPrefix(rootPath + "/") else { return nil }
+        }
+        path = next
+    }
+    return path
+}
+let resolver = PathResolver(root: game)
+let asks = ["", "/", "/www/index.html", "/WWW/Index.HTML", "/www/img/pictures/hero_a.PNG", "\\www\\IMG\\Pictures\\hero_a.png", "/www/data/missing.json",
+            "/www/new/folder/file.txt", "/../secret.txt", "/www/../../secret.txt", "/out/secret.txt", "/out", "/OUT/secret.txt", "/in/index.html", "/in/data/map001.json",
+            "/cafe\u{301}/X.txt", "/CAF\u{C9}/x.txt", "/www/./index.html", "/www//index.html", "/www/save"]
+for round in 1...2 { for ask in asks { check(resolver.resolve(ask) == old(ask, game), "path \(ask) round \(round): \(resolver.resolve(ask) ?? "nil") / \(old(ask, game) ?? "nil")") } }
+fm.createFile(atPath: game + "/www/data/Late.json", contents: Data())
+check(resolver.resolve("/www/data/late.json")?.hasSuffix("Late.json") == true, "a new file is found without a reset")
+try! fm.removeItem(atPath: game + "/www/img")
+resolver.reset()
+check(resolver.resolve("/www/IMG/Pictures/hero_a.png") == old("/www/IMG/Pictures/hero_a.png", game), "after a delete")
+for i in 0..<15_000 { fm.createFile(atPath: game + "/big/Pose_\(i).png", contents: nil) }
+func time(_ n: Int, _ body: (Int) -> Void) -> Double { let t = Date(); for i in 0..<n { body(i) }; return Date().timeIntervalSince(t) / Double(n) * 1e6 }
+_ = resolver.resolve("/big/x")
+print(String(format: "path lookup, 15 000 files, other capitals: %.0f µs before, %.1f µs now; right capitals: %.1f µs before, %.1f µs now",
+             time(40) { _ = old("/big/pose_\($0 * 300).png", game) }, time(4000) { _ = resolver.resolve("/big/pose_\($0).png") },
+             time(4000) { _ = old("/big/Pose_\($0).png", game) }, time(4000) { _ = resolver.resolve("/big/Pose_\($0).png") }))
+try? fm.removeItem(atPath: base)
+
+print("\(passed) checks passed, \(failures) failed")
+exit(failures == 0 ? 0 : 1)

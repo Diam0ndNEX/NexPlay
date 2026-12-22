@@ -29,7 +29,7 @@ final class LoadingScreenView: UIView {
     private let icon = UIImageView()
     private let titleLabel = UILabel()
     private let stageLabel = UILabel()
-    private let spinner = UIActivityIndicatorView(style: .large)
+    private let spinner = UIActivityIndicatorView(style: .medium)
     private let detailLabel = UILabel()
     private let logView = UITextView()
     private let logButton = UIButton(type: .system)
@@ -37,17 +37,26 @@ final class LoadingScreenView: UIView {
     private let cancelButton = UIButton(type: .system)
     private var logLines: [String] = []
     private var logOpen = false
+    /// 11.0.0: while loading the game's art fills the screen and the text sits at the bottom left; an error is a card.
+    private let shade = CAGradientLayer()
+    private var loadingLayout: [NSLayoutConstraint] = []
+    private var errorLayout: [NSLayoutConstraint] = []
     private(set) var isShowingError = false
 
     init(gameName: String, art image: UIImage?) {
         super.init(frame: .zero)
-        backgroundColor = .black
+        // Without a cover: a dim violet instead of plain black behind the text.
+        backgroundColor = image == nil ? UIColor(red: 0.17, green: 0.10, blue: 0.34, alpha: 1) : .black
 
         art.image = image
         art.contentMode = .scaleAspectFill
         art.clipsToBounds = true
-        art.alpha = 0.55
+        art.layer.magnificationFilter = (image?.size.width ?? 600) < 240 ? .nearest : .linear
         addSubview(art)
+        shade.colors = [UIColor.black.withAlphaComponent(0.15).cgColor, UIColor.black.withAlphaComponent(0.35).cgColor,
+                        UIColor.black.withAlphaComponent(0.92).cgColor]
+        shade.locations = [0, 0.45, 1]
+        layer.addSublayer(shade)
         addSubview(blur)
 
         icon.tintColor = UIColor(red: 0.62, green: 0.48, blue: 1, alpha: 1)
@@ -56,7 +65,9 @@ final class LoadingScreenView: UIView {
         icon.heightAnchor.constraint(equalToConstant: 44).isActive = true
 
         titleLabel.text = gameName
-        titleLabel.font = NexFont.ui(22, weight: .bold)
+        titleLabel.font = .systemFont(ofSize: 32, weight: .heavy).rounded
+        titleLabel.adjustsFontSizeToFitWidth = true
+        titleLabel.minimumScaleFactor = 0.6
         titleLabel.textColor = .white
         titleLabel.numberOfLines = 2
         titleLabel.textAlignment = .center
@@ -100,20 +111,20 @@ final class LoadingScreenView: UIView {
         card.axis = .vertical
         card.alignment = .fill
         card.spacing = 14
-        for view in [icon, titleLabel, stageLabel, spinner, detailLabel, logButton, logView, actionsStack, cancelButton] as [UIView] {
+        let stageRow = UIStackView(arrangedSubviews: [spinner, stageLabel])
+        stageRow.spacing = 10
+        stageRow.alignment = .center
+        spinner.setContentHuggingPriority(.required, for: .horizontal)
+        for view in [icon, titleLabel, stageRow, detailLabel, logButton, logView, actionsStack, cancelButton] as [UIView] {
             card.addArrangedSubview(view)
         }
         card.layoutMargins = UIEdgeInsets(top: 22, left: 20, bottom: 18, right: 20)
         card.isLayoutMarginsRelativeArrangement = true
-        card.backgroundColor = UIColor(white: 0.08, alpha: 0.82)
         card.layer.cornerRadius = 26
-        card.layer.borderWidth = 1
         card.layer.borderColor = UIColor(white: 1, alpha: 0.12).cgColor
         card.translatesAutoresizingMaskIntoConstraints = false
         addSubview(card)
         NSLayoutConstraint.activate([
-            card.centerXAnchor.constraint(equalTo: safeAreaLayoutGuide.centerXAnchor),
-            card.centerYAnchor.constraint(equalTo: safeAreaLayoutGuide.centerYAnchor),
             card.widthAnchor.constraint(lessThanOrEqualToConstant: 460),
             card.leadingAnchor.constraint(greaterThanOrEqualTo: safeAreaLayoutGuide.leadingAnchor, constant: 20),
             card.trailingAnchor.constraint(lessThanOrEqualTo: safeAreaLayoutGuide.trailingAnchor, constant: -20),
@@ -123,6 +134,24 @@ final class LoadingScreenView: UIView {
         let wide = card.widthAnchor.constraint(equalToConstant: 460)
         wide.priority = .defaultLow
         wide.isActive = true
+        errorLayout = [card.centerXAnchor.constraint(equalTo: safeAreaLayoutGuide.centerXAnchor),
+                       card.centerYAnchor.constraint(equalTo: safeAreaLayoutGuide.centerYAnchor)]
+        loadingLayout = [card.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 20),
+                         card.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -12)]
+        arrange(asError: false)
+    }
+
+    private func arrange(asError: Bool) {
+        NSLayoutConstraint.deactivate(asError ? loadingLayout : errorLayout)
+        NSLayoutConstraint.activate(asError ? errorLayout : loadingLayout)
+        blur.isHidden = !asError
+        shade.isHidden = asError
+        card.backgroundColor = asError ? UIColor(white: 0.08, alpha: 0.82) : .clear
+        card.layer.borderWidth = asError ? 1 : 0
+        let side: NSTextAlignment = asError ? .center : .left
+        titleLabel.textAlignment = side
+        stageLabel.textAlignment = side
+        for button in [logButton, cancelButton] { button.contentHorizontalAlignment = asError ? .center : .leading }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -131,6 +160,10 @@ final class LoadingScreenView: UIView {
         super.layoutSubviews()
         art.frame = bounds
         blur.frame = bounds
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        shade.frame = bounds
+        CATransaction.commit()
     }
 
     func setStage(_ text: String) {
@@ -169,6 +202,7 @@ final class LoadingScreenView: UIView {
     /// Turns the loading screen into an error card.
     func showError(what: String, why: String?, actions: [LoadingAction]) {
         isShowingError = true
+        arrange(asError: true)
         spinner.stopAnimating()
         spinner.isHidden = true
         icon.image = UIImage(systemName: "exclamationmark.triangle.fill")
@@ -205,6 +239,7 @@ final class LoadingScreenView: UIView {
     /// Back to loading (after a retry).
     func resetToLoading(_ stage: String) {
         isShowingError = false
+        arrange(asError: false)
         icon.isHidden = true
         spinner.isHidden = false
         spinner.startAnimating()
@@ -214,6 +249,10 @@ final class LoadingScreenView: UIView {
         actionsStack.isHidden = true
         cancelButton.setTitle("Cancel", for: .normal)
     }
+}
+
+private extension UIFont {
+    var rounded: UIFont { fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: pointSize) } ?? self }
 }
 
 /// Crash-safe launch: which game NexPlay was starting, and which games crashed at start before.

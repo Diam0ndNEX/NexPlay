@@ -6,16 +6,14 @@ import UIKit
 enum AppIconImage {
     static let image: UIImage? = {
         let info = Bundle.main.infoDictionary
-        if let icons = info?["CFBundleIcons"] as? [String: Any],
-           let primary = icons["CFBundlePrimaryIcon"] as? [String: Any] {
-            if let files = primary["CFBundleIconFiles"] as? [String] {
-                for name in files.reversed() {
-                    if let found = UIImage(named: name) { return found }
-                }
+        // An iPad lists its icons under its own key.
+        for key in ["CFBundleIcons", "CFBundleIcons~ipad"] {
+            guard let icons = info?[key] as? [String: Any] else { continue }
+            guard let primary = icons["CFBundlePrimaryIcon"] as? [String: Any] else { continue }
+            for name in (primary["CFBundleIconFiles"] as? [String] ?? []).reversed() {
+                if let found = UIImage(named: name) { return found }
             }
-            if let name = primary["CFBundleIconName"] as? String, let found = UIImage(named: name) {
-                return found
-            }
+            if let name = primary["CFBundleIconName"] as? String, let found = UIImage(named: name) { return found }
         }
         return UIImage(named: "AppIcon")
     }()

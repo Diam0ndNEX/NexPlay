@@ -11,6 +11,17 @@ import SwiftUI
 struct NexMenuTab: Identifiable, Hashable {
     let id: String
     let title: String
+
+    /// 11.0.0: the tab's picture, from its id (every engine's menu uses the same four).
+    var symbol: String? {
+        switch id {
+        case "game": return "gamecontroller.fill"
+        case "display": return "sparkles.tv.fill"
+        case "controls": return "dpad.fill"
+        case "tools": return "wand.and.stars"
+        default: return nil
+        }
+    }
 }
 
 /// One answer of a question.
@@ -83,6 +94,9 @@ struct NexInGameMenu<Content: View>: View {
     let content: () -> Content
 
     @State private var shown = false
+    /// 11.0.0: the colour of the game's own art; the engine's until it is known.
+    @State private var artTint: Color?
+    private var light: Color { artTint ?? tint }
     /// 10.0.0: where the finger dragged the panel (to close it) and which way the content moves on a tab change.
     @State private var drag: CGSize = .zero
     @State private var forward = true
@@ -230,10 +244,9 @@ struct NexInGameMenu<Content: View>: View {
             .contentShape(Rectangle())
             .gesture(closeDrag(wide: wide))
             if question == nil && back == nil && tabs.count > 1 {
-                tabBar.padding(.horizontal, 14).padding(.bottom, 10)
+                tabBar.padding(.horizontal, 14).padding(.bottom, 12)
                     .gesture(tabSwipe)
             }
-            Rectangle().fill(NexColor.stroke.opacity(0.8)).frame(height: 1)
             ZStack {
                 scroller
                     .id(contentKey)
@@ -244,13 +257,22 @@ struct NexInGameMenu<Content: View>: View {
             .clipped()
             .nexAnimation(NexMotion.snappy, value: contentKey)
         }
-        .background(NexColor.panel.opacity(0.97), in: shape)
-        .overlay(alignment: .top) {
-            // The engine's light along the top edge.
-            LinearGradient(colors: [tint.opacity(0.24), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 96)
-                .allowsHitTesting(false)
+        // 11.0.0: the game's art behind the header, fading into the panel.
+        .background(alignment: .top) {
+            if let game = NexPlaySession.game {
+                GameArtFill(game: game)
+                    .frame(height: 210)
+                    .blur(radius: 14, opaque: true)
+                    .overlay {
+                        LinearGradient(stops: [.init(color: NexColor.panel.opacity(0.45), location: 0), .init(color: NexColor.panel.opacity(0.82), location: 0.55),
+                                               .init(color: NexColor.panel, location: 1)], startPoint: .top, endPoint: .bottom)
+                    }
+            } else {
+                LinearGradient(colors: [light.opacity(0.24), .clear], startPoint: .top, endPoint: .bottom).frame(height: 96)
+            }
         }
+        .background(NexColor.panel.opacity(0.97), in: shape)
+        .modifier(ArtTintReader(game: NexPlaySession.game, tint: $artTint))
         .clipShape(shape)
         .overlay(shape.strokeBorder(NexColor.stroke, lineWidth: 1))
         .overlay(alignment: .bottom) { statusCapsule }
@@ -325,15 +347,24 @@ struct NexInGameMenu<Content: View>: View {
                 .buttonStyle(NexGlassIconButtonStyle(size: 36))
                 .accessibilityLabel("Back")
             } else {
-                Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(tint.gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .accessibilityHidden(true)
+                Group {
+                    if let game = NexPlaySession.game {
+                        GameArtFill(game: game)
+                    } else {
+                        Image(systemName: symbol)
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(tint.gradient)
+                    }
+                }
+                .frame(width: 54, height: 54)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
+                .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
-                NexMenuEyebrow(text: back == nil || question != nil ? eyebrow : title, tint: tint)
+                NexMenuEyebrow(text: back == nil || question != nil ? eyebrow : title, tint: NexColor.textSoft)
                 Text(question != nil ? title : (pageTitle ?? title))
                     .font(NexType.title(pad ? 22 : 19))
                     .lineLimit(2)
@@ -365,13 +396,16 @@ struct NexInGameMenu<Content: View>: View {
                     NexHaptics.selection()
                     NexMotion.run(NexMotion.snappy) { tab = item.id }
                 } label: {
-                    Text(item.title)
-                        .font(NexType.label)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                    VStack(spacing: 3) {
+                        if let icon = item.symbol { Image(systemName: icon).font(.system(size: 15, weight: .semibold)) }
+                        Text(item.title)
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
                         .foregroundStyle(selected ? NexColor.onAccent : NexColor.textSoft)
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .padding(.horizontal, 6)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .background {
                             if selected {
                                 Capsule().fill(NexColor.accent).matchedGeometryEffect(id: "tab", in: tabSpace)
@@ -502,8 +536,13 @@ struct NexMenuGrabber: View {
 @MainActor
 enum NexPlaySession {
     static var started: Date?
+    /// 11.0.0: the running game, so every engine's menu can wear its art and colour.
+    static var game: Game?
 
-    static func begin() { started = Date() }
+    static func begin(_ running: Game) {
+        started = Date()
+        game = running
+    }
 }
 
 /// 10.0.0: the status bar is hidden in games, so the menu shows the time, the battery and how long this session has run.
@@ -626,9 +665,10 @@ private struct NexMenuTitles: View {
         HStack(spacing: 12) {
             if let symbol {
                 Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(tint == NexColor.text ? NexColor.accentSoft : tint)
-                    .frame(width: 22)
+                    .frame(width: 30, height: 30)
+                    .background((tint == NexColor.text ? NexColor.accent : tint).opacity(0.2), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(NexType.label).foregroundStyle(tint).fixedSize(horizontal: false, vertical: true)

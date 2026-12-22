@@ -15,8 +15,11 @@ DEST=vendor/bcd-engine
 # calls engine functions an older engine lacks (frame generation, present-fx...) and the link fails. Only a release of
 # tools/windows/runtime.version is used; without one the app is built without the engine, with a warning.
 WANT=$(tr -d ' \n' < tools/windows/runtime.version)
-TAG=$(gh release list --repo "$REPO" --limit 100 --json tagName,isDraft \
-  --jq "[.[] | select(.isDraft | not) | .tagName | select(startswith(\"windows-engine-$WANT-\"))][0] // \"\"" || true)
+# 11.0.0: asked for by tag name. The list of the newest 100 releases loses the engine once 100 app builds follow it, and
+# the app would then quietly be built without Windows games.
+TAG=$(gh api "repos/$REPO/git/matching-refs/tags/windows-engine-$WANT-" --paginate --jq '.[].ref' 2>/dev/null \
+  | sed 's|^refs/tags/||' | sort -t- -k4 -V | tail -1 || true)
+if [ -n "$TAG" ] && [ "$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.draft' 2>/dev/null || echo true)" != "false" ]; then TAG=""; fi
 if [ -z "$TAG" ]; then
   echo "::warning::No windows-engine release for BCD $WANT yet, so this build has no Windows games. Run the \"Build Windows runtime\" workflow, then build again."
   exit 0

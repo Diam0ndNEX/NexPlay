@@ -1,5 +1,6 @@
 import SwiftUI
 
+// 11.0.0: new slides and look.
 // 7.6.0 (SPEC-7.0-review D4): one welcome flow for NexPlay 7: three slides, then Setup Center. Skippable, shown once,
 // and re-openable from Settings > Advanced > Welcome Tour.
 
@@ -17,22 +18,23 @@ struct OnboardingView: View {
         let symbol: String
         let color: Color
         let title: String
-        let lines: [String]
+        let lines: [(symbol: String, text: String)]
     }
 
+    // 11.0.0: rewritten for the app as it is now.
     private let slides: [Slide] = [
-        Slide(symbol: "house.fill", color: .indigo, title: "Welcome to NexPlay 7",
-              lines: ["Home shows what you played last, favorites, new games and anything that needs setup.",
-                      "Library has every game, with filters like Ready to Play.",
-                      "The + button adds files, folders, a whole folder of games, or a download link."]),
-        Slide(symbol: "pc", color: .blue, title: "Windows Games",
-              lines: ["NexPlay can run Windows games through Wine and FEX, with JIT built in.",
-                      "Each game page says how it runs and lets you vote Works, Playable or Broken.",
-                      "RPG Maker 2000/2003 runs natively with EasyRPG."]),
-        Slide(symbol: "gamecontroller.fill", color: .purple, title: "Play Your Way",
-              lines: ["Game Panel: saves, speed, sound, power profiles and input in one place.",
-                      "Layout presets, a Trackpad mouse and a PC keyboard with F-keys, Ctrl and Alt.",
-                      "Battery Saver caps games at 30 FPS; idle games pause on their own."]),
+        Slide(symbol: "gamecontroller.fill", color: .purple, title: "All Your Games, One Place",
+              lines: [("plus.circle.fill", "Tap + and pick a ZIP, a folder, an .exe, or paste a download link."),
+                      ("cpu", "RPG Maker, Ren'Py, Godot, Flash, Twine, HTML5 and Windows games. NexPlay works out how each one runs."),
+                      ("magnifyingglass", "The magnifier on Home finds games, settings and commands.")]),
+        Slide(symbol: "clock.arrow.circlepath", color: .teal, title: "Never Lose Your Place",
+              lines: [("bolt.fill", "Quick Save and save states work outside the game's own menus."),
+                      ("play.rectangle.fill", "A game's page shows its states. Tap one to start right there."),
+                      ("externaldrive.fill", "Saves are backed up on their own when you stop playing.")]),
+        Slide(symbol: "hand.draw.fill", color: .orange, title: "The Menu in Every Game",
+              lines: [("circle.grid.2x2.fill", "Tap the bubble, then the gear: speed, sound, controls, screen effects, cheats and mods."),
+                      ("dpad.fill", "Move and resize every button, or connect a controller or keyboard."),
+                      ("checklist", "Keep notes and a checklist without leaving the game.")]),
     ]
 
     var body: some View {
@@ -65,50 +67,49 @@ struct OnboardingView: View {
     }
 
     private func slideView(_ slide: Slide) -> some View {
-        VStack(spacing: 22) {
-            Spacer(minLength: 20)
-            Image(systemName: slide.symbol)
-                .font(.system(size: 46, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 104, height: 104)
-                .background(slide.color.gradient, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-                .shadow(color: slide.color.opacity(0.5), radius: 18, y: 8)
-            Text(slide.title)
-                .font(.pixel(26, relativeTo: .largeTitle))
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-            VStack(alignment: .leading, spacing: 14) {
-                ForEach(slide.lines, id: \.self) { line in
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(slide.color)
-                        Text(line).foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
+        layout(symbol: slide.symbol, color: slide.color, title: slide.title) {
+            VStack(alignment: .leading, spacing: 18) {
+                ForEach(slide.lines, id: \.text) { line in
+                    HStack(alignment: .top, spacing: 14) {
+                        Image(systemName: line.symbol)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(slide.color)
+                            .frame(width: 28)
+                        Text(line.text).font(NexType.body).foregroundStyle(NexColor.dark(.text)).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
-            .font(.subheadline)
-            .padding(.horizontal, 28)
-            Spacer(minLength: 40)
         }
     }
 
     private var finalSlide: some View {
-        VStack(spacing: 22) {
-            Spacer(minLength: 20)
-            Image(systemName: "checklist")
-                .font(.system(size: 46, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 104, height: 104)
-                .background(Color.pink.gradient, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-            Text("Setup Center")
-                .font(.pixel(26, relativeTo: .largeTitle))
-                .foregroundStyle(.white)
-            Text("One checklist for the pairing file, LocalDevVPN, JIT, entitlements and runtimes. Web, Ren'Py, Godot and RPG Maker games need none of it.")
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.85))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 28)
-            Spacer(minLength: 40)
+        layout(symbol: "pc", color: .blue, title: "Windows Games Need Setup") {
+            Text("Setup Center has one checklist for the pairing file, LocalDevVPN and JIT. Every other kind of game plays without it.")
+                .font(NexType.body)
+                .foregroundStyle(NexColor.dark(.text))
+                .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func layout<Content: View>(symbol: String, color: Color, title: String, @ViewBuilder content: () -> Content) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Image(systemName: symbol)
+                    .font(.system(size: 64, weight: .bold))
+                    .foregroundStyle(color.gradient)
+                    .padding(.top, 50)
+                Text(title)
+                    .nexDisplay(32)
+                    .foregroundStyle(NexColor.dark(.text))
+                    .fixedSize(horizontal: false, vertical: true)
+                content()
+            }
+            .padding(.horizontal, 28)
+            .padding(.bottom, 60)
+            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private var bottomButtons: some View {
@@ -119,14 +120,14 @@ struct OnboardingView: View {
                 } label: {
                     Text("Next").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(PlayButtonStyle())
+                .buttonStyle(NexPrimaryButtonStyle())
             } else {
                 Button {
                     showSetup = true
                 } label: {
                     Text("Open Setup Center").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(PlayButtonStyle())
+                .buttonStyle(NexPrimaryButtonStyle())
                 Button("Start Playing") { finish() }
                     .foregroundStyle(.white.opacity(0.8))
             }

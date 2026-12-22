@@ -23,26 +23,52 @@ enum LinkError: LocalizedError {
 }
 
 extension LibraryStore {
-    /// Downloads `text` (a URL) and imports the file.
+    /// Downloads every link in `text`, one after the other, and imports each file. 11.0.0: several links at once, and
+    /// links pasted while something else downloads or imports wait their turn instead of being refused.
     func importFromLink(_ text: String) async {
-        guard !isImporting else {
-            importMessage = "Another import is running. Download the link when it has finished."
-            return
-        }
-        guard let pasted = LinkNormalizer.firstLink(in: text) else {
+        let links = LinkNormalizer.links(in: text)
+        guard !links.isEmpty else {
             importMessage = LinkError.badLink.errorDescription
             return
         }
-        if let site = LinkNormalizer.appOnlySite(pasted) {
-            importMessage = LinkError.needsApp(site).errorDescription
+        var refused: [String] = []
+        for link in links {
+            if let site = LinkNormalizer.appOnlySite(link) {
+                refused.append(LinkError.needsApp(site).errorDescription ?? "")
+                continue
+            }
+            // 10.0.0: share links of Google Drive, Dropbox, OneDrive and GitHub become their direct download links.
+            let url = LinkNormalizer.direct(link)
+            if url != link { AppLog.log("download link: \(link.host ?? "") share link → direct download") }
+            if !linkQueue.contains(url) { linkQueue.append(url) }
+        }
+        if !refused.isEmpty { importMessage = Set(refused).sorted().joined(separator: "\n\n") }
+        if isImporting {
+            if !linkQueue.isEmpty { AppLog.log("download: \(linkQueue.count) link(s) wait for the current import") }
             return
         }
-        // 10.0.0: share links of Google Drive, Dropbox, OneDrive and GitHub become their direct download links.
-        let url = LinkNormalizer.direct(pasted)
-        if url != pasted { AppLog.log("download link: \(pasted.host ?? "") share link → direct download") }
+        await runLinkQueue()
+    }
+
+    /// The waiting links, until none is left. Called again when an import ends (`runQueue`).
+    func runLinkQueue() async {
+        guard !isDownloading else { return }
+        var failures: [String] = []
+        while !linkQueue.isEmpty, !isImporting {
+            let url = linkQueue.removeFirst()
+            if let problem = await downloadAndImport(url, waiting: linkQueue.count) { failures.append(problem) }
+        }
+        if !failures.isEmpty {
+            let text = failures.joined(separator: "\n\n")
+            importMessage = importMessage.map { $0 + "\n\n" + text } ?? text
+        }
+    }
+
+    /// Returns what went wrong, or nil.
+    private func downloadAndImport(_ url: URL, waiting: Int) async -> String? {
         isImporting = true
         isDownloading = true
-        importProgress = ImportProgress(stage: .downloading, detail: url.host ?? "", fraction: nil, item: 1, itemCount: 1,
+        importProgress = ImportProgress(stage: .downloading, detail: url.host ?? "", fraction: nil, item: 1, itemCount: 1 + waiting,
                                         itemName: url.lastPathComponent)
         // 10.0.0: speed and time left next to the size.
         let meter = DownloadMeter()
@@ -61,28 +87,41 @@ extension LibraryStore {
             }
         }
         do {
-            let file = try await LinkDownloader.download(url, progress: progress) { [weak self] task in
-                Task { @MainActor in self?.downloadTask = task }
+            // 11.0.0: a connection that drops goes on where it stopped, up to five times.
+            var resume: Data?
+            var tries = 0
+            var file: URL?
+            while file == nil {
+                do {
+                    file = try await LinkDownloader.download(url, resume: resume, progress: progress) { [weak self] task in
+                        Task { @MainActor in self?.downloadTask = task }
+                    }
+                } catch let error as URLError where LinkDownloader.canRetry(error) && tries < 5 {
+                    tries += 1
+                    resume = error.downloadTaskResumeData
+                    AppLog.log("download: connection lost (\(error.localizedDescription)), try \(tries), \(resume == nil ? "from the start" : "going on")")
+                    importProgress.detail = "Connection lost, trying again…"
+                    try await Task.sleep(nanoseconds: UInt64(tries) * 2_000_000_000)
+                }
             }
             downloadTask = nil
             isDownloading = false
             isImporting = false
+            guard let file else { return nil }
             AppLog.log("downloaded \(file.lastPathComponent) from \(url.host ?? "a link")")
             // The downloaded copy is deleted by the import queue when it is done with it.
             await importItems([file])
+            return nil
         } catch {
             downloadTask = nil
             isDownloading = false
             isImporting = false
             // Items picked while the download ran start now.
-            Task { await self.runQueue() }
+            await runQueue()
             let ns = error as NSError
-            if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled {
-                importMessage = "The download was cancelled."
-            } else {
-                importMessage = "Couldn't download the game: \(error.localizedDescription)"
-                AppLog.log("download failed for \(url.host ?? "a link"): \(error.localizedDescription)")
-            }
+            if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return "The download was cancelled." }
+            AppLog.log("download failed for \(url.host ?? "a link"): \(error.localizedDescription)")
+            return "Couldn't download from \(url.host ?? "the link"): \(error.localizedDescription)"
         }
     }
 }
@@ -99,7 +138,11 @@ final class LinkDownloader: NSObject, URLSessionDownloadDelegate {
         self.progress = progress
     }
 
-    static func download(_ url: URL, progress: @escaping (Int64, Int64, String) -> Void,
+    static func canRetry(_ error: URLError) -> Bool {
+        [.networkConnectionLost, .timedOut, .notConnectedToInternet, .cannotConnectToHost, .dataNotAllowed].contains(error.code)
+    }
+
+    static func download(_ url: URL, resume: Data? = nil, progress: @escaping (Int64, Int64, String) -> Void,
                          started: @escaping (URLSessionTask) -> Void) async throws -> URL {
         let delegate = LinkDownloader(name: url.lastPathComponent.isEmpty ? "download" : url.lastPathComponent, progress: progress)
         let configuration = URLSessionConfiguration.default
@@ -108,7 +151,7 @@ final class LinkDownloader: NSObject, URLSessionDownloadDelegate {
         defer { session.finishTasksAndInvalidate() }
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
             delegate.continuation = continuation
-            let task = session.downloadTask(with: url)
+            let task = resume.map { session.downloadTask(withResumeData: $0) } ?? session.downloadTask(with: url)
             started(task)
             task.resume()
         }
@@ -205,6 +248,18 @@ enum LinkNormalizer {
             }
         }
         return nil
+    }
+
+    /// Every http(s) link in the text, once each, in order.
+    static func links(in text: String) -> [URL] {
+        guard let first = firstLink(in: text) else { return [] }
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [first] }
+        var found: [URL] = []
+        for match in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let url = match.url, let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else { continue }
+            if !found.contains(url) { found.append(url) }
+        }
+        return found.count > 1 ? found : [first]
     }
 
     /// Sites whose files can't be fetched with a plain request (encrypted or behind their own page).

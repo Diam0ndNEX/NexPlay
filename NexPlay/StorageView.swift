@@ -4,6 +4,17 @@ import SwiftUI
 /// free it. Saves are only removed when the user deletes a rescued-saves folder explicitly.
 struct StorageView: View {
     @EnvironmentObject private var store: LibraryStore
+    @EnvironmentObject private var privacy: PrivacyLock
+    @EnvironmentObject private var collections: CollectionStore
+
+    /// 11.0.0: names of hidden games showed here while the privacy lock was on.
+    private func title(_ item: Item) -> String {
+        guard !privacy.isUnlocked, let id = UUID(uuidString: item.id),
+              privacy.isHidden(id) || collections.hiddenGameIDs.contains(id) else { return item.title }
+        return "Hidden Game"
+    }
+
+    private func isLocked(_ item: Item) -> Bool { title(item) != item.title }
 
     private struct Item: Identifiable {
         let id: String
@@ -16,6 +27,10 @@ struct StorageView: View {
     @State private var games: [Item] = []
     @State private var rescued: [Item] = []
     @State private var backupsBytes: Int64 = 0
+    /// 11.0.0: save states and pictures were missing from the sum.
+    @State private var statesBytes: Int64 = 0
+    @State private var picturesBytes: Int64 = 0
+    @State private var pendingGame: Item?
     @State private var runtimeBytes: Int64 = 0
     @State private var tempBytes: Int64 = 0
     @State private var leftoverWebBytes: Int64 = 0
@@ -40,11 +55,13 @@ struct StorageView: View {
                     usageBar
                     row("Games", gamesBytes, color: .purple)
                     row("Save Backups", backupsBytes, color: .green)
+                    row("Save States", statesBytes, color: .blue)
+                    row("Screenshots and Covers", picturesBytes, color: .pink)
                     row("Rescued Saves", rescuedBytes, color: .orange)
                     row("Runtimes and Ren'Py Packages", runtimeBytes, color: .teal)
                     row("Temporary Files", tempBytes, color: .gray)
                     if let freeBytes {
-                        LabeledContent("Free on This iPhone", value: format(freeBytes))
+                        LabeledContent("Free on This \(UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone")", value: format(freeBytes))
                     }
                 }
             } header: {
@@ -74,17 +91,26 @@ struct StorageView: View {
             }
 
             if !games.isEmpty {
-                Section("Games by Size") {
+                Section {
                     ForEach(games) { item in
                         LabeledContent {
                             Text(format(item.bytes)).monospacedDigit()
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title).lineLimit(1)
+                                Text(title(item)).lineLimit(1)
                                 if let detail = item.detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
                             }
                         }
+                        .swipeActions {
+                            if !isLocked(item) {
+                                Button(role: .destructive) { pendingGame = item } label: { Label("Delete", systemImage: "trash") }
+                            }
+                        }
                     }
+                } header: {
+                    Text("Games by Size")
+                } footer: {
+                    Text("Swipe a game to delete it. Its save files are kept in Rescued Saves.")
                 }
             }
 
@@ -123,6 +149,26 @@ struct StorageView: View {
                 }
             }
         }
+        .confirmationDialog("Delete \(pendingGame?.title ?? "")?", isPresented: Binding(
+            get: { pendingGame != nil }, set: { if !$0 { pendingGame = nil } }
+        ), titleVisibility: .visible) {
+            Button("Delete Game", role: .destructive) {
+                guard let item = pendingGame, let id = UUID(uuidString: item.id), let game = store.game(id: id) else { return }
+                pendingGame = nil
+                Task {
+                    if privacy.isHidden(game.id) || collections.hiddenGameIDs.contains(game.id) { PlayJournal.shared.forget(game.id) }
+                    await store.delete(game)
+                    collections.forget(game.id)
+                    privacy.setHidden(game.id, false)
+                    LayoutStore.delete(for: game.id)
+                    ExtrasStore.delete(game.id)
+                    MacroStore.delete(game.id)
+                    await measure()
+                }
+            }
+        } message: {
+            Text("Save files are kept in Rescued Saves. Saves inside the browser are deleted.")
+        }
         .confirmationDialog("Delete these rescued saves for good?", isPresented: Binding(
             get: { pendingRescued != nil }, set: { if !$0 { pendingRescued = nil } }
         ), titleVisibility: .visible) {
@@ -140,7 +186,7 @@ struct StorageView: View {
     }
 
     private var usageBar: some View {
-        let parts: [(Int64, Color)] = [(gamesBytes, .purple), (backupsBytes, .green), (rescuedBytes, .orange),
+        let parts: [(Int64, Color)] = [(gamesBytes, .purple), (backupsBytes, .green), (rescuedBytes, .orange), (statesBytes, .blue), (picturesBytes, .pink),
                                        (runtimeBytes, .teal), (tempBytes, .gray)]
         let total = max(parts.reduce(Int64(0)) { $0 + $1.0 }, 1)
         return VStack(alignment: .leading, spacing: 8) {
@@ -207,7 +253,7 @@ struct StorageView: View {
         let list = store.games
         let ids = Set(list.map(\.id))
         let runtime = runtimeFolders
-        let result = await Task.detached(priority: .utility) { () -> ([Item], [Item], Int64, Int64, Int64, Int64?, Int64) in
+        let result = await Task.detached(priority: .utility) { () -> ([Item], [Item], Int64, Int64, Int64, Int64?, Int64, Int64, Int64) in
             let fm = FileManager.default
             let gameItems = list.map { game in
                 Item(id: game.id.uuidString, title: game.name, detail: game.engine.title, url: Paths.folder(for: game),
@@ -220,13 +266,15 @@ struct StorageView: View {
                 Item(id: url.path, title: url.lastPathComponent, detail: nil, url: url, bytes: GameScanner.size(of: url))
             }
             .sorted { $0.title < $1.title }
+            let states = GameScanner.size(of: SaveStateStore.root)
+            let pictures = GameScanner.size(of: Paths.gallery) + GameScanner.size(of: Paths.covers)
             let backups = GameScanner.size(of: Paths.backups)
             let runtimes = runtime.reduce(Int64(0)) { $0 + GameScanner.size(of: $1) }
             let temp = GameScanner.size(of: fm.temporaryDirectory)
             let leftoverWeb = DataStores.leftoverStoreFolders(keeping: ids).reduce(Int64(0)) { $0 + GameScanner.size(of: $1) }
             let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             let free = values?.volumeAvailableCapacityForImportantUsage
-            return (gameItems, rescuedItems, backups, runtimes, temp, free, leftoverWeb)
+            return (gameItems, rescuedItems, backups, runtimes, temp, free, leftoverWeb, states, pictures)
         }.value
         games = result.0
         rescued = result.1
@@ -235,6 +283,8 @@ struct StorageView: View {
         tempBytes = result.4
         freeBytes = result.5
         leftoverWebBytes = result.6
+        statesBytes = result.7
+        picturesBytes = result.8
         loading = false
     }
 }

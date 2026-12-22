@@ -11,7 +11,18 @@ enum JITPairingStore {
     private static let account = "pairing"
     private static let kindKey = "jitPairingKind"
 
-    static var isPresent: Bool { (try? data()) != nil }
+    static var isPresent: Bool {
+        let present = (try? data()) != nil
+        UserDefaults.standard.set(present, forKey: knownKey)
+        return present
+    }
+
+    private static let knownKey = "jitPairingKnown"
+    /// 11.0.0: the last answer of `isPresent`, without asking the Keychain.
+    static var lastKnown: Bool {
+        UserDefaults.standard.object(forKey: knownKey) as? Bool ?? (UserDefaults.standard.object(forKey: kindKey) != nil)
+    }
+    static var savedKind: String { UserDefaults.standard.string(forKey: kindKey) ?? "pairing file" }
 
     /// "remote pairing" (RPPairing, from iloader) or "lockdown pairing" (idevice_pair, SideStore); nil without a file.
     static var kind: String? {

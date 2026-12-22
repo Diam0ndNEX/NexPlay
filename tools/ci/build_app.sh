@@ -106,11 +106,13 @@ run_build() {
 if ! run_build; then
   # A restored build folder can go stale (new Xcode on the runner, a moved file). Only then build again from
   # scratch; a real compile error ("error:" in a source file) fails at once.
+  # 11.0.0: the first errors go on the run's summary page.
   if [ -d build/Build/Intermediates.noindex ] && ! grep -qE '\.(swift|m|mm|c|cpp|h):[0-9]+:[0-9]+: error:' build/xcodebuild.log; then
     echo "::warning::The incremental build failed without a source error; building again from scratch"
     rm -rf build/Build build/ModuleCache.noindex
-    run_build || exit 1
+    run_build || { python3 tools/ci/summary.py build/xcodebuild.log failed $(( $(date +%s) - T0 )); exit 1; }
   else
+    python3 tools/ci/summary.py build/xcodebuild.log failed $(( $(date +%s) - T0 ))
     exit 1
   fi
 fi
@@ -138,8 +140,11 @@ ldid -SNexPlayJITHelper/NexPlayJITHelper.entitlements "$HELPER/NexPlayJITHelper"
 ldid -SNexPlay/NexPlay.entitlements Payload/NexPlay.app/NexPlay
 echo "Entitlements in the app binary:"; ldid -e Payload/NexPlay.app/NexPlay
 rm -f "$NAME.ipa"
-zip -qry -1 "$NAME.ipa" Payload
+# Files that are packed already (runtimes, pictures, sounds) are stored: faster, and hardly larger.
+zip -qry -1 -n .zip:.gz:.xz:.7z:.png:.jpg:.car:.ogg:.m4a:.mp3:.wasm:.br "$NAME.ipa" Payload
 ls -la "$NAME.ipa"
 [ -n "${GITHUB_ENV:-}" ] && { echo "IPA_NAME=$NAME" >> "$GITHUB_ENV"; echo "NEXPLAY_MKXP=${NEXPLAY_MKXP:-0}" >> "$GITHUB_ENV"; }
 echo "::endgroup::"
+python3 tools/ci/release_notes.py build/release-notes.md
+python3 tools/ci/summary.py build/xcodebuild.log ok $(( $(date +%s) - T0 ))
 echo "build_app.sh done in $(( $(date +%s) - T0 )) s"

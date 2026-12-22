@@ -35,7 +35,7 @@ enum NexSettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .translation: return "In-game text translation"
         case .privacy: return "Hide games and collections behind Face ID, Touch ID or a passcode"
         case .backup: return "Automatic save backups and exports"
-        case .advanced: return "Engines and runtimes, storage, play stats, what's new, app log"
+        case .advanced: return "Engines and runtimes, storage, what's new, app log"
         case .diagnostics: return "Device, signing, entitlements, JIT state and a report for bug reports"
         }
     }
@@ -72,6 +72,14 @@ enum NexSettingsPage: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    /// The settings home, in groups.
+    static let groups: [(title: String, pages: [NexSettingsPage])] = [
+        ("Look and Play", [.appearance, .controls, .gameplay, .translation]),
+        ("Library", [.backup, .privacy]),
+        ("Windows Games", [.setupCenter, .jit, .windows]),
+        ("App", [.advanced, .diagnostics]),
+    ]
+
     /// Setting names on the page, for search.
     var rows: [String] {
         switch self {
@@ -79,7 +87,7 @@ enum NexSettingsPage: String, CaseIterable, Identifiable, Hashable {
             return ["Checklist", "Pairing File", "LocalDevVPN", "JIT Test", "Entitlements", "Windows Runtime", "Free Storage"]
         case .appearance:
             return ["Colour Profile", "Custom Colour", "Dark Mode", "Theme", "Animated Background", "Background Theme",
-                    "Library View", "Title Under the Cover", "Continue Playing Card", "Pixel Font"]
+                    "Library View", "Card Size", "Title Under the Cover", "Edit Home", "Pixel Font", "App Icon"]
         case .controls:
             return ["Virtual Gamepad Size", "Virtual Gamepad Opacity", "Control Type", "Joystick", "D-Pad",
                     "Reset Default Touch Layout", "Control Bar Opacity", "Control Bar Size", "Drawer Direction",
@@ -102,11 +110,11 @@ enum NexSettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .translation:
             return ["Translate MV/MZ Games", "English", "Machine Translation", "MTool", "TranslateFile.json", "Cheat Engine"]
         case .privacy:
-            return ["Privacy Lock", "Hidden Games", "Face ID", "Unhide All Games"]
+            return ["Privacy Lock", "Hidden Games", "Face ID", "Unhide All Games", "Games in iOS Search", "Spotlight"]
         case .backup:
-            return ["Automatic Save Backups", "Keep Backups", "Back Up All Now", "Export All Saves"]
+            return ["Automatic Save Backups", "Keep Backups", "Back Up All Now", "Export All Saves", "Full Backup", "Restore Backup", "Sync Folder"]
         case .advanced:
-            return ["Engines & Runtimes", "Ren'Py", "Godot", "Flash", "Clear Runtime Cache", "Storage", "Rescued Saves", "Free Space", "Play Stats", "What's New", "App Log", "Credits"]
+            return ["Engines & Runtimes", "Ren'Py", "Godot", "Flash", "Clear Runtime Cache", "Storage", "Rescued Saves", "Free Space", "What's New", "App Log", "Credits"]
         case .diagnostics:
             return ["Device", "iOS Version", "TXM", "Memory", "Entitlements", "get-task-allow", "Increased Memory Limit",
                     "Extended Virtual Addressing", "JIT", "Build Flags", "Copy Report", "Copy Log"]
@@ -121,6 +129,9 @@ struct SettingsView: View {
     var embedded = false
 
     @State private var search = ""
+    /// 11.0.0: pages opened from the command palette.
+    @EnvironmentObject private var appState: AppState
+    @State private var path: [NexSettingsPage] = []
     @State private var confirmReset = false
     @State private var message: String?
     /// 9.0.0 iPad: regular width shows the pages in a sidebar with the open page beside it.
@@ -156,6 +167,8 @@ struct SettingsView: View {
                 stackBody
             }
         }
+        .onAppear(perform: openAskedPage)
+        .onChange(of: appState.settingsPage) { _, _ in openAskedPage() }
         .confirmationDialog("Reset all settings?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Reset Settings", role: .destructive) { resetDefaults() }
         } message: {
@@ -166,8 +179,15 @@ struct SettingsView: View {
         } message: { Text(message ?? "") }
     }
 
+    private func openAskedPage() {
+        guard let page = appState.settingsPage else { return }
+        appState.settingsPage = nil
+        splitSelection = .page(page)
+        path = [page]
+    }
+
     private var stackBody: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             // 8.1.1: custom glass rows instead of the stock List look.
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -270,12 +290,14 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var splitSections: some View {
-        NexSectionHeader(title: "Settings", symbol: "gearshape.fill", tint: NexColor.accent)
-        NexRowGroup {
-            ForEach(Array(NexSettingsPage.allCases.enumerated()), id: \.element) { index, page in
-                if index > 0 { NexRowDivider() }
-                splitButton(.page(page)) {
-                    NexNavRow(title: page.title, subtitle: page.subtitle, symbol: page.symbol, tint: page.color, showsChevron: false)
+        ForEach(NexSettingsPage.groups, id: \.title) { group in
+            NexSectionHeader(title: group.title).padding(.top, 6)
+            NexRowGroup {
+                ForEach(Array(group.pages.enumerated()), id: \.element) { index, page in
+                    if index > 0 { NexRowDivider() }
+                    splitButton(.page(page)) {
+                        NexNavRow(title: page.title, subtitle: page.subtitle, symbol: page.symbol, tint: page.color, showsChevron: false)
+                    }
                 }
             }
         }
@@ -289,7 +311,7 @@ struct SettingsView: View {
                     .frame(width: 48, height: 48)
                     .background(NexColor.accentGradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("NexPlay").font(NexType.display(20)).foregroundStyle(NexColor.text)
+                    Text("NexPlay").nexDisplay(20).foregroundStyle(NexColor.text)
                     Text("\(version) · \(platform)").font(NexType.caption).foregroundStyle(NexColor.textSoft)
                 }
                 Spacer(minLength: 0)
@@ -329,31 +351,25 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var mainSections: some View {
-        NexSectionHeader(title: "Settings", symbol: "gearshape.fill", tint: NexColor.accent)
-        NexRowGroup {
-            ForEach(Array(NexSettingsPage.allCases.enumerated()), id: \.element) { index, page in
-                if index > 0 { NexRowDivider() }
-                NavigationLink(value: page) { SettingsTile(page: page) }
-                    .buttonStyle(.plain)
+        aboutHeader
+        ForEach(NexSettingsPage.groups, id: \.title) { group in
+            NexSectionHeader(title: group.title).padding(.top, 10)
+            NexRowGroup {
+                ForEach(Array(group.pages.enumerated()), id: \.element) { index, page in
+                    if index > 0 { NexRowDivider() }
+                    NavigationLink(value: page) { SettingsTile(page: page) }
+                        .buttonStyle(.plain)
+                }
             }
         }
 
-        NexSectionHeader(title: "About", symbol: "info.circle.fill", tint: .teal)
+        NexSectionHeader(title: "About")
             .padding(.top, 10)
         NexRowGroup {
-            HStack(spacing: 14) {
-                Image(systemName: "gamecontroller.fill")
-                    .font(.title2)
-                    .foregroundStyle(.white)
-                    .frame(width: 48, height: 48)
-                    .background(NexColor.accentGradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("NexPlay").font(NexType.display(20)).foregroundStyle(NexColor.text)
-                    Text("\(version) · \(platform)").font(NexType.caption).foregroundStyle(NexColor.textSoft)
-                }
-                Spacer(minLength: 0)
+            NavigationLink { WhatsNewView(standalone: false) } label: {
+                NexNavRow(title: "What's New", symbol: "sparkles", tint: .indigo)
             }
-            .padding(14)
+            .buttonStyle(.plain)
             NexRowDivider()
             NavigationLink { CreditsView() } label: {
                 NexNavRow(title: "Credits", symbol: "heart.text.square.fill", tint: .pink)
@@ -372,6 +388,28 @@ struct SettingsView: View {
             .font(NexType.caption)
             .foregroundStyle(NexColor.textSoft)
             .padding(.horizontal, 6)
+    }
+
+    /// The app and its version.
+    private var aboutHeader: some View {
+        HStack(spacing: 16) {
+            Group {
+                if let icon = AppIconImage.image {
+                    Image(uiImage: icon).resizable()
+                } else {
+                    Image(systemName: "gamecontroller.fill").font(.title2).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(NexColor.accentGradient)
+                }
+            }
+            .frame(width: 64, height: 64)
+            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("NexPlay").nexDisplay(24).foregroundStyle(NexColor.text)
+                Text("\(version) · \(platform)").font(NexType.caption).foregroundStyle(NexColor.textSoft)
+            }
+            Spacer(minLength: 0)
+        }
+        .nexCard(padding: 16)
     }
 
     @ViewBuilder private var searchResults: some View {
@@ -397,7 +435,7 @@ struct SettingsView: View {
     private func resetDefaults() {
         let defaults = UserDefaults.standard
         var keys: [String] = SettingsKey.all + SettingsKey.playerKeys + SettingsKey.backgroundKeys + SettingsKey.jitKeys
-        keys += SettingsKey.audioKeys
+        keys += SettingsKey.audioKeys + SettingsKey.journalKeys + SettingsKey.homeKeys + SettingsKey.libraryViewKeys + [SettingsKey.spotlightGames]
         keys += SettingsKey.powerKeys + SettingsKey.hudKeys + SettingsKey.controllerKeys + SettingsKey.keyboardKeys
         keys += [SettingsKey.translationEnabled, SettingsKey.machineTranslation, SettingsKey.cheatEnglish, SettingsKey.colorProfile, SettingsKey.colorProfileSeed]
         for key in keys { defaults.removeObject(forKey: key) }
@@ -530,7 +568,8 @@ struct AppearanceSettings: View {
     @AppStorage(SettingsKey.backgroundTheme) private var backgroundTheme = "nebula"
     @AppStorage(SettingsKey.libraryLayout) private var layout = "grid"
     @AppStorage(SettingsKey.titleUnderCard) private var titleUnder = true
-    @AppStorage(SettingsKey.showContinueCard) private var showContinue = true
+    @AppStorage(SettingsKey.libraryCardSize) private var cardSize = LibraryCardSize.medium.rawValue
+    @State private var editingHome = false
     @AppStorage(SettingsKey.pixelFont) private var pixelFont = true
     @AppStorage(SettingsKey.tapOpensGamePage) private var tapOpensPage = true
 
@@ -594,11 +633,16 @@ struct AppearanceSettings: View {
                     Label("List View", systemImage: "list.bullet").tag("list")
                 }
                 Toggle("Title Under the Cover", isOn: $titleUnder)
-                Toggle("Continue Playing Card", isOn: $showContinue)
+                Picker("Card Size", selection: $cardSize) {
+                    ForEach(LibraryCardSize.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                Button { editingHome = true } label: { Label("Edit Home", systemImage: "slider.horizontal.3") }
             } header: {
-                Text("Library")
+                Text("Home and Library")
             }
+            AppIconSection()
         }
+        .sheet(isPresented: $editingHome) { HomeEditor() }
     }
 
     private func profileButton(_ profile: NexThemeProfile) -> some View {
@@ -930,6 +974,8 @@ struct TranslationGlobalSettings: View {
 
 struct PrivacySettings: View {
     @EnvironmentObject private var privacy: PrivacyLock
+    @EnvironmentObject private var collections: CollectionStore
+    @AppStorage(SettingsKey.spotlightGames) private var spotlight = false
 
     var body: some View {
         NexForm {
@@ -954,6 +1000,16 @@ struct PrivacySettings: View {
                 SettingsHeader(title: "Privacy Lock", symbol: "lock.fill", color: .green)
             } footer: {
                 Text("Hide a game from its long-press menu in the library, and a collection from Collections. Hidden games and collections stay completely hidden in your library until you unlock with Face ID, Touch ID or your passcode. They lock again when NexPlay goes to the background.")
+            }
+            Section {
+                Toggle(isOn: $spotlight) {
+                    SettingLabel("Games in iOS Search", "Find and open games from the Home Screen's search. Hidden games are never included.")
+                }
+                .onChange(of: spotlight) { _, _ in
+                    SpotlightIndex.update(LibraryStore.current?.games ?? [], hidden: privacy.hiddenGames.union(collections.hiddenGameIDs))
+                }
+            } header: {
+                SettingsHeader(title: "Search", symbol: "magnifyingglass", color: .blue)
             }
         }
     }
@@ -987,6 +1043,7 @@ struct BackupSettings: View {
             } footer: {
                 Text("Backups cover save files (NW.js mode) and are only made when saves changed. Restore one from the game's Info & Settings. NexPlay imports ZIP, 7z and RAR archives, game folders and HTML files; opening a saves ZIP from the Files app offers to restore it.")
             }
+            TransferSection()
             SyncSettingsSection()
         }
         .sheet(item: Binding(
@@ -1028,7 +1085,6 @@ struct AdvancedSettings: View {
             Section {
                 NavigationLink { EnginesSettingsView() } label: { Label("Engines & Runtimes", systemImage: "cpu") }
                 NavigationLink { StorageView() } label: { Label("Storage", systemImage: "internaldrive") }
-                NavigationLink { StatsView() } label: { Label("Play Stats", systemImage: "chart.bar.fill") }
                 NavigationLink { WhatsNewView(standalone: false) } label: { Label("What's New", systemImage: "sparkles") }
                 Button { showTour = true } label: { Label("Welcome Tour", systemImage: "hand.wave.fill") }
                 NavigationLink("App Log") { AppLogView() }
