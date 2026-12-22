@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "10.5.14",
-      "versionDate": "2026-12-09T06:14:36Z",
-      "versionDescription": "10.5.14: overlay: one line for the whole iPad's memory, \"RAM used X of 11.3 GB · free Y\" (used = RAM size minus what iOS can still hand out, live every second), in the Tune, Report and Detail layouts; the game's own memory stays on its own line.",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-378-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 471298865,
+      "version": "10.5.18",
+      "versionDate": "2026-12-22T06:19:00Z",
+      "versionDescription": "10.5.18: owner (iPad Pro M5, iPadOS 27.3): NexPlay closed six times in Lulu's Village and Tale of Salvation. Six .ips reports: all 0x8BADF00D (iOS ended a frozen app), no crash and no memory kill. Main thread busy in layout; four of six inside UISheetPresentationController, three of those in _handleKeyboardNotification (keyboard opening in a detent sheet), the other two in SwiftUI hosting view layout. No NexPlay function on the stacks. Which text field started it isn't known; it was not reproduced here. New NexCard.swift: on iPad the cheat engine, its value/teleport/skill screens, Ren'Py…",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-382-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 471854711,
       "versions": [
+        {
+          "version": "10.5.18",
+          "buildVersion": "277",
+          "date": "2026-12-22T06:19:00Z",
+          "localizedDescription": "10.5.18: owner (iPad Pro M5, iPadOS 27.3): NexPlay closed six times in Lulu's Village and Tale of Salvation. Six .ips reports: all 0x8BADF00D (iOS ended a frozen app), no crash and no memory kill. Main thread busy in layout; four of six inside UISheetPresentationController, three of those in _handleKeyboardNotification (keyboard opening in a detent sheet), the other two in SwiftUI hosting view layout. No NexPlay function on the stacks. Which text field started it isn't known; it was not reproduced here. New NexCard.swift: on iPad the cheat engine, its value/teleport/skill screens, Ren'Py…",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-382-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 471854711,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "10.5.14",
           "buildVersion": "273",
