@@ -931,12 +931,7 @@ final class PlayAssistFeature: PlayerFeature {
         let game = context.game()
         guard PlayAssist.supports(game) else { return }
         let model = SaveStatesModel(feature: self, gameID: game.id)
-        let host = UIHostingController(rootView: SaveStatesView(model: model))
-        host.modalPresentationStyle = .pageSheet
-        if let sheet = host.sheetPresentationController {
-            sheet.detents = [.medium(), .large()]
-            sheet.prefersGrabberVisible = true
-        }
+        let host = NexCard.controller(SaveStatesView(model: model))
         context.evaluate("window.__nex && window.__nex.pause()")
         model.onClose = { [weak self] in self?.context.evaluate("window.__nex && window.__nex.resume()") }
         context.present(host)
@@ -948,12 +943,7 @@ final class PlayAssistFeature: PlayerFeature {
             if let text = await context.evaluateString("(function () { try { return window.__nexAssist && window.__nexAssist.logJSON ? window.__nexAssist.logJSON() : '[]'; } catch (e) { return '[]'; } })()") {
                 lines = (try? JSONDecoder().decode([AssistLogLine].self, from: Data(text.utf8))) ?? []
             }
-            let host = UIHostingController(rootView: MessageLogView(lines: lines))
-            host.modalPresentationStyle = .pageSheet
-            if let sheet = host.sheetPresentationController {
-                sheet.detents = [.medium(), .large()]
-                sheet.prefersGrabberVisible = true
-            }
+            let host = NexCard.controller(MessageLogView(lines: lines))
             context.present(host)
         }
     }

@@ -605,12 +605,7 @@ final class RenPyCheatsFeature: PlayerFeature {
         guard context.game().engine == .renpy else { return }
         context.gameLog.add("ren'py cheats: opening the cheat engine")
         let model = RenPyCheatModel(feature: self)
-        let host = UIHostingController(rootView: RenPyCheatView(model: model))
-        host.modalPresentationStyle = .pageSheet
-        if let sheet = host.sheetPresentationController {
-            sheet.detents = [.medium(), .large()]
-            sheet.prefersGrabberVisible = true
-        }
+        let host = NexCard.controller(RenPyCheatView(model: model))
         context.present(host)
     }
 
@@ -1005,7 +1000,7 @@ struct RenPyRowsView: View {
                 .listStyle(.plain)
             }
         }
-        .sheet(isPresented: $bulkEditing) {
+        .nexSheet(isPresented: $bulkEditing, height: 280) {
             RenPyValueSheet(title: "Set \(min(matchingNumbers.count, 300)) numbers to", note: "Every number shown by the search gets this value.",
                             initial: "999999") { text in
                 if let value = Double(text.trimmingCharacters(in: .whitespaces)) {
@@ -1018,7 +1013,6 @@ struct RenPyRowsView: View {
                     model.say("That is not a number.", error: true)
                 }
             }
-            .presentationDetents([.height(280)])
         }
     }
 }
@@ -1050,7 +1044,7 @@ struct RenPyRowView: View {
             }
         }
         .contextMenu { menuItems }
-        .sheet(isPresented: $editing) {
+        .nexSheet(isPresented: $editing, height: 290) {
             RenPyValueSheet(title: row.n,
                             note: row.t == "str" ? "Text. It is saved exactly as typed."
                                 : "A Python value: 5, 2.5, True, None, 'text', [1, 2] or {'a': 1}.",
@@ -1060,7 +1054,6 @@ struct RenPyRowView: View {
                     refresh()
                 }
             }
-            .presentationDetents([.height(290)])
         }
     }
 

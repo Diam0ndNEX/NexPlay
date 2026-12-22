@@ -485,13 +485,7 @@ final class CheatsFeature: PlayerFeature {
         let game = context.game()
         guard game.engine.isRPGMaker else { return }
         let model = CheatEngineModel(feature: self, game: game)
-        let host = UIHostingController(rootView: CheatEngineView(model: model))
-        host.modalPresentationStyle = .pageSheet
-        if let sheet = host.sheetPresentationController {
-            sheet.detents = [.medium(), .large()]
-            sheet.prefersGrabberVisible = true
-            sheet.prefersScrollingExpandsWhenScrolledToEdge = true
-        }
+        let host = NexCard.controller(CheatEngineView(model: model))
         context.evaluate("window.__nex && window.__nex.pause()")
         model.onClose = { [weak self] in self?.context.evaluate("window.__nex && window.__nex.resume()") }
         context.present(host)
@@ -875,20 +869,16 @@ struct CheatEngineView: View {
         .alert("Cheats", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.message ?? "") }
-        .sheet(item: $editing) { request in
+        .nexSheet(item: $editing, height: 220) { request in
             NumberEntrySheet(title: request.title, initial: request.value) { value in request.apply(value) }
-                .presentationDetents([.height(220)])
         }
-        .sheet(item: $teleport) { map in
+        .nexSheet(item: $teleport, height: 300) { map in
             TeleportSheet(mapName: model.name(map.name), mapID: map.id,
                           start: model.state?.map?.id == map.id ? (cheatWhole(model.state?.map?.x ?? 0), cheatWhole(model.state?.map?.y ?? 0)) : (0, 0)) { x, y in
                 model.run("teleport", Double(map.id), Double(x), Double(y), done: "Teleporting when you go back to the game")
             }
-            .presentationDetents([.height(300)])
         }
-        .sheet(item: $skillsFor) { member in
-            SkillPicker(model: model, member: member)
-        }
+        .modifier(SkillPickerPresenter(model: model, member: $skillsFor))
         .confirmationDialog("Reset this map's self switches?", isPresented: $confirmSelfSwitches, titleVisibility: .visible) {
             Button("Reset", role: .destructive) { model.run("selfswitches", done: "Self switches of this map reset") }
         } message: {
@@ -1575,6 +1565,21 @@ private struct TeleportSheet: View {
                 .font(.title3.monospacedDigit())
                 .padding(10)
                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+}
+
+/// 10.5.18: the skill list has a search field, so it is a card on iPad too (see NexCard).
+private struct SkillPickerPresenter: ViewModifier {
+    let model: CheatEngineModel
+    @Binding var member: CheatState.Member?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if NexCard.isUsed {
+            content.nexSheet(item: $member, height: 760) { SkillPicker(model: model, member: $0) }
+        } else {
+            content.sheet(item: $member) { SkillPicker(model: model, member: $0) }
         }
     }
 }

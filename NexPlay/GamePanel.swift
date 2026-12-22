@@ -478,8 +478,7 @@ final class GamePanelModel: ObservableObject {
         let target = game
         shouldClose = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
-            let host = UIHostingController(rootView: ModsView(game: target, applyNow: { context.restartGame() }))
-            host.modalPresentationStyle = .pageSheet
+            let host = NexCard.controller(ModsView(game: target, applyNow: { context.restartGame() }), halfHeight: false)
             context.present(host)
         }
     }
@@ -489,12 +488,7 @@ final class GamePanelModel: ObservableObject {
         guard let context = panel?.context else { return }
         shouldClose = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
-            let host = UIHostingController(rootView: GameMenuBarView(model: GameMenuBarModel(context: context)))
-            host.modalPresentationStyle = .pageSheet
-            if let sheet = host.sheetPresentationController {
-                sheet.detents = [.medium(), .large()]
-                sheet.prefersGrabberVisible = true
-            }
+            let host = NexCard.controller(GameMenuBarView(model: GameMenuBarModel(context: context)))
             context.present(host)
         }
     }

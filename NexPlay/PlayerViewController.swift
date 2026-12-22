@@ -490,12 +490,7 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
             self.extrasController?.update(extras, below: (self.trackpad as UIView?) ?? self.webView, above: self.gamepad)
             self.bringBarsToFront()
         }
-        let host = UIHostingController(rootView: sheet)
-        host.modalPresentationStyle = .pageSheet
-        if let sheetController = host.sheetPresentationController {
-            sheetController.detents = [.medium(), .large()]
-            sheetController.prefersGrabberVisible = true
-        }
+        let host = NexCard.controller(sheet)
         presentOnTop(host)
     }
 

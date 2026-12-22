@@ -578,7 +578,7 @@ struct WebCheatRowsView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .sheet(isPresented: $bulk) {
+        .nexSheet(isPresented: $bulk, height: 280) {
             WebCheatValueSheet(title: "Set \(min(matchingNumbers.count, 500)) numbers to", note: "Every number shown gets this value.",
                                initial: "9999") { text in
                 let targets = matchingNumbers
@@ -587,7 +587,6 @@ struct WebCheatRowsView: View {
                     await load()
                 }
             }
-            .presentationDetents([.height(280)])
         }
     }
 
@@ -623,7 +622,7 @@ struct WebCheatRowView: View {
             }
         }
         .contextMenu { menu }
-        .sheet(isPresented: $editing) {
+        .nexSheet(isPresented: $editing, height: 280) {
             WebCheatValueSheet(title: row.n,
                                note: row.t == "string" ? "Text, saved exactly as typed." : (row.isNumber ? "A number." : "A value: 5, true, \"text\" or JSON."),
                                initial: row.v) { text in
@@ -632,7 +631,6 @@ struct WebCheatRowView: View {
                     refresh()
                 }
             }
-            .presentationDetents([.height(280)])
         }
     }
 

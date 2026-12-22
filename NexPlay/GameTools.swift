@@ -174,7 +174,7 @@ final class PluginsFeature: PlayerFeature {
     private func showPlugins() {
         let game = context.game()
         let view = PluginListView(game: game, onChange: { [weak self] in self?.changed = true })
-        let host = UIHostingController(rootView: view)
+        let host = NexCard.controller(view, halfHeight: false)
         context.present(host)
     }
 

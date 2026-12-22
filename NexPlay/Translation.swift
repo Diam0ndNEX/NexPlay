@@ -369,7 +369,7 @@ final class TranslationFeature: PlayerFeature {
         flush()
         let view = TranslationSettingsView(game: context.game(), onRestart: { [weak self] in self?.context.reload() },
                                            onTranslated: { [weak self] map in self?.addMachine(map) })
-        context.present(UIHostingController(rootView: view))
+        context.present(NexCard.controller(view, halfHeight: false))
     }
 
     /// Translations made in the settings sheet go into the running game at once.
