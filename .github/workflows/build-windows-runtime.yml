@@ -1,8 +1,8 @@
-# Paste as .github/workflows/build-windows-runtime.yml (NexPlay 11.1.0; replaces the 8.0.0 file).
-# 11.1.0: stops within a minute when this BCD version has an engine release already ("force" builds it anyway) or when
-# BCD's repository or tag can't be reached; every part runs side by side only when it is really missing; the errors of a
-# failed build are on the run's page; old caches of this workflow are deleted, but no longer the app build's (that made
-# the next NexPlay build start from nothing).
+# NexPlay 11.2.0. Installed as .github/workflows/build-windows-runtime.yml (Claude can push it).
+# 11.2.0: the engine is built from NexPlay's own copy of the complete source (branch engine-source/<version>), because
+# BCD's GitHub account is gone. Nothing is fetched from it any more; public toolchains (LLVM, FreeType, llvm-mingw...)
+# still are. 11.1.0: stops within a minute when this version has an engine release already ("force" builds it anyway);
+# only the missing parts get a Mac; the errors of a failed build are on the run's page.
 # Builds BCD's Windows engine (Wine + FEX + DXMT, the Windows DLLs and the static libraries BCD's app code links) and
 # publishes it as a windows-engine-* release. 8.0.0: BCD's app is no longer built here (no BCDCore.framework, no patch
 # script): NexPlay compiles BCD's app code itself (NexPlay/Windows/BCD) and links this engine. Run it by hand
@@ -22,13 +22,17 @@ on:
   workflow_dispatch:
     inputs:
       bcd_tag:
-        description: "BCD tag to build (empty = tools/windows/runtime.version)"
+        description: "Engine version to build = branch engine-source/<version> (empty = tools/windows/runtime.version)"
         type: string
         default: ""
       force:
         description: "Build even when this version is already released"
         type: boolean
         default: false
+      publish:
+        description: "Publish the engine (off = only try whether it builds)"
+        type: boolean
+        default: true
 
 # One engine build at a time: two would overwrite each other's caches.
 concurrency:
@@ -59,8 +63,8 @@ jobs:
           if [ -z "$TAG" ]; then TAG=$(tr -d '[:space:]' < tools/windows/runtime.version); fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Building BCD $TAG"
-          if ! git ls-remote --exit-code --tags https://github.com/thebcd69/bcd-games "refs/tags/$TAG" > /dev/null 2>&1; then
-            echo "::error::BCD $TAG can't be reached at github.com/thebcd69/bcd-games (renamed, private, removed, or a wrong tag). The engine release NexPlay already has keeps working."
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/engine-source/$TAG" > /dev/null 2>&1; then
+            echo "::error::there is no branch engine-source/$TAG with the engine's source (tools/windows/pack_source.sh makes one)"
             exit 1
           fi
           DONE=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[].tag_name' | grep "^windows-engine-$TAG-" | head -1 || true)
@@ -157,11 +161,15 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true'
         with:
-          repository: thebcd69/bcd-games
-          ref: ${{ needs.prepare.outputs.tag }}
-          path: bcd
-          submodules: recursive
+          ref: engine-source/${{ needs.prepare.outputs.tag }}
+          path: engine-source
           fetch-depth: 1
+
+      - name: Put the engine source in place
+        if: steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true'
+        run: |
+          bash nexplay/tools/windows/restore_source.sh engine-source bcd
+          rm -rf engine-source
 
       - name: Build ${{ matrix.part }}
         if: steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true'
@@ -195,11 +203,14 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          repository: thebcd69/bcd-games
-          ref: ${{ env.BCD_TAG }}
-          path: bcd
-          submodules: recursive
+          ref: engine-source/${{ env.BCD_TAG }}
+          path: engine-source
           fetch-depth: 1
+
+      - name: Put the engine source in place
+        run: |
+          bash nexplay/tools/windows/restore_source.sh engine-source bcd
+          rm -rf engine-source
 
       - name: Restore the build cache
         uses: actions/cache/restore@v4
@@ -338,6 +349,7 @@ jobs:
             bcd/.nexplay-cache
 
       - name: Publish the engine
+        if: github.event.inputs.publish != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash nexplay/tools/windows/publish_engine.sh
