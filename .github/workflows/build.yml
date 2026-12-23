@@ -1,4 +1,6 @@
-# Paste as .github/workflows/build.yml (NexPlay 11.0.0; replaces the 10.3.0 file).
+# NexPlay 11.2.0. Installed as .github/workflows/build.yml (docs/ keeps the same copy).
+# New in 11.2.0: when no Mac is free for the build within 4 minutes, it is started again on the other Mac type instead of
+# waiting 15 minutes and failing ("The job was not acquired by Runner").
 # New in 11.0.0:
 #  - a one-minute check on Linux runs beside the Mac build (tools/ci/check.sh: every Swift file parses, the logic tests,
 #    page scripts, versions) and stops the Mac build when it fails,
@@ -30,6 +32,10 @@ on:
         description: "Publish: make a release and update FlareStore"
         type: boolean
         default: true
+      mac:
+        description: "Mac type"
+        type: string
+        default: "macos-latest"
 
 permissions:
   contents: write
@@ -52,9 +58,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run cancel ${{ github.run_id }} -R "${{ github.repository }}"
+      # Starts the same build on the other Mac type, then stops this one. Not when a newer push is already building.
+      - name: No Mac free? Try the other type
+        if: success() && inputs.mac != 'macos-15'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          for _ in $(seq 1 24); do
+            S=$(gh api "repos/$R/actions/runs/${{ github.run_id }}/jobs" -q '.jobs[]|select(.name=="build")|.status' || true)
+            [ "$S" = "in_progress" ] || [ "$S" = "completed" ] && exit 0
+            sleep 10
+          done
+          [ "$(gh api "repos/$R/commits/${{ github.ref_name }}" -q .sha)" = "${{ github.sha }}" ] || { echo "a newer commit exists"; exit 0; }
+          gh workflow run build.yml -R "$R" --ref "${{ github.ref_name }}" -f mac=macos-15 -f mkxp="${{ inputs.mkxp == false && github.event_name == 'workflow_dispatch' && 'false' || 'true' }}" -f clean="${{ inputs.clean || 'false' }}" -f release="${{ (github.event_name == 'push' || inputs.release) && 'true' || 'false' }}"
+          echo "No Mac within 4 minutes: started again on macos-15" >> "$GITHUB_STEP_SUMMARY"
+          gh run cancel ${{ github.run_id }} -R "$R"
 
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.mac || 'macos-latest' }}
     timeout-minutes: 90
     env:
       PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.release) }}

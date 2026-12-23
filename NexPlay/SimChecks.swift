@@ -21,11 +21,13 @@ enum SimChecks {
     static func run(store: LibraryStore, collections: CollectionStore, privacy: PrivacyLock, address: String) async {
         AppLog.log("check: start")
         try? await Task.sleep(for: .seconds(2))
-        await downloads(store, address)
-        await spotlight(store, privacy)
-        await backup(store, collections, privacy)
-        await macros(store)
-        await intents()
+        // 11.2.0: `-NexCheckPart <name>` runs one group (tools/sim/parts.sh starts NexPlay once per group).
+        let part = UserDefaults.standard.string(forKey: "NexCheckPart") ?? ""
+        if part.isEmpty || part == "downloads" { await downloads(store, address) }
+        if part.isEmpty || part == "spotlight" { await spotlight(store, privacy) }
+        if part.isEmpty || part == "backup" { await backup(store, collections, privacy) }
+        if part.isEmpty || part == "macros" { await macros(store) }
+        if part.isEmpty || part == "intents" { await intents() }
         AppLog.log("check: finished, \(failed) failed")
     }
 

@@ -53,6 +53,8 @@ games = d if isinstance(d, list) else d.get('games', [])
 for g in games:
     print('%s\t%s\t%s' % (g.get('id'), g.get('engine'), g.get('name')))
 PY
+# 11.2.0: only the games asked for (a pattern for name or engine, for example "XP|VX|Godot").
+if [ -n "${NEXPLAY_GAMES:-}" ]; then grep -iE "$NEXPLAY_GAMES" "$WORK/games.tsv" > "$WORK/some.tsv" || true; mv "$WORK/some.tsv" "$WORK/games.tsv"; fi
 log "library: $(wc -l < "$WORK/games.tsv" | tr -d ' ') game(s)"
 
 PASS=0; FAIL=0
