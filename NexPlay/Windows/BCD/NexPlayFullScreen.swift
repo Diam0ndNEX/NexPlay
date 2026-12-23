@@ -10,12 +10,20 @@ import Foundation
 
 @MainActor
 final class NexWindowsFullScreen {
+    /// 12.3.0: DockStartScreen switches the census off at the start of every session that isn't its own, a moment after
+    /// prepare(): NexPlay saw no window and never pressed the key. While this is true it leaves the census on.
+    /// Main thread only, like DockStartScreen.
+    nonisolated(unsafe) private(set) static var isLooking = false
+
     private let game: UUID
     private let name: String
     private let isNWJS: Bool
     private var rules: FullScreenRules
     private var timer: Timer?
     private var began = Date()
+    private var looks = 0
+    /// What the last look found, for the log.
+    private var seen = "nothing"
     /// true while a menu covers the game: no key is pressed then.
     var isCovered: () -> Bool = { false }
 
@@ -30,6 +38,7 @@ final class NexWindowsFullScreen {
 
     /// Before the game starts, so that no window is missed.
     func prepare() {
+        Self.isLooking = true
         winios_window_census_enable(1)
     }
 
@@ -46,6 +55,7 @@ final class NexWindowsFullScreen {
 
     func stop() {
         stopLooking()
+        Self.isLooking = false
         winios_window_census_enable(0)
     }
 
@@ -56,6 +66,8 @@ final class NexWindowsFullScreen {
 
     private func look() {
         guard timer != nil, !isCovered() else { return }
+        looks += 1
+        if looks == 20 && isWindowed == nil { AppLog.log("windows: \(name): full screen: no window of the game seen yet (\(seen))") }
         switch rules.step(windowed: isWindowed, now: Date().timeIntervalSince(began)) {
         case .wait: break
         case .press: pressKey(asked: false)
@@ -75,6 +87,7 @@ final class NexWindowsFullScreen {
             return FullScreenRules.Window(hasTitleBar: window.caption != 0, width: Int(window.w), height: Int(window.h),
                                           visible: window.visible != 0, program: program.lowercased())
         }
+        seen = "\(windows.count) windows: " + windows.filter { $0.visible }.prefix(4).map { "\($0.program) \($0.width)x\($0.height)" }.joined(separator: ", ")
         var width: Int32 = 0
         var height: Int32 = 0
         winios_screen_size(&width, &height)

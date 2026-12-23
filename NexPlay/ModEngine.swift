@@ -727,9 +727,9 @@ enum ModInstaller {
         if install, let plan = ModPlan.make(for: game) {
             for (_, file) in plan.installFiles(addsOnly: addsOnly) { desired[file.relative.lowercased()] = file }
         }
-        // 12.2.2: Test Link's script in the page of an NW.js game on the Windows engine (GameScriptLink.swift).
-        if install, onWindows, UserDefaults.standard.bool(forKey: SettingsKey.testLink),
-           let page = GameScriptLink.page(of: game) {
+        // 12.2.2: NexPlay's script in the page of an NW.js game on the Windows engine (GameScriptLink.swift): the repairs
+        // for RPG Maker games (12.3.0) and, while Test Link is on, its questions.
+        if install, onWindows, let page = GameScriptLink.page(of: game), GameScriptLink.isNeeded(for: game, page: page) {
             let key = page.lowercased()
             let saved = originals.appendingPathComponent(state[key]?.relative ?? page)
             let original = desired[key]?.url ?? (state[key]?.hadOriginal == true ? saved : root.appendingPathComponent(page))

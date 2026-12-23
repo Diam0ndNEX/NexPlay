@@ -414,7 +414,7 @@ enum PageScripts {
     (function () {
         if (window.__nexPixiKeep) return;
         window.__nexPixiKeep = true;
-        var tries = 0, gcDone = false, unloadDone = false, lastLog = 0;
+        var tries = 0, gcDone = false, unloadDone = false, cachedDone = false, lastLog = 0;
         function bytes(t) { return (t && (t.realWidth || t.width || 0) * (t.realHeight || t.height || 0) * 4) || 0; }
         // 10.5.13: a texture PIXI.Assets made from an ImageBitmap comes back blank when WebKit uploads that bitmap a
         // second time (after texture cleanup or a lost WebGL context): Karryn's Prison's CGs vanished minutes in.
@@ -435,12 +435,70 @@ enum PageScripts {
                 var empty = document.createElement('canvas');
                 empty.width = 0; empty.height = 0;
                 res.source = empty;
+                bt.__nexGone = true;
                 // PIXI's upload() calls load() while source isn't a bitmap; load() puts the fresh bitmap in and calls
                 // update(), so the next bind uploads it.
                 try { old.close(); } catch (e) {}
                 refetched++;
                 return true;
             } catch (e) { return false; }
+        }
+        // 12.2.3: true while a picture under `o` is on its way back; starts loading all of them at once. A failed load
+        // is tried again a second later (PIXI would keep the failed promise for good).
+        function onItsWay(o, depth) {
+            var waiting = false, t = o && o._texture, bt = t && t.baseTexture;
+            if (bt && bt.__nexGone) {
+                var res = bt.resource;
+                if (!res || res.destroyed || res.source instanceof ImageBitmap) bt.__nexGone = false;
+                else {
+                    waiting = true;
+                    if (!res._load) {
+                        var load = res.load();
+                        if (load && load.catch) load.catch(function () { setTimeout(function () { if (!res.destroyed && !(res.source instanceof ImageBitmap)) res._load = null; }, 1000); });
+                    }
+                }
+            }
+            var kids = o && o.children;
+            if (kids && depth < 6) for (var i = 0; i < kids.length; i++) if (kids[i].visible !== false && onItsWay(kids[i], depth + 1)) waiting = true;
+            return waiting;
+        }
+        // 12.2.3: cacheAsBitmap keeps ONE finished picture of a figure made of many (Karryn's Prison: 15 layers from 9
+        // sheets). Made while a layer was still on its way back, that layer was missing for good ("pieces go missing
+        // after a couple of minutes and don't come back"). Until every layer is here the figure is drawn live.
+        function watchCached(P) {
+            var proto = P.DisplayObject && P.DisplayObject.prototype;
+            if (!proto || typeof proto._renderCached !== 'function') return false;
+            if (proto.__nexWait) return true;
+            proto.__nexWait = true;
+            var renderCached = proto._renderCached, told = 0;
+            proto._renderCached = function (renderer) {
+                var data = this._cacheData;
+                if (data && !data.sprite && typeof data.originalRender === 'function' && onItsWay(this, 0)) {
+                    if (!told++) console.log('pixi: a finished picture waits for its layers');
+                    return data.originalRender.call(this, renderer);
+                }
+                return renderCached.apply(this, arguments);
+            };
+            return true;
+        }
+        // 12.2.3: the ImageBitmap pictures drawn last stay on the GPU, up to this much; the rest is let go as the game
+        // wants (Karryn's Prison lets go of everything not drawn in the last frame, every 600 frames).
+        var keepBytes = 256 * 1048576;
+        function keepRecent(gc, list) {
+            var all = [];
+            for (var i = 0; i < list.length; i++) {
+                var bt = list[i], res = bt && bt.resource;
+                if (!res || typeof ImageBitmap === 'undefined' || !(res.source instanceof ImageBitmap) || !('ownsImageBitmap' in res)) continue;
+                if (bt.touched !== bt.__nexHeld) bt.__nexUsed = bt.touched;
+                all.push(bt);
+            }
+            all.sort(function (a, b) { return (b.__nexUsed || 0) - (a.__nexUsed || 0); });
+            var sum = 0, most = typeof window.__nexKeepBytes === 'number' ? window.__nexKeepBytes : keepBytes;
+            for (var k = 0; k < all.length; k++) {
+                sum += bytes(all[k]);
+                if (sum > most) break;
+                all[k].touched = all[k].__nexHeld = gc.count;
+            }
         }
         function refetchAll(why, extra) {
             var seen = [], n = 0;
@@ -461,6 +519,7 @@ enum PageScripts {
                     if (list) { before = list.length; for (var i = 0; i < list.length; i++) beforeBytes += bytes(list[i]); }
                 } catch (e) {}
                 var copy = null;
+                try { if (list) keepRecent(this, list); } catch (e) {}
                 try { copy = list ? list.slice() : null; } catch (e) {}
                 var r = run.apply(this, arguments);
                 try {
@@ -535,7 +594,8 @@ enum PageScripts {
             if (P) {
                 if (!gcDone) gcDone = !!(watchGC(P.TextureGCSystem) | watchGC(P.systems && P.systems.TextureGCSystem));
                 if (!unloadDone) unloadDone = watchUnload(P);
-                if (gcDone && unloadDone && imgDone) return;
+                if (!cachedDone) cachedDone = watchCached(P);
+                if (gcDone && unloadDone && imgDone && cachedDone) return;
             }
             if (++tries < 240) setTimeout(look, 500);
         }

@@ -25,6 +25,7 @@ DOUBLE="$(comm -12 <(find NexPlay -name '*.swift' -not -path '*/Windows/BCD/*' -
 echo "== scripts"
 if command -v node >/dev/null; then
   node tools/webcheats/test.js > /tmp/webcheats.txt 2>&1 || { tail -20 /tmp/webcheats.txt; bad "tools/webcheats/test.js failed"; }
+  node tools/tests/game_fix_test.js NexPlay/Core/GameFixScript.swift > /tmp/gamefix.txt 2>&1 || { tail -5 /tmp/gamefix.txt; bad "tools/tests/game_fix_test.js failed"; }
   cp NexPlay/WebCheatsScript.swift /tmp/before.swift
   python3 tools/webcheats/gen.py >/dev/null 2>&1
   cmp -s /tmp/before.swift NexPlay/WebCheatsScript.swift || { cp /tmp/before.swift NexPlay/WebCheatsScript.swift; bad "WebCheatsScript.swift is not what tools/webcheats/gen.py makes"; }

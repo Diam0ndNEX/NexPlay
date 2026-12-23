@@ -2068,6 +2068,10 @@ static void *wine_process_thread(void *arg) {
          * audio+video driver names), and env_ios.c logs an [iOS env] INCLUDED line for it
          * so the next log proves it arrived rather than leaving us to infer it. */
         setenv("FNA3D_FORCE_DRIVER", "D3D11", 0);
+        /* NexPlay 12.3.0: the fonts in C:\windows\Fonts (Arial, Verdana, Courier New...) also get their
+         * registry values. DirectWrite programs (Chrome, so every NW.js game) read that list only: without
+         * them all text fell back to one font and monospace words stayed blank. A player's 0 still wins. */
+        setenv("MADEIRA_FONT_KEYS_REPAIR", "1", 0);
 
         /* ml720: make Mono report unhandled exceptions and assembly-load failures.
          *

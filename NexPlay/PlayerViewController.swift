@@ -196,6 +196,7 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
                                                  scaling: scaling)
             content.addUserScript(WKUserScript(source: runtime, injectionTime: .atDocumentStart, forMainFrameOnly: true))
             content.addUserScript(WKUserScript(source: PageScripts.rpgSpeedups, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            content.addUserScript(WKUserScript(source: GameFixScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         content.addUserScript(WKUserScript(source: PageScripts.noSelect, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         if game.engine == .twine {
