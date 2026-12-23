@@ -117,3 +117,5 @@ into its own target (only in builds with the Windows engine, see `NexPlayWindows
   `NexPlayPCControls.swift` (default layout), `NexPlayBCDMenu.swift` (values and choices without BCD's name).
 - 2026-12-23 (12.1.0): Library.swift, BCDGamePageLive.swift, GameRecommendationsApply.swift: Aspect is the default for Aspect & scaling (the game's own shape), so windowed games aren't stretched to the screen's.
 - 2026-12-23 (12.1.3): WineProcessBridge.m: `madeira_publish_host_cores` follows the game's MADEIRA_CPU_COUNT.
+- 2026-12-23 (12.2.1): WineProcessBridge.m: `nexplay_seed_font_faces` links iOS's bold and italic faces into C:\windows\Fonts.
+- 2026-12-23 (12.2.0): Winios' window census is used by NexPlay's `NexPlayFullScreen.swift` (no change to BCD's files).

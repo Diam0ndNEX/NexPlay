@@ -21,6 +21,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 /* madeira-bcd: the app's activity notifications (MADEIRA_AUDIO_RESUME, MADEIRA_PAUSE_IN_BACKGROUND). */
 #import <UIKit/UIKit.h>
+#import <CoreText/CoreText.h>
 #import <Metal/Metal.h>   /* madeira-bcd (KosmicKrisp): the Metal 4 question of bcd_vulkan_session_setup */
 #include <stdatomic.h>
 #include <sys/time.h>
@@ -829,6 +830,44 @@ static void madeira_ensure_locallow(NSString *prefix)
     ws_log( "[profile] users/%s/AppData/LocalLow %s", name, made ? "created" : "could NOT be created" );
 }
 
+/* NexPlay (12.2.1): the bold and italic faces of the Windows fonts iOS ships. The table below only had Arial's bold one, so every other
+ * bold or italic text was a slanted or thickened regular face. CoreText names the file, so no path is guessed; only files of the
+ * system's own font folder are linked, and a font iOS would replace by another is left out. */
+static void nexplay_seed_font_faces(NSFileManager *fm, NSString *fontsDir)
+{
+    static const char *const faces[][2] = {
+        { "arial.ttf",    "ArialMT" },            { "arialbd.ttf",  "Arial-BoldMT" },
+        { "ariali.ttf",   "Arial-ItalicMT" },     { "arialbi.ttf",  "Arial-BoldItalicMT" },
+        { "verdana.ttf",  "Verdana" },            { "verdanab.ttf", "Verdana-Bold" },
+        { "verdanai.ttf", "Verdana-Italic" },     { "verdanaz.ttf", "Verdana-BoldItalic" },
+        { "georgia.ttf",  "Georgia" },            { "georgiab.ttf", "Georgia-Bold" },
+        { "georgiai.ttf", "Georgia-Italic" },     { "georgiaz.ttf", "Georgia-BoldItalic" },
+        { "cour.ttf",     "CourierNewPSMT" },     { "courbd.ttf",   "CourierNewPS-BoldMT" },
+        { "couri.ttf",    "CourierNewPS-ItalicMT" }, { "courbi.ttf", "CourierNewPS-BoldItalicMT" },
+        { "times.ttf",    "TimesNewRomanPSMT" },  { "timesbd.ttf",  "TimesNewRomanPS-BoldMT" },
+        { "timesi.ttf",   "TimesNewRomanPS-ItalicMT" }, { "timesbi.ttf", "TimesNewRomanPS-BoldItalicMT" },
+        { "trebuc.ttf",   "TrebuchetMS" },        { "trebucbd.ttf", "TrebuchetMS-Bold" },
+        { "trebucit.ttf", "TrebuchetMS-Italic" }, { "trebucbi.ttf", "Trebuchet-BoldItalic" },
+    };
+    int linked = 0;
+    for (size_t i = 0; i < sizeof(faces) / sizeof(faces[0]); i++) {
+        NSString *dst = [fontsDir stringByAppendingPathComponent:[NSString stringWithUTF8String:faces[i][0]]];
+        if ([fm fileExistsAtPath:dst]) continue;
+        NSString *wanted = [NSString stringWithUTF8String:faces[i][1]];
+        CTFontRef font = CTFontCreateWithName((__bridge CFStringRef)wanted, 12.0, NULL);
+        if (!font) continue;
+        NSString *got = CFBridgingRelease(CTFontCopyPostScriptName(font));
+        NSURL *url = CFBridgingRelease(CTFontCopyAttribute(font, kCTFontURLAttribute));
+        CFRelease(font);
+        if (![got isEqualToString:wanted] || ![url.path hasPrefix:@"/System/Library/Fonts/"]) continue;
+        if (![[url.path.pathExtension lowercaseString] isEqualToString:@"ttf"]) continue;
+        [fm removeItemAtPath:dst error:nil];   /* a link whose file is gone */
+        if ([fm createSymbolicLinkAtPath:dst withDestinationPath:url.path error:nil]) linked++;
+    }
+    extern void ws_log(const char *fmt, ...);
+    if (linked) ws_log( "[fonts] %d font faces of iOS linked into C:\\windows\\Fonts", linked );
+}
+
 static void madeira_seed_fonts_and_vc80_amd64(NSFileManager *fm, NSString *prefix)
 {
     NSString *fontsDir = [prefix stringByAppendingPathComponent:@"drive_c/windows/Fonts"];
@@ -868,6 +907,8 @@ static void madeira_seed_fonts_and_vc80_amd64(NSFileManager *fm, NSString *prefi
             }
         }
     }
+
+    nexplay_seed_font_faces(fm, fontsDir);
 
     /* Seed 64-bit Microsoft.VC80.CRT side-by-side assembly from arm64ec-windows if present. */
     NSString *bundle = [NSBundle mainBundle].bundlePath;
