@@ -11,7 +11,7 @@ struct WhatsNewView: View {
     let standalone: Bool
     @Environment(\.dismiss) private var dismiss
 
-    static let version = "11.0"
+    static let version = "11.1"
 
     private struct Item: Identifiable {
         let symbol: String
@@ -21,38 +21,24 @@ struct WhatsNewView: View {
         var id: String { title }
     }
 
-    // 11.0.0: this version only; older ones are in docs/CHANGELOG.md.
+    // 11.1.0: this version only; older ones are in docs/CHANGELOG.md.
     private let items: [Item] = [
-        Item(symbol: "house.fill", color: .purple, title: "A New Home",
-             text: "Your games lead with their own art and colours. Swipe through what to continue, see your week, and pick which shelves show with Edit Home."),
-        Item(symbol: "chart.bar.fill", color: .blue, title: "Activity",
-             text: "A play journal for every engine: days, sessions, streaks, time of day, 24 trophies, and a recap picture to share. Set a daily goal or a break reminder there."),
-        Item(symbol: "clock.arrow.circlepath", color: .teal, title: "Jump Back In",
-             text: "The game page shows your save states. Tap one and the game starts right there."),
-        Item(symbol: "magnifyingglass", color: .indigo, title: "Find Anything",
-             text: "The magnifier on Home (\u{2318}K) finds games, settings and commands from a few letters. The library search understands engine:mz, status:playing, tag:, rating:4 and is:unplayed."),
-        Item(symbol: "wand.and.stars", color: .pink, title: "Smart Collections, Tags and Ratings",
-             text: "Save a search as a collection that fills itself. Rate and tag games, group the library, choose small covers or banners, and edit many games at once."),
-        Item(symbol: "rectangle.portrait.on.rectangle.portrait.fill", color: .purple, title: "In-Game Menu and Loading",
-             text: "Every engine's menu wears the game's art and colour, and games load behind their own picture."),
-        Item(symbol: "square.and.arrow.down.on.square.fill", color: .teal, title: "Saves and Media",
-             text: "RPG Maker saves show their play time and party. Swipe through a game's pictures, or start a slideshow."),
-        Item(symbol: "arrow.down.circle.fill", color: .blue, title: "Downloads Queue Up",
-             text: "Paste several links at once. A lost connection goes on where it stopped."),
-        Item(symbol: "record.circle", color: .red, title: "Macros and Video",
-             text: "Record button presses in web games and play them back, once or in a loop. Record a video of any game from its menu."),
-        Item(symbol: "tv", color: .orange, title: "Screen Effects",
-             text: "Scanlines, an old TV, a handheld's grid, a vignette, warmer colours for the night and extra dimming. In the Game Panel under Display."),
-        Item(symbol: "checklist", color: .green, title: "Notebook",
-             text: "A checklist and notes for each game, on its page and in the in-game menu."),
-        Item(symbol: "archivebox.fill", color: .brown, title: "Full Backup",
-             text: "Everything except the games in one ZIP: saves, states, play time, layouts, covers, collections and settings. In Settings under Import & Backup."),
-        Item(symbol: "mic.fill", color: .cyan, title: "Shortcuts and Siri",
-             text: "Play a game, resume the last one, or ask how long you played today. Hidden games never show up there."),
-        Item(symbol: "app.badge.fill", color: .mint, title: "Six More App Icons",
-             text: "And three new backgrounds. Both are in Settings under Appearance."),
-        Item(symbol: "bolt.fill", color: .yellow, title: "Less Work Behind the Games",
-             text: "Backgrounds stop while you play, covers are kept ready between starts, importing no longer redraws the whole library, and games find their files faster."),
+        Item(symbol: "shippingbox.fill", color: .purple, title: "Newer Engines",
+             text: "RPG Maker XP, VX and VX Ace run on a much newer core: settings files, very large pictures, script order and sound after a phone call. Godot 4.8 and Ren'Py 8.6 join the versions that were there, and Flash games get a new Ruffle."),
+        Item(symbol: "gamecontroller.fill", color: .blue, title: "New Touch Controls",
+             text: "Five looks, a real D-pad, controls that light up, and easier small buttons. The editor has undo, duplicate and guide lines. Slide Between Buttons lets your thumb roll from one to the next."),
+        Item(symbol: "record.circle", color: .red, title: "Macros and Screen Effects Everywhere",
+             text: "Now also in RPG Maker XP to 2003 and Windows games, from the in-game menu."),
+        Item(symbol: "arrow.down.circle.fill", color: .teal, title: "Downloads Side by Side",
+             text: "Three at the same time, also while a game imports. Stop or try again each one by itself."),
+        Item(symbol: "hand.draw.fill", color: .orange, title: "Your Own Order",
+             text: "Library, sort menu, Arrange by Hand: drag the games where you want them."),
+        Item(symbol: "square.grid.2x2.fill", color: .indigo, title: "Widgets",
+             text: "Continue your last game from the Home Screen or Lock Screen, or open a random game, search and the library."),
+        Item(symbol: "wand.and.stars", color: .pink, title: "Cheat Engine for Web Games",
+             text: "The one for Twine, HTML5, Godot and Flash has the new design too."),
+        Item(symbol: "memorychip", color: .green, title: "More Room for Games",
+             text: "NexPlay lets go of its own pictures while you play."),
     ]
 
     var body: some View {
