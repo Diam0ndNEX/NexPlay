@@ -75,6 +75,8 @@ enum ControlsStyle: String, Codable, CaseIterable, Identifiable {
     /// A mouse button at the cursor (Trackpad) or in the middle of the game (Direct Touch).
     func pcMouse(right: Bool, down: Bool)
     func pcToggleKeyboard()
+    /// 12.0.0: one notch of the scroll wheel, in web page pixels (positive = down).
+    func pcWheel(_ deltaY: Int)
 }
 
 /// BCD's touch controls over a web-view game: a view that takes touches only on its controls (everywhere while editing).
