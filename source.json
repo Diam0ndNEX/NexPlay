@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "12.2.2",
-      "versionDate": "2026-12-23T21:00:03Z",
-      "versionDescription": "12.2.2: owner: in Karryn's Prison pictures are missing or vanish after some minutes and stay away, natively AND as a Windows game. So neither WebKit (10.5.13's ImageBitmap finding) nor the Windows engine alone explains it. Test Link can now ask the game itself (/api/script, GameScriptLink.swift, Core/GameLinkScript.swift; test: tools/tests/game_link_test.js) to look at PIXI's textures and FastCutIns' sheets while it happens. First clue (12.1.4): the figure is missing when the menu opens right after a save is loaded and there when the menu is opened again.",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-436-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 562472583,
+      "version": "12.3.0",
+      "versionDate": "2026-12-23T22:47:02Z",
+      "versionDescription": "12.3.0: VANISHING PICTURES, SLOW FIGHTS, FULL SCREEN, FONTS (Karryn's Prison on the owner's iPad, looked at from inside with /api/script).",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-442-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 564175205,
       "versions": [
+        {
+          "version": "12.3.0",
+          "buildVersion": "300",
+          "date": "2026-12-23T22:47:02Z",
+          "localizedDescription": "12.3.0: VANISHING PICTURES, SLOW FIGHTS, FULL SCREEN, FONTS (Karryn's Prison on the owner's iPad, looked at from inside with /api/script).",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-442-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 564175205,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "12.2.2",
           "buildVersion": "299",
@@ -146,15 +155,6 @@
           "localizedDescription": "10.5.18: owner (iPad Pro M5, iPadOS 27.3): NexPlay closed six times in Lulu's Village and Tale of Salvation. Six .ips reports: all 0x8BADF00D (iOS ended a frozen app), no crash and no memory kill. Main thread busy in layout; four of six inside UISheetPresentationController, three of those in _handleKeyboardNotification (keyboard opening in a detent sheet), the other two in SwiftUI hosting view layout. No NexPlay function on the stacks. Which text field started it isn't known; it was not reproduced here. New NexCard.swift: on iPad the cheat engine, its value/teleport/skill screens, Ren'Py…",
           "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-382-mkxp/NexPlay-mkxp-unsigned.ipa",
           "size": 471854711,
-          "minOSVersion": "18.0"
-        },
-        {
-          "version": "10.5.14",
-          "buildVersion": "273",
-          "date": "2026-12-09T06:14:36Z",
-          "localizedDescription": "10.5.14: overlay: one line for the whole iPad's memory, \"RAM used X of 11.3 GB · free Y\" (used = RAM size minus what iOS can still hand out, live every second), in the Tune, Report and Detail layouts; the game's own memory stays on its own line.",
-          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-378-mkxp/NexPlay-mkxp-unsigned.ipa",
-          "size": 471298865,
           "minOSVersion": "18.0"
         }
       ],
