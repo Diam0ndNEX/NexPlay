@@ -108,3 +108,10 @@ into its own target (only in builds with the Windows engine, see `NexPlayWindows
 ## 2026-12-23 (NexPlay 11.1.1): Direct3D 9 for NexPlay's games
 - `BCDGraphicsDefaults.swift`: `folder(of:)` also accepts programs in NexPlay's game folder (C:\NexPlay\<id> is a link to it).
 - `BCDGraphicsScan.swift`: the text inside SDL2.dll no longer counts as Direct3D 11/12 or DXGI.
+
+## 2026-12-23 (NexPlay 12.1.0): touch in Windows games
+- `ContentView.swift`: `MetalBackedView.tap(at:)`, a click at a place of the picture (Test Link).
+- `BCDSessionLive.swift`, `BCDSettingsLive.swift`: choosing the pointer mode notes that the player chose it
+  (`NexWindowsHost.pointerChosenKey`), so NexPlay stops setting "tap where you touch" at each start.
+- NexPlay's code: `NexPlayBCDHost.swift` (pointer mode at each start, touch controls at the first start),
+  `NexPlayPCControls.swift` (default layout), `NexPlayBCDMenu.swift` (values and choices without BCD's name).

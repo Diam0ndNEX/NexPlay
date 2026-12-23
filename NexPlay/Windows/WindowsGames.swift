@@ -82,6 +82,19 @@ enum WindowsGameFiles {
         return name.replacingOccurrences(of: "_", with: " ")
     }
 
+    /// 12.1.0: the program's own name for itself; else its file name, or the folder's when the file name says nothing
+    /// ("nx.exe", "game.exe").
+    static func title(for entry: String, in root: URL) -> String {
+        let exe = root.appendingPathComponent(entry)
+        if let name = WindowsPE.productName(exe) { return name }
+        let plain = title(for: entry)
+        guard plain.count <= 3 || ["game", "play", "start", "main", "app", "run"].contains(plain.lowercased()) else { return plain }
+        let folder = exe.deletingLastPathComponent()
+        guard folder.standardizedFileURL.path != root.standardizedFileURL.path else { return plain }
+        let name = folder.lastPathComponent.replacingOccurrences(of: "_", with: " ")
+        return ["bin", "win", "win32", "win64", "x64", "x86", "windows", "release", "build"].contains(name.lowercased()) ? plain : name
+    }
+
     /// The program a game starts: its chosen .exe, else its entry when that is an .exe, else a fresh look.
     static func program(for game: Game) -> String? {
         if let exe = game.exePath, !exe.isEmpty { return exe }
@@ -332,6 +345,9 @@ final class WindowsLaunchController: UIViewController {
         #endif
         OrientationManager.lock(.auto)
         TestLinkGame.quit = { [weak self] in self?.quitGame() }
+        #if NEXPLAY_WINDOWS
+        TestLinkGame.tap = { point in MetalBackedView.tap(at: point) }
+        #endif
         // 11.1.2: asked for JIT first and then showed two restart questions on top of each other.
         if WindowsEngine.ranThisLaunch {
             failNeedsRestart("NexPlay can start one Windows game each time it opens.")

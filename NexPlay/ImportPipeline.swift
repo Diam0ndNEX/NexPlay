@@ -673,7 +673,7 @@ enum ImportPipeline {
             return RenPyRuntime.title(base: root.appendingPathComponent(found.entry).deletingLastPathComponent())
         }
         if found.engine == .windows {
-            return WindowsGameFiles.title(for: found.entry)
+            return WindowsGameFiles.title(for: found.entry, in: root)
         }
         if found.engine == .rpg2k {
             return EasyRPGCore.title(database: root.appendingPathComponent(found.entry))

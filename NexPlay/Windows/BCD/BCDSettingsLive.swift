@@ -1,3 +1,4 @@
+// Modified for NexPlay (December 2026, NexPlay 12.1.0): see NEXPLAY-CHANGES.md in this folder.
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 thebcd69 (BCD)
 // BCD Material: additional terms under GPL-3.0 section 7 apply; see LICENSE-BCD.md.
@@ -456,6 +457,7 @@ private enum BCDLiveKey {
     }
 
     func setPointer(_ mode: BCDPointerMode) {
+        UserDefaults.standard.set(true, forKey: NexWindowsHost.pointerChosenKey)   // NexPlay 12.1.0
         switch mode {
         case .absolute: input.mode = .absolute
         case .touch: input.mode = .touch

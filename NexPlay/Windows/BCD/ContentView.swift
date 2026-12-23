@@ -215,6 +215,15 @@ final class MetalBackedView: UIView {
     // Run) directly instead of relying on the browse list.
     static weak var keyboardTarget: MetalBackedView?
 
+    /// NexPlay 12.1.0 (Test Link): a click at a place of the picture, 0...1.
+    static func tap(at place: CGPoint) {
+        guard let view = keyboardTarget else { return }
+        let (x, y) = view.mapPoint(CGPoint(x: view.bounds.width * place.x, y: view.bounds.height * place.y))
+        winios_cursor_move(x, y)
+        winios_post_touch_down(x, y)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { winios_post_touch_up(x, y) }
+    }
+
     /// Re-place the window-level surface after a Display fit change.
     static func relayoutLive() {
         keyboardTarget?.setNeedsLayout()

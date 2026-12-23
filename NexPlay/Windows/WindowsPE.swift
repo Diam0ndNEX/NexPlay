@@ -21,7 +21,8 @@ struct WindowsInfo: Codable, Hashable {
 
     var outlook: Outlook {
         switch api {
-        case "Direct3D 11", "Direct3D 10": return .likely
+        // 12.1.0: seen running at 60 frames per second on the owner's iPad: Direct3D 9 and 11, OpenGL, SDL; 32 and 64 bits.
+        case "Direct3D 11", "Direct3D 10", "Direct3D 9", "OpenGL", "SDL": return .likely
         case "DirectDraw", "GDI", "Direct3D 8": return .unlikely
         default: return .uncertain
         }
@@ -133,7 +134,66 @@ enum WindowsPE {
             dotNet = dotNet || sub.dotNet
         }
         let names = Set(local.map { $0.lowercased() })
-        return WindowsInfo(bits: main.bits, api: api(imports), dotNet: dotNet, engine: engine(names: names, folder: folder))
+        let engine = engine(names: names, folder: folder)
+        // Unity's and Unreal's programs name opengl32.dll or nothing; both choose Direct3D 11 on Windows.
+        let named = api(imports)
+        let chosen = ["Unity", "Unreal", "GameMaker"].contains(engine ?? "") && ["OpenGL", "GDI", "Unknown"].contains(named) ? "Direct3D 11" : named
+        return WindowsInfo(bits: main.bits, api: chosen, dotNet: dotNet, engine: engine)
+    }
+
+    /// 12.1.0: the game's name as the program itself says it (version information: ProductName, else FileDescription), so
+    /// "nx.exe" and "love.exe" aren't called "nx" and "love". Nil when there is none or it names an engine or a tool.
+    static func productName(_ url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        func bytes(_ offset: Int, _ count: Int) -> [UInt8] {
+            guard (try? handle.seek(toOffset: UInt64(offset))) != nil, let data = try? handle.read(upToCount: count) else { return [] }
+            return [UInt8](data)
+        }
+        func number(_ data: [UInt8], _ at: Int, _ size: Int) -> Int {
+            guard at >= 0, at + size <= data.count else { return 0 }
+            return (0..<size).reduce(0) { $0 | Int(data[at + $1]) << ($1 * 8) }
+        }
+        let dos = bytes(0, 64)
+        guard dos.count == 64, dos[0] == 0x4d, dos[1] == 0x5a else { return nil }
+        let pe = number(dos, 60, 4)
+        let head = bytes(pe, 24)
+        guard head.count == 24, number(head, 0, 4) == 0x4550 else { return nil }
+        let table = bytes(pe + 24 + number(head, 20, 2), min(number(head, 6, 2), 96) * 40)
+        for section in stride(from: 0, to: table.count - 39, by: 40) where Array(table[section..<section + 5]) == Array(".rsrc".utf8) {
+            let resources = bytes(number(table, section + 20, 4), min(number(table, section + 16, 4), 32 << 20))
+            for key in ["ProductName", "FileDescription"] {
+                guard let name = versionText(key, in: Data(resources)), isGameName(name) else { continue }
+                // Games made with LÖVE usually still carry its name.
+                if name == "LÖVE", !url.lastPathComponent.lowercased().hasPrefix("love") { return nil }
+                return name
+            }
+        }
+        return nil
+    }
+
+    /// The text after a key of the version information: UTF-16, the key, a zero, zeros up to a multiple of four, the text, a zero.
+    static func versionText(_ key: String, in data: Data) -> String? {
+        guard let wide = (key + "\0").data(using: .utf16LittleEndian), let found = data.range(of: wide) else { return nil }
+        var at = found.upperBound
+        while at + 1 < data.endIndex, data[at] == 0, data[at + 1] == 0, at - found.upperBound < 4 { at += 2 }
+        var units: [UInt16] = []
+        while at + 1 < data.endIndex, units.count < 120 {
+            let unit = UInt16(data[at]) | UInt16(data[at + 1]) << 8
+            if unit == 0 { break }
+            units.append(unit)
+            at += 2
+        }
+        let text = String(decoding: units, as: UTF16.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
+    static func isGameName(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        let others = ["unity", "unreal", "godot", "gamemaker", "createprocess", "nw.js", "nwjs", "electron", "chromium", "microsoft", "adobe flash",
+                      "ren'py", "rpg maker", "rpg_rt", "installer", "setup", "launcher", "bootstrap", "java", "python", "application", "game", "mygame",
+                      "my game", "todo", "<", "windows", "sdl", "win32", "win64", "x64"]
+        return name.count > 1 && name.count <= 60 && !others.contains(where: { lower == $0 || lower.hasPrefix($0 + " ") || lower.hasPrefix("<") })
     }
 
     /// 12.0.1: why this program needs the engine's OpenGL driver, or nil. The engine gives a game no OpenGL unless asked,

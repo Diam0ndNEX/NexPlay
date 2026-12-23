@@ -201,5 +201,10 @@ check(gl(["sdl2.dll"], ["SDL_CreateRenderer"]) == nil && gl(["sdl2.dll"], ["SDL_
 check(gl(["opengl32.dll"], engine: "Unity") == nil && gl(["opengl32.dll", "d3d9.dll"]) == nil && gl(["opengl32.dll"], ["Direct3DCreate9"]) == nil && gl(["gdi32.dll"]) == nil, "Direct3D games")
 check(gl(["opengl32.dll"], ["Direct3DCreate9", "D3D11CreateDevice", "SDL_RENDER_DRIVER"]) == "opengl32.dll", "SDL built into the program")
 
+// 12.1.0: the name in a program's version information.
+var version = Data([1, 2, 3]) + "ProductName\0".data(using: .utf16LittleEndian)! + Data([0, 0]) + "Otto Matic\0".data(using: .utf16LittleEndian)! + Data([9, 9])
+check(WindowsPE.versionText("ProductName", in: version) == "Otto Matic" && WindowsPE.versionText("ProductName", in: version.dropFirst()) == "Otto Matic" && WindowsPE.versionText("FileDescription", in: version) == nil, "version text")
+check(WindowsPE.isGameName("Chop Chop") && WindowsPE.isGameName("LÖVE") && !WindowsPE.isGameName("Unity") && !WindowsPE.isGameName("Microsoft Visual C++") && !WindowsPE.isGameName("Game") && WindowsPE.isGameName("Gamedec"), "names of games")
+
 print("\(passed) checks passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

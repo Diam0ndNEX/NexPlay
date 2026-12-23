@@ -46,20 +46,19 @@ enum NexWindowsHost {
         GamepadInput.shared.start()
         BCDControllerHub.shared.start(.live)
         HardwareInput.shared.start()
-        applyTapPointerOnce()
+        applyTapPointer()
     }
 
-    /// 9.0.1: BCD's default pointer is a trackpad (a finger moves a cursor NexPlay does not draw, a tap clicks where
-    /// that cursor is), so a tap on a menu button clicked somewhere else and games looked frozen. NexPlay switches to
-    /// "tap where you touch" once; the in-game menu's Pointer row can still change it.
-    private static func applyTapPointerOnce() {
-        let key = "nexTapPointerDefault901"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
-        UserDefaults.standard.set(true, forKey: key)
-        if InputSettings.shared.mode == .absolute {
-            InputSettings.shared.mode = .touch
-            AppLog.log("windows: pointer set to tap where you touch (was trackpad)")
-        }
+    /// The player chose what a finger on the game does (in-game menu or Settings), so NexPlay leaves it alone.
+    static let pointerChosenKey = "nexPointerChosen"
+
+    /// 9.0.1: BCD's default pointer is a trackpad (a finger moves a cursor, a tap clicks where that cursor is), so a tap on
+    /// a menu button clicked somewhere else and games looked frozen. NexPlay uses "tap where you touch".
+    /// 12.1.0: at every start until the player chooses: set only once, it was back to the trackpad on the owner's iPad.
+    private static func applyTapPointer() {
+        guard !UserDefaults.standard.bool(forKey: pointerChosenKey), InputSettings.shared.mode == .absolute else { return }
+        InputSettings.shared.mode = .touch
+        AppLog.log("windows: pointer set to tap where you touch (was trackpad)")
     }
 
     /// 8.7.10: the last lines of the engine's own log (Documents/bcd-log.txt: Wine and the game's output) into NexPlay's
@@ -113,6 +112,7 @@ enum NexWindowsHost {
         entry.title = title
         entry.relativePath = relativePath
         if let arguments { entry.arguments = arguments }
+        applyTapPointer()
         entry.touchControls = touchAtStart(entry.touchControls, path: key)
         model.save(entry)
         return model.entries.contains(where: { $0.relativePath.lowercased() == key })

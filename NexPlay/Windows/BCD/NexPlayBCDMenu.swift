@@ -115,11 +115,11 @@ struct NexBCDMenuContent: View {
             }
         case .choice(let choices, let selected):
             NexMenuChipsRow(title: row.title, detail: row.detail, symbol: row.symbol,
-                            choices: choices.map { NexMenuChoice(value: $0.id, title: $0.title) },
+                            choices: choices.map { NexMenuChoice(value: $0.id, title: NexBCDWords.nexplay($0.title)) },
                             selected: selected, enabled: row.enabled) { value in run { source.choose(row.id, value) } }
         case .multi(let choices, let selected):
             NexMenuChipsRow(title: row.title, detail: row.detail, symbol: row.symbol,
-                            choices: choices.map { NexMenuChoice(value: $0.id, title: $0.title) },
+                            choices: choices.map { NexMenuChoice(value: $0.id, title: NexBCDWords.nexplay($0.title)) },
                             isOn: { selected.contains($0) }, enabled: row.enabled) { value in run { source.choose(row.id, value) } }
         case .slider(let value, let range, let step, let text):
             NexMenuSliderRow(title: row.title, symbol: row.symbol, value: value, range: range, step: step, text: text,
@@ -128,7 +128,7 @@ struct NexBCDMenuContent: View {
                 .opacity(row.enabled ? 1 : 0.45)
         case .page(let page, let value):
             NexMenuRow(title: row.title, detail: row.detail, symbol: row.symbol,
-                       accessory: value.map { NexMenuRow.Accessory.value($0) } ?? NexMenuRow.Accessory.chevron, enabled: row.enabled) {
+                       accessory: value.map { NexMenuRow.Accessory.value(NexBCDWords.nexplay($0)) } ?? NexMenuRow.Accessory.chevron, enabled: row.enabled) {
                 pages.append(page)
             }
         case .pick(let selected):

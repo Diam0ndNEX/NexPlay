@@ -1,3 +1,4 @@
+// Modified for NexPlay (December 2026, NexPlay 12.1.0): see NEXPLAY-CHANGES.md in this folder.
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 thebcd69 (BCD)
 // BCD Material: additional terms under GPL-3.0 section 7 apply; see LICENSE-BCD.md.
@@ -796,6 +797,7 @@ struct BCDSessionLiveLayer: View {
             padMode = value
             BCDLivePadMode.set(value, for: entry)
         case "pointer":
+            UserDefaults.standard.set(true, forKey: NexWindowsHost.pointerChosenKey)   // NexPlay 12.1.0
             input.touchMode = value == "touch"
             input.relative = value == "relative"
             fputs("[frontend-pointer] mode=\(value)\n", stderr)
@@ -1479,6 +1481,7 @@ struct BCDDeskSessionMenu: View {
             fit = next
             DisplayFit.current = next
         case "pointer":
+            UserDefaults.standard.set(true, forKey: NexWindowsHost.pointerChosenKey)   // NexPlay 12.1.0
             input.mode = value == "touch" ? .touch : value == "relative" ? .relative : .absolute
         case "rel.cursor":
             input.relativeCursor = InputSettings.RelativeCursorMode(rawValue: value) ?? .off

@@ -20,10 +20,13 @@ extension SettingsKey {
 enum TestLinkGame {
     static var press: ((PadKey, Bool) -> Void)?
     static var quit: (() -> Void)?
+    /// 12.1.0: a tap at a place of the game's picture, 0...1 from the left and from the top.
+    static var tap: ((CGPoint) -> Void)?
 
     static func clear() {
         press = nil
         quit = nil
+        tap = nil
     }
 }
 
@@ -158,6 +161,12 @@ final class TestLink: ObservableObject {
             quit()
             return .json(["ok": true])
         case ("POST", "/api/keys"): return press(body["keys"] as? [String] ?? [])
+        case ("POST", "/api/tap"):
+            guard let x = body["x"] as? Double, let y = body["y"] as? Double, (0...1).contains(x), (0...1).contains(y) else { return .problem("x and y from 0 to 1.") }
+            guard let tap = TestLinkGame.tap else { return .problem("No game is taking taps.") }
+            tap(CGPoint(x: x, y: y))
+            return .json(["ok": true])
+        case ("POST", "/api/answer"): return answer(body["button"] as? String ?? "")
         case ("POST", "/api/jit"):
             AppLog.log("test link: turn on JIT")
             let manager = JITManager.shared
@@ -218,6 +227,9 @@ final class TestLink: ObservableObject {
             "freeGB": DeviceInfo.freeDiskGB ?? 0, "keys": TestLinkGame.press != nil,
             "message": LibraryStore.current?.importMessage ?? "",
         ]
+        if let alert = TestLink.question() {
+            result["question"] = ["title": alert.title ?? "", "text": alert.message ?? "", "buttons": alert.actions.compactMap(\.title)] as [String: Any]
+        }
         if let game = NexPlaySession.game, TestLinkGame.quit != nil || TestLinkGame.press != nil {
             result["game"] = ["id": game.id.uuidString, "name": game.name, "seconds": Int(Date().timeIntervalSince(NexPlaySession.started ?? Date()))] as [String: Any]
         }
@@ -230,6 +242,26 @@ final class TestLink: ObservableObject {
         guard let state = AppState.current else { return .problem("NexPlay is still starting.") }
         AppLog.log("test link: play \(game.name)")
         state.pendingPlay = id
+        return .json(["ok": true])
+    }
+
+    /// The question NexPlay shows right now. The link's own question (TestLinkQuestion) is only for the player.
+    private static func question() -> UIAlertController? {
+        var top = TopController.find()
+        while let presenter = top, !(presenter is UIAlertController) { top = presenter.presentingViewController }
+        guard let alert = top as? UIAlertController, !(alert is TestLinkAlert) else { return nil }
+        return alert
+    }
+
+    /// Presses a button of that question. Never one that deletes something.
+    private func answer(_ button: String) -> Answer {
+        guard let alert = TestLink.question() else { return .problem("NexPlay isn't asking anything.") }
+        guard let action = alert.actions.first(where: { $0.title == button }) else { return .problem("Buttons: " + alert.actions.compactMap(\.title).joined(separator: ", ")) }
+        guard action.style != .destructive, action.isEnabled else { return .problem("Only the player can choose that, on the device.") }
+        AppLog.log("test link: answered \"\(button)\"")
+        let dismiss = NSSelectorFromString("_dismissWithAction:")
+        guard alert.responds(to: dismiss) else { return .problem("This iOS version doesn't let the link answer.") }
+        alert.perform(dismiss, with: action)
         return .json(["ok": true])
     }
 
@@ -286,8 +318,9 @@ final class TestLink: ObservableObject {
         case "previousgame": file = GameLog.previousFileURL
         case "engine": file = documents.appendingPathComponent("bcd-log.txt")
         case "session": file = TestLink.newest(in: documents.appendingPathComponent("logs"))
+        case "unity": file = TestLink.unityLog(documents.appendingPathComponent("wine/drive_c/users"))
         case "report": return Answer(type: "text/plain; charset=utf-8", body: Data(DeviceInfo.report().utf8))
-        default: return .problem("app, game, previousgame, engine, session or report")
+        default: return .problem("app, game, previousgame, engine, session, unity or report")
         }
         guard let file, let text = TestLink.tail(file, bytes: 4_000_000) else { return .problem("That log is empty.", status: 404) }
         var lines = text.split(separator: "\n", omittingEmptySubsequences: true)
@@ -300,6 +333,15 @@ final class TestLink: ObservableObject {
         }
         let count = min(max(Int(query["lines"] ?? "") ?? 200, 1), 5000)
         return Answer(type: "text/plain; charset=utf-8", body: Data(lines.suffix(count).joined(separator: "\n").utf8))
+    }
+
+    /// The newest Player.log a Unity game wrote on the Windows drive (users/<name>/AppData/LocalLow/<maker>/<game>).
+    private static func unityLog(_ users: URL) -> URL? {
+        let fm = FileManager.default
+        func kids(_ folder: URL) -> [URL] { (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] }
+        func date(_ url: URL) -> Date { (try? fm.attributesOfItem(atPath: url.path)[.modificationDate] as? Date) ?? .distantPast }
+        return kids(users).flatMap { kids($0.appendingPathComponent("AppData/LocalLow")) }.flatMap { kids($0) }
+            .map { $0.appendingPathComponent("Player.log") }.filter { fm.fileExists(atPath: $0.path) }.max { date($0) < date($1) }
     }
 
     private static func newest(in folder: URL) -> URL? {
@@ -431,14 +473,17 @@ final class TestLink: ObservableObject {
     }
 }
 
+/// The link never answers this one (TestLink.question).
+final class TestLinkAlert: UIAlertController {}
+
 /// "Allow Chrome on Windows to test NexPlay?" on the device.
 @MainActor
 enum TestLinkQuestion {
     static func ask(_ name: String) async -> Bool {
         await withCheckedContinuation { continuation in
             var answered = false
-            let alert = UIAlertController(title: "Allow “\(name)” to test NexPlay?",
-                                          message: "It can see NexPlay's screen, start games, press keys, add games from links and read NexPlay's logs until you remove it in Settings › Diagnostics. Allow it only if you just opened the test page yourself or asked Claude to.",
+            let alert = TestLinkAlert(title: "Allow “\(name)” to test NexPlay?",
+                                          message: "It can see NexPlay's screen, start games, press keys, tap in games, answer NexPlay's questions, add games from links and read logs until you remove it in Settings › Diagnostics. Allow it only if you just opened the test page yourself or asked Claude to.",
                                           preferredStyle: .alert)
             func finish(_ yes: Bool) {
                 guard !answered else { return }
@@ -538,7 +583,7 @@ enum TestLinkPage {
     <img id="screen" alt="NexPlay's screen"><aside><b>NexPlay Test Link</b><div class="row"><button id="connect">Connect</button><button id="live">Live picture</button></div><pre id="status">Not connected</pre>
     <div class="row"><select id="games" aria-label="Game"></select><button id="play">Play</button><button id="quit">Quit</button></div>
     <div class="row"><input id="keys" aria-label="Keys" placeholder="z  left:500  wait:1000  enter"><button id="send">Press</button></div>
-    <div class="row"><select id="log" aria-label="Log"><option>app<option>game<option>engine<option>session<option>previousgame<option>report</select><input id="find" aria-label="Find" placeholder="find"><button id="read">Read</button></div><pre id="out"></pre></aside>
+    <div class="row"><select id="log" aria-label="Log"><option>app<option>game<option>engine<option>session<option>unity<option>previousgame<option>report</select><input id="find" aria-label="Find" placeholder="find"><button id="read">Read</button></div><pre id="out"></pre></aside>
     <script>
     const $=id=>document.getElementById(id);let key='';try{key=localStorage.getItem('nexKey')||''}catch(e){}
     async function ask(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Nex-Link':'1','X-Nex-Key':key},body:body?JSON.stringify(body):undefined});
@@ -553,6 +598,7 @@ enum TestLinkPage {
     $('play').onclick=run(()=>ask('/api/play',{id:$('games').value}));$('quit').onclick=run(()=>ask('/api/quit',{}));
     $('send').onclick=run(()=>ask('/api/keys',{keys:$('keys').value.trim().split(/\\s+/)}));
     $('read').onclick=run(()=>ask('/api/log?name='+$('log').value+'&lines=300&find='+encodeURIComponent($('find').value)));
+    $('screen').onclick=e=>{const b=$('screen').getBoundingClientRect();run(()=>ask('/api/tap',{x:(e.clientX-b.left)/b.width,y:(e.clientY-b.top)/b.height}))()};
     window.nex={ask,shot,refresh};if(key)refresh().then(shot).catch(()=>{});
     </script></html>
     """
