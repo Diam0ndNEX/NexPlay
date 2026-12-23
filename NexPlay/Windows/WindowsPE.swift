@@ -145,6 +145,8 @@ enum WindowsPE {
         if imports.contains("opengl32.dll") { return "OpenGL" }
         if imports.contains("d3d8.dll") { return "Direct3D 8" }
         if imports.contains("ddraw.dll") { return "DirectDraw" }
+        // 11.1.1: SDL picks its graphics while it runs (Direct3D 9 or 11), so the import table shows only GDI.
+        if imports.contains("sdl2.dll") || imports.contains("sdl3.dll") { return "SDL" }
         if imports.contains("gdi32.dll") && imports.contains("user32.dll") { return "GDI" }
         return "Unknown"
     }

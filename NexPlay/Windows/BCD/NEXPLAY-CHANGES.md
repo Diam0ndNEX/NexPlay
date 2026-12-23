@@ -89,3 +89,7 @@ into its own target (only in builds with the Windows engine, see `NexPlayWindows
 - NexPlay's code: `NexPlayBCDHost.swift` sets InputSettings' pointer to touch once (`applyTapPointerOnce`).
 - (9.0.3) `HardwareInput.swift`: `gcKeyEvents`, `wantsUIKitKeys`, a log of the first three GCKeyboard keys and of the
   keyboard at session start. NexPlay's code: `NexPlayWindowsKeys.swift` (UIKit press fallback while GCKeyboard is silent).
+
+## 2026-12-23 (NexPlay 11.1.1): Direct3D 9 for NexPlay's games
+- `BCDGraphicsDefaults.swift`: `folder(of:)` also accepts programs in NexPlay's game folder (C:\NexPlay\<id> is a link to it).
+- `BCDGraphicsScan.swift`: the text inside SDL2.dll no longer counts as Direct3D 11/12 or DXGI.
