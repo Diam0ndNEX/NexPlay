@@ -19,7 +19,9 @@ fi
 mkdir -p "$ROOT/.nexplay-linux-bin"
 printf '#!/bin/sh\ncase "$*" in *hw.ncpu*|*hw.logicalcpu*|*hw.physicalcpu*) nproc;; *) exit 1;; esac\n' > "$ROOT/.nexplay-linux-bin/sysctl"
 chmod +x "$ROOT/.nexplay-linux-bin/sysctl"
+# Only Wine's tools and Windows files are built here: its configure must not ask for the Linux desktop's libraries.
+printf 'with_x=no\nwith_freetype=no\n' > "$ROOT/.nexplay-linux-bin/config.site"
 if [ -n "${GITHUB_PATH:-}" ]; then
   echo "$ROOT/.nexplay-linux-bin" >> "$GITHUB_PATH"
-  { echo "MINGW_OK=1"; echo "JOBS=$(nproc)"; } >> "$GITHUB_ENV"
+  { echo "MINGW_OK=1"; echo "JOBS=$(nproc)"; echo "CONFIG_SITE=$ROOT/.nexplay-linux-bin/config.site"; } >> "$GITHUB_ENV"
 fi
