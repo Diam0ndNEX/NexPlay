@@ -205,6 +205,13 @@ check(gl(["opengl32.dll"], ["Direct3DCreate9", "D3D11CreateDevice", "SDL_RENDER_
 var version = Data([1, 2, 3]) + "ProductName\0".data(using: .utf16LittleEndian)! + Data([0, 0]) + "Otto Matic\0".data(using: .utf16LittleEndian)! + Data([9, 9])
 check(WindowsPE.versionText("ProductName", in: version) == "Otto Matic" && WindowsPE.versionText("ProductName", in: version.dropFirst()) == "Otto Matic" && WindowsPE.versionText("FileDescription", in: version) == nil, "version text")
 check(WindowsPE.isGameName("Chop Chop") && WindowsPE.isGameName("LÖVE") && !WindowsPE.isGameName("Unity") && !WindowsPE.isGameName("Microsoft Visual C++") && !WindowsPE.isGameName("Game") && WindowsPE.isGameName("Gamedec"), "names of games")
+check(!WindowsPE.isGameName("Microsoft® .NET") && !WindowsPE.isGameName("Microsoft® Windows® Operating System"), "Microsoft's names")
+check(gl(["opengl32.dll"], ["Direct3DCreate9", "#version"]) == "opengl32.dll" && gl(["opengl32.dll"], ["Direct3DCreate9", "D3D11CreateDevice", "#version"]) == nil, "Allegro games")
+func net(_ names: Set<String>, _ words: Set<String> = []) -> String? { WindowsPE.dotNetOpenGLReason(names: names, words: words) }
+check(net(["fosterplatform.dll"], ["glBindVertexArray"]) != nil && net(["monogame.framework.dll", "sdl2.dll"]) != nil && net(["opentk.dll"]) != nil, ".NET games with OpenGL")
+check(net(["fna.dll", "fna3d.dll", "sdl2.dll"], ["glBindVertexArray"]) == nil && net(["monogame.framework.dll", "sharpdx.dll"]) == nil && net(["game.dll"]) == nil, ".NET games without")
+func tfm(_ text: String) -> Int? { WindowsPE.dotNetVersion(in: Data(text.utf8)) }
+check(tfm("{ \"tfm\": \"net6.0\",") == 6 && tfm("\"tfm\":\"net10.0\"") == 10 && tfm("\"tfm\": \"netcoreapp3.1\"") == 3 && tfm("{}") == nil && tfm("\"tfm\"") == nil, ".NET versions")
 
 // 12.1.0: names of games from their files.
 for (file, name) in [("Marble-windows-v1.6.1", "Marble"), ("ChopChop_0.6_Win64", "ChopChop"), ("Spider-Quest-x86_64", "Spider-Quest"),

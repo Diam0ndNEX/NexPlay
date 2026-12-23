@@ -238,6 +238,8 @@ final class WindowsLaunchController: UIViewController {
     /// 8.2.0: the NexPlay Pad over the game when its Controls Style is NexPlay Pad (BCD's touch controls are hidden then).
     private let pad = GamepadOverlayView()
     private var padReady = false
+    /// 12.1.0: the player asked to quit, so an end within seconds is no crash.
+    private var quitAsked = false
     private var padDone: UIButton?
     /// 8.3.1: the Windows panel while it is on screen.
     private var panelHost: UIViewController?
@@ -400,6 +402,7 @@ final class WindowsLaunchController: UIViewController {
         let paths = WindowsLibraryLink.paths(for: game, program: program)
         var arguments = game.runOptions.map { $0.argumentList.joined(separator: " ") }
         if installer == nil {
+            DotNetOnWindows.prepare(game: game, program: program, windowsPath: paths.windows)
             if game.isGodotDesktop {
                 arguments = GodotOnWindows.prepare(game: game, windowsPath: paths.windows, arguments: arguments)
             } else {
@@ -462,10 +465,17 @@ final class WindowsLaunchController: UIViewController {
         case .ended:
             AppLog.log("windows: \(game.name): session ended")
             #if NEXPLAY_WINDOWS
-            AppLog.log("windows: exit code \(wine_process_exit_code())")
+            let code = wine_process_exit_code()
+            let seconds = playStart.map { Date().timeIntervalSince($0) } ?? 0
+            AppLog.log("windows: exit code \(code) after \(Int(seconds)) s")
             NexWindowsHost.dumpEngineLog("session ended")
             WindowsOpenGL.sessionEnded(game)
             engineWindows.hideNew()
+            // 12.1.0: a game that stops right after its start used to vanish without a word (Celeste 64 before 12.1.0).
+            if code != 0, seconds < 20, !quitAsked {
+                failClosedByItself(code: Int(code), seconds: Int(seconds))
+                return
+            }
             #endif
             finish()
         case .failed(let message):
@@ -758,6 +768,7 @@ final class WindowsLaunchController: UIViewController {
 
     /// Quit Game in the Windows panel: the engine ends the session, then `.ended` returns to the library.
     private func quitGame() {
+        quitAsked = true
         #if NEXPLAY_WINDOWS
         if let session, session.isRunning {
             session.quit()
@@ -769,6 +780,7 @@ final class WindowsLaunchController: UIViewController {
 
     /// Back to the library before a session runs (Cancel, an error card, the JIT sheet's Not Now).
     private func leave() {
+        quitAsked = true
         #if NEXPLAY_WINDOWS
         if let session, session.isRunning {
             session.quit()
@@ -832,6 +844,35 @@ final class WindowsLaunchController: UIViewController {
                           actions: actions)
     }
 
+    /// 12.1.0: the game ended by itself, with an error, within seconds. The engine tries another setting at the next start
+    /// (AutoTune), which needs a new launch of NexPlay.
+    private func failClosedByItself(code: Int, seconds: Int) {
+        dismissPanel()
+        pad.releaseAll()
+        pad.isHidden = true
+        panelButton?.isHidden = true
+        loading.isHidden = false
+        loading.alpha = 1
+        view.bringSubviewToFront(loading)
+        let lines = AppLog.shared.text.split(separator: "\n").filter { $0.contains("windows:") || $0.contains("err:") || $0.contains("[autotune]") }.suffix(60)
+        loading.setLog(lines.map { String($0.prefix(300)) })
+        let actions = [
+            LoadingAction("Close NexPlay", symbol: "power", primary: true) {
+                AppLog.log("windows: closing NexPlay to try the game again")
+                WindowsPendingPlay.note(self.game.id)
+                _ = AppLog.shared.text
+                exit(0)
+            },
+            LoadingAction("Copy Log for Claude", symbol: "doc.on.doc") {
+                UIPasteboard.general.string = DeviceInfo.report() + "\n\n" + lines.joined(separator: "\n")
+            },
+            LoadingAction("Back to Library", symbol: "chevron.backward") { [weak self] in self?.leave() },
+        ]
+        loading.showError(what: "\(game.name) closed by itself",
+                          why: "It stopped after \(max(seconds, 1)) seconds with error \(String(UInt32(truncatingIfNeeded: code), radix: 16)). NexPlay may try another setting at the next start: close NexPlay, open it again and press Play.",
+                          actions: actions)
+    }
+
     private func fail(_ message: String, retry: Bool) {
         AppLog.log("windows: \(game.name): \(message)")
         loading.isHidden = false
@@ -858,6 +899,44 @@ final class WindowsLaunchController: UIViewController {
 }
 
 #if NEXPLAY_WINDOWS
+/// 12.1.0: what games on .NET (5 and later) need to run in one process with Wine and the translator. Seen with Celeste 64
+/// on the owner's iPad: it closed after 1 second, then hung, then ran at 60 frames per second. .NET Framework and Mono
+/// games ignore these. Lines the owner set win.
+enum DotNetOnWindows {
+    private static let lines: [(name: String, value: String)] = [
+        // The memory cleaner reserves 256 GB of addresses; an iOS app has no gap that big ("GC heap initialization failed
+        // with error 0x8007000E"). 16 GB, in hexadecimal.
+        ("DOTNET_GCRegionRange", "400000000"),
+        // Code pages mapped twice (one to write, one to run).
+        ("DOTNET_EnableWriteXorExecute", "0"),
+        // Three things that stop the game's threads from outside; one of them can be stopped while it holds the
+        // translator's lock, and everything waits for ever: compiling again in the background, cleaning memory in the
+        // background, and forcing a thread to a safe place (without it .NET waits until the thread gets there).
+        ("DOTNET_TieredCompilation", "0"),
+        ("DOTNET_gcConcurrent", "0"),
+        ("DOTNET_ThreadSuspendInjection", "0"),
+    ]
+    /// .NET 6 and older also rewrite the code of a function's stub once the function is compiled. The translator has to hear
+    /// of it, or it runs the old stub for ever (OpenRA, Stardew Valley). .NET 7 stopped doing that, and .NET 8 doesn't run
+    /// with these (Celeste 64).
+    private static let rewriting: [(name: String, value: String)] = [
+        ("MADEIRA_ANON_CAS_FLUSH", "1"),
+        ("MADEIRA_ALIAS_HONOR_PROT", "1"),
+    ]
+
+    static func prepare(game: Game, program: String, windowsPath: String) {
+        guard WindowsPE.isDotNet(program: program, in: Paths.folder(for: game)) else { return }
+        let profile = GameProfile(windowsPath: windowsPath)
+        var added: [String] = []
+        let version = WindowsPE.dotNetVersion(program: program, in: Paths.folder(for: game))
+        for line in lines + ((version ?? 8) < 7 ? rewriting : []) where profile.get("env." + line.name) == nil {
+            profile.set("env." + line.name, line.value)
+            added.append(line.name)
+        }
+        if !added.isEmpty { AppLog.log("windows: \(game.name): .NET \(version.map(String.init) ?? "game"), set \(added.joined(separator: ", "))") }
+    }
+}
+
 /// 12.0.1: the engine's OpenGL driver (gl-backend = zink, Mesa on Metal), turned on by itself for games that need it.
 /// It is off until a game asks (BCDOpenGL.swift), and nothing asked except Godot games: Otto Matic stopped with "Couldn't
 /// create SDL window" on the owner's iPad and runs at 60 frames per second with it. Lines the owner set win.

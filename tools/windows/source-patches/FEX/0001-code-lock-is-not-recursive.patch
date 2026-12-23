@@ -1,0 +1,85 @@
+diff --git a/FEXCore/include/FEXCore/Utils/WritePriorityMutex.h b/FEXCore/include/FEXCore/Utils/WritePriorityMutex.h
+index 605bafc..bb917af 100644
+--- a/FEXCore/include/FEXCore/Utils/WritePriorityMutex.h
++++ b/FEXCore/include/FEXCore/Utils/WritePriorityMutex.h
+@@ -289,6 +289,17 @@ public:
+     return true;
+   }
+ 
++  /* NexPlay (2026-12-23): whether the calling thread is the writer. Only the owner can see its own thread pointer here, so
++   * the answer needs no further synchronisation. False where the owner isn't recorded. */
++  bool HeldForWriteByThisThread() {
++#if defined(_WIN32) && defined(ARCHITECTURE_arm64)
++    const uint64_t Self = HostThreadPointer();
++    return Self && std::atomic_ref<uint64_t>(OwnerSelf).load(std::memory_order_relaxed) == Self;
++#else
++    return false;
++#endif
++  }
++
+   bool try_lock() {
+     auto AtomicFutex = std::atomic_ref<uint32_t>(Futex);
+ 
+@@ -558,8 +569,20 @@ private:
+   /* ml442: count of shared grants the write owner holds nested inside its
+    * write hold.  Touched only by the owning thread — plain stores suffice. */
+   uint32_t OwnerSharedNest {};
++  /* NexPlay (2026-12-23): the owner's host thread pointer, for HeldForWriteByThisThread(). x18 is not reliable on the iOS
++   * host (see InvalidationTracker's OwnedSharedMutex), and a missed owner here means a thread waiting for itself. */
++  uint64_t OwnerSelf {};
++
++  static uint64_t HostThreadPointer() {
++    uint64_t Self = 0;
++#ifdef ARCHITECTURE_arm64
++    __asm volatile("mrs %0, TPIDRRO_EL0" : "=r"(Self));
++#endif
++    return Self & ~uint64_t(7);
++  }
+ 
+   void NoteWriteAcquired() {
++    std::atomic_ref<uint64_t>(OwnerSelf).store(HostThreadPointer(), std::memory_order_relaxed);
+     uint64_t Teb = 0;
+ #ifdef ARCHITECTURE_arm64
+     __asm volatile("mov %0, x18" : "=r"(Teb));
+@@ -570,6 +593,7 @@ private:
+   }
+ 
+   void NoteWriteReleased() {
++    std::atomic_ref<uint64_t>(OwnerSelf).store(0, std::memory_order_relaxed);
+     if (OwnerSharedNest) {
+       /* Badly-nested release order (write-unlock before nested shared-unlock).
+        * Scoped RAII guards can't produce this; log loudly if something does. */
+diff --git a/Source/Windows/Common/InvalidationTracker.cpp b/Source/Windows/Common/InvalidationTracker.cpp
+index 4973c76..ee9bab1 100644
+--- a/Source/Windows/Common/InvalidationTracker.cpp
++++ b/Source/Windows/Common/InvalidationTracker.cpp
+@@ -547,7 +547,12 @@ bool InvalidationTracker::HandleRWXAccessViolation(FEXCore::Core::InternalThread
+     }
+     // IntervalsLock cannot be held during invalidation
+     {
+-      std::scoped_lock Lock(CTX.GetCodeInvalidationMutex());
++      // NexPlay (2026-12-23): not recursive, see InvalidateIntervalInternal.
++      auto& CodeMutex = CTX.GetCodeInvalidationMutex();
++      std::unique_lock Lock(CodeMutex, std::defer_lock);
++      if (!CodeMutex.HeldForWriteByThisThread()) {
++        Lock.lock();
++      }
+ 
+       InvalidateIntervalInternalLocked(FaultAddress & FEXCore::Utils::FEX_PAGE_MASK, FEXCore::Utils::FEX_PAGE_SIZE);
+ 
+@@ -869,6 +874,15 @@ ULONG InvalidationTracker::GetUntrapProt(uint64_t Address) const {
+ }
+ 
+ void InvalidationTracker::InvalidateIntervalInternal(uint64_t Address, uint64_t Size) {
++  // NexPlay (2026-12-23): this thread is already invalidating or replacing code: FEX's own heap grew or shrank under
++  // CodeInvalidationMutex, or it changed a page's protection, and the memory notification came back here on the same
++  // thread. The lock isn't recursive, so the thread waited for itself for ever ("[fexlock] STUCK write-wait", owner = waiter;
++  // .NET 6 games, OpenRA). The range is FEX's own memory or is being invalidated by the frame below: nothing to do.
++  // IntervalsLock has had the same check for the same reason (OwnedSharedMutex).
++  if (CTX.GetCodeInvalidationMutex().HeldForWriteByThisThread()) {
++    NestedNotificationSkips.fetch_add(1, std::memory_order_relaxed);
++    return;
++  }
+   std::scoped_lock CodeLock(CTX.GetCodeInvalidationMutex());
+   InvalidateIntervalInternalLocked(Address, Size);
+ }

@@ -63,6 +63,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      cache: ${{ steps.tag.outputs.cache }}
       needed: ${{ steps.tag.outputs.needed }}
       parts: ${{ steps.parts.outputs.parts }}
     steps:
@@ -78,6 +79,10 @@ jobs:
           TAG="${{ github.event.inputs.bcd_tag }}"
           if [ -z "$TAG" ]; then TAG=$(tr -d '[:space:]' < tools/windows/runtime.version); fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          # 12.1.0: NexPlay's own patches (tools/windows/source-patches) belong to the name of the saved builds.
+          PATCHES=$(find tools/windows/source-patches -name '*.patch' -type f 2>/dev/null | LC_ALL=C sort | xargs -r cat | sha256sum | cut -c1-8)
+          echo "cache=$TAG-p$PATCHES" >> "$GITHUB_OUTPUT"
+          echo "patched=$(find tools/windows/source-patches -mindepth 1 -maxdepth 1 -type d -exec basename {} \; 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
           echo "Building BCD $TAG"
           if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/engine-source/$TAG" > /dev/null 2>&1; then
             echo "::error::there is no branch engine-source/$TAG with the engine's source (tools/windows/pack_source.sh makes one)"
@@ -99,6 +104,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
+          CACHE: ${{ steps.tag.outputs.cache }}
+          PATCHED: ${{ steps.tag.outputs.patched }}
           ONLY: ${{ github.event.inputs.only_part }}
           MAC: ${{ github.event.inputs.mac }}
         run: |
@@ -106,7 +113,7 @@ jobs:
           export KEYS
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
-          tag, keys = os.environ["TAG"], os.environ.get("KEYS", "").split()
+          tag, cache, keys = os.environ["TAG"], os.environ["CACHE"], os.environ.get("KEYS", "").split()
           paths = {
               "llvm": ["bcd/toolchains/llvm-ios-build", "bcd/.nexplay-cache/keys-llvm.json"],
               "opengl": ["bcd/app/Madeira/gl", "bcd/app/Madeira/licenses", "bcd/.nexplay-cache/keys-opengl.json"],
@@ -115,10 +122,14 @@ jobs:
               "wine-pe": ["bcd/wine/build-arm64ec", "bcd/wine/build-aarch64", "bcd/wine/build-i386", "bcd/.nexplay-cache/keys-wine-pe.json"],
               "base": ["bcd/toolchains/gnutls-ios", "bcd/build/gnutls-ios/obj", "bcd/build/gnutls-ios/src", "bcd/toolchains/ffmpeg-ios", "bcd/FEX/build-ios", "bcd/.nexplay-cache/keys-base.json"],
           }
-          done = any(key.startswith("nexplay-bcd-%s-ok-" % tag) for key in keys)
+          done = any(key.startswith("nexplay-bcd-%s-ok-" % cache) for key in keys)
+          # The same version with other patches is saved: only the patched parts are new (FEX is built in the main job).
+          if not done and any(key.startswith("nexplay-bcd-%s-" % tag) and "-ok-" in key for key in keys):
+              patched = os.environ.get("PATCHED", "").split()
+              paths = {name: files for name, files in paths.items() if name == "wine-pe" and "wine" in patched}
           parts = [] if done else [{"part": name, "paths": "\n".join(files) + "\n",
                                          "os": "ubuntu-latest" if name in ("dxc", "icu", "wine-pe") else (os.environ.get("MAC") or "macos-15")} for name, files in paths.items()
-                                   if "nexplay-part-%s-%s" % (name, tag) not in keys and os.environ.get("ONLY") in ("", None, name)]
+                                   if "nexplay-part-%s-%s" % (name, cache) not in keys and os.environ.get("ONLY") in ("", None, name)]
           print("parts=" + json.dumps(parts))
           PY
 
@@ -145,8 +156,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           lookup-only: true
-          key: nexplay-bcd-${{ needs.prepare.outputs.tag }}-ok-none
-          restore-keys: nexplay-bcd-${{ needs.prepare.outputs.tag }}-ok-
+          key: nexplay-bcd-${{ needs.prepare.outputs.cache }}-ok-none
+          restore-keys: nexplay-bcd-${{ needs.prepare.outputs.cache }}-ok-
           path: |
             bcd/toolchains/llvm-ios-build
             bcd/toolchains/llvm-mingw-*
@@ -175,7 +186,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           lookup-only: true
-          key: nexplay-part-${{ matrix.part }}-${{ needs.prepare.outputs.tag }}
+          key: nexplay-part-${{ matrix.part }}-${{ needs.prepare.outputs.cache }}
           path: ${{ matrix.paths }}
 
       - uses: actions/checkout@v4
@@ -203,7 +214,7 @@ jobs:
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:
-          key: nexplay-part-${{ matrix.part }}-${{ needs.prepare.outputs.tag }}
+          key: nexplay-part-${{ matrix.part }}-${{ needs.prepare.outputs.cache }}
           restore-keys: |
             nexplay-part-${{ matrix.part }}-
           path: ${{ matrix.paths }}
@@ -225,7 +236,7 @@ jobs:
         if: steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true' && success()
         uses: actions/cache/save@v4
         with:
-          key: nexplay-part-${{ matrix.part }}-${{ needs.prepare.outputs.tag }}
+          key: nexplay-part-${{ matrix.part }}-${{ needs.prepare.outputs.cache }}
           path: ${{ matrix.paths }}
 
   runtime:
@@ -235,6 +246,7 @@ jobs:
     timeout-minutes: 360
     env:
       BCD_TAG: ${{ needs.prepare.outputs.tag }}
+      BCD_CACHE: ${{ needs.prepare.outputs.cache }}
       CCACHE_DIR: ${{ github.workspace }}/ccache
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_COMPILERCHECK: content
@@ -272,8 +284,9 @@ jobs:
       - name: Restore the build cache
         uses: actions/cache/restore@v4
         with:
-          key: nexplay-bcd-${{ env.BCD_TAG }}-${{ github.run_id }}
+          key: nexplay-bcd-${{ env.BCD_CACHE }}-${{ github.run_id }}
           restore-keys: |
+            nexplay-bcd-${{ env.BCD_CACHE }}-
             nexplay-bcd-${{ env.BCD_TAG }}-
             nexplay-bcd-
           path: |
@@ -304,7 +317,7 @@ jobs:
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:
-          key: nexplay-part-llvm-${{ env.BCD_TAG }}
+          key: nexplay-part-llvm-${{ env.BCD_CACHE }}
           path: |
             bcd/toolchains/llvm-ios-build
             bcd/.nexplay-cache/keys-llvm.json
@@ -312,7 +325,7 @@ jobs:
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:
-          key: nexplay-part-opengl-${{ env.BCD_TAG }}
+          key: nexplay-part-opengl-${{ env.BCD_CACHE }}
           path: |
             bcd/app/Madeira/gl
             bcd/app/Madeira/licenses
@@ -321,7 +334,7 @@ jobs:
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:
-          key: nexplay-part-dxc-${{ env.BCD_TAG }}
+          key: nexplay-part-dxc-${{ env.BCD_CACHE }}
           path: |
             bcd/build/dxc-win/out
             bcd/build/dxc-win/out-ec
@@ -330,7 +343,7 @@ jobs:
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:
-          key: nexplay-part-icu-${{ env.BCD_TAG }}
+          key: nexplay-part-icu-${{ env.BCD_CACHE }}
           path: |
             bcd/build/icu-win/out
             bcd/.nexplay-cache/keys-icu.json
@@ -338,7 +351,7 @@ jobs:
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:
-          key: nexplay-part-wine-pe-${{ env.BCD_TAG }}
+          key: nexplay-part-wine-pe-${{ env.BCD_CACHE }}
           path: |
             bcd/wine/build-arm64ec
             bcd/wine/build-aarch64
@@ -348,7 +361,7 @@ jobs:
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:
-          key: nexplay-part-base-${{ env.BCD_TAG }}
+          key: nexplay-part-base-${{ env.BCD_CACHE }}
           path: |
             bcd/toolchains/gnutls-ios
             bcd/build/gnutls-ios/obj
@@ -410,7 +423,7 @@ jobs:
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
-          key: nexplay-bcd-${{ env.BCD_TAG }}-${{ steps.build.outcome == 'success' && 'ok-' || '' }}${{ github.run_id }}
+          key: nexplay-bcd-${{ env.BCD_CACHE }}-${{ steps.build.outcome == 'success' && 'ok-' || '' }}${{ github.run_id }}
           path: |
             bcd/toolchains/llvm-ios-build
             bcd/toolchains/llvm-mingw-*
@@ -441,7 +454,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          KEEP_BCD="nexplay-bcd-${BCD_TAG}-ok-${{ github.run_id }}"
+          KEEP_BCD="nexplay-bcd-${BCD_CACHE}-ok-${{ github.run_id }}"
           KEEP_CC="nexplay-ccache-${BCD_TAG}-${{ github.run_id }}"
           gh cache list -R "$GITHUB_REPOSITORY" --key nexplay- --limit 200 --json key -q '.[].key' | grep -E '^nexplay-(bcd|part|ccache)-' | while read -r key; do
             if [ "$key" != "$KEEP_BCD" ] && [ "$key" != "$KEEP_CC" ]; then

@@ -137,7 +137,16 @@ enum WindowsPE {
         let engine = engine(names: names, folder: folder)
         // Unity's and Unreal's programs name opengl32.dll or nothing; both choose Direct3D 11 on Windows.
         let named = api(imports)
-        let chosen = ["Unity", "Unreal", "GameMaker"].contains(engine ?? "") && ["OpenGL", "GDI", "Unknown"].contains(named) ? "Direct3D 11" : named
+        var chosen = ["Unity", "Unreal", "GameMaker"].contains(engine ?? "") && ["OpenGL", "GDI", "Unknown"].contains(named) ? "Direct3D 11" : named
+        if ["GDI", "Unknown", "SDL"].contains(chosen) {
+            // 12.1.0: .NET games load their graphics while they run.
+            dotNet = dotNet || isDotNet(main, names: names, exe: exe)
+            if openGLReason(program: program, in: root) != nil {
+                chosen = "OpenGL"
+            } else if dotNet, !names.isDisjoint(with: ["fna3d.dll", "sharpdx.direct3d11.dll", "vortice.direct3d11.dll"]) {
+                chosen = "Direct3D 11"
+            }
+        }
         return WindowsInfo(bits: main.bits, api: chosen, dotNet: dotNet, engine: engine)
     }
 
@@ -189,8 +198,8 @@ enum WindowsPE {
     }
 
     static func isGameName(_ name: String) -> Bool {
-        let lower = name.lowercased()
-        let others = ["unity", "unreal", "godot", "gamemaker", "createprocess", "nw.js", "nwjs", "electron", "chromium", "microsoft", "adobe flash",
+        let lower = name.lowercased().filter { !"®™©".contains($0) }
+        let others = ["unity", ".net", "unreal", "godot", "gamemaker", "createprocess", "nw.js", "nwjs", "electron", "chromium", "microsoft", "adobe flash",
                       "ren'py", "rpg maker", "rpg_rt", "installer", "setup", "launcher", "bootstrap", "java", "python", "application", "game", "mygame",
                       "my game", "todo", "<", "windows", "sdl", "win32", "win64", "x64"]
         return name.count > 1 && name.count <= 60 && !others.contains(where: { lower == $0 || lower.hasPrefix($0 + " ") || lower.hasPrefix("<") })
@@ -214,14 +223,73 @@ enum WindowsPE {
             if !isLibrary(dll) { texts.append(url) }
         }
         let names = Set(byName.keys)
+        let direct = openGLReason(imports: imports, names: names, engine: engine(names: names, folder: folder), words: ["SDL_GL_CreateContext"])
+        if direct == nil, isDotNet(main, names: names, exe: exe) {
+            // Its import table names nothing; the game's own libraries do.
+            var words: Set<String> = []
+            for (dll, name) in byName where dll.hasSuffix(".dll") && !isLibrary(dll) && !isSystem(dll) {
+                words.formUnion(mentions(["glBindVertexArray"], in: folder.appendingPathComponent(name)))
+                if !words.isEmpty { break }
+            }
+            return dotNetOpenGLReason(names: names, words: words)
+        }
         // The text is only read when the import table leaves the question open.
-        guard openGLReason(imports: imports, names: names, engine: engine(names: names, folder: folder), words: ["SDL_GL_CreateContext"]) != nil else { return nil }
+        guard direct != nil else { return nil }
         var words: Set<String> = []
         for url in texts { words.formUnion(mentions(glWords, in: url)) }
         return openGLReason(imports: imports, names: names, engine: engine(names: names, folder: folder), words: words)
     }
 
-    static let glWords: Set<String> = ["SDL_GL_CreateContext", "SDL_CreateRenderer", "D3D11CreateDevice", "Direct3DCreate9", "SDL_RENDER_DRIVER"]
+    static let glWords: Set<String> = ["SDL_GL_CreateContext", "SDL_CreateRenderer", "D3D11CreateDevice", "Direct3DCreate9", "SDL_RENDER_DRIVER", "#version"]
+
+    /// 12.1.0: a game on .NET, the program itself or a Godot .NET export (its runtime is in data_<name>...).
+    static func isDotNet(program: String, in root: URL) -> Bool {
+        let exe = root.appendingPathComponent(program)
+        guard let main = read(exe) else { return false }
+        let folder = exe.deletingLastPathComponent()
+        let local = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        if isDotNet(main, names: Set(local.map { $0.lowercased() }), exe: exe) { return true }
+        return local.contains { $0.lowercased().hasPrefix("data_")
+            && FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).appendingPathComponent("coreclr.dll").path) }
+    }
+
+    /// 12.1.0: the .NET version a game runs on (6, 8, ...), from its runtimeconfig.json or the copy packed into a one-file
+    /// program. Nil when it says nothing (.NET Framework, Mono).
+    static func dotNetVersion(program: String, in root: URL) -> Int? {
+        let exe = root.appendingPathComponent(program)
+        let config = exe.deletingPathExtension().appendingPathExtension("runtimeconfig.json")
+        if let data = try? Data(contentsOf: config), let version = dotNetVersion(in: data) { return version }
+        let size = (try? exe.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        guard size > 0, size < 400 << 20, let data = try? Data(contentsOf: exe, options: .alwaysMapped) else { return nil }
+        return dotNetVersion(in: data)
+    }
+
+    /// `"tfm": "net8.0"` (netcoreapp3.1 = 3).
+    static func dotNetVersion(in data: Data) -> Int? {
+        guard let key = data.range(of: Data("\"tfm\"".utf8)) else { return nil }
+        let text = String(decoding: data[key.upperBound..<min(key.upperBound + 40, data.endIndex)], as: UTF8.self)
+        guard let name = text.split(separator: "\"", omittingEmptySubsequences: true).dropFirst().first, name.hasPrefix("net") else { return nil }
+        return Int(name.drop { !$0.isNumber }.prefix { $0.isNumber })
+    }
+
+    /// 12.1.0: a .NET program: the CLR header, .NET's own files beside it (a starter program), or .NET packed into it.
+    private static func isDotNet(_ main: Header, names: Set<String>, exe: URL) -> Bool {
+        main.dotNet || names.contains("coreclr.dll") || names.contains("hostfxr.dll")
+            || names.contains(exe.deletingPathExtension().lastPathComponent.lowercased() + ".runtimeconfig.json")
+            || !mentions(["DOTNET_"], in: exe).isEmpty
+    }
+
+    /// The rule for .NET games. SDL's own drawing never names glBindVertexArray, a game's OpenGL code always does.
+    static func dotNetOpenGLReason(names: Set<String>, words: Set<String>) -> String? {
+        if !names.isDisjoint(with: ["fna3d.dll", "sharpdx.dll", "sharpdx.direct3d11.dll", "vortice.direct3d11.dll", "unityplayer.dll"]) { return nil }
+        if let library = ["opentk.dll", "opentk.graphics.dll", "silk.net.opengl.dll", "glfw3.dll"].first(where: { names.contains($0) }) { return library }
+        if names.contains("monogame.framework.dll"), names.contains("sdl2.dll") { return "MonoGame with SDL" }
+        return words.contains("glBindVertexArray") ? ".NET with OpenGL" : nil
+    }
+
+    private static func isSystem(_ dll: String) -> Bool {
+        ["system.", "microsoft.", "clr", "coreclr", "mscor", "netstandard", "host", "windowsbase", "presentation"].contains(where: { dll.hasPrefix($0) })
+    }
 
     /// The rule on its own (tools/tests/logic). `words` = which of `glWords` the program's text holds.
     static func openGLReason(imports: Set<String>, names: Set<String>, engine: String?, words: Set<String>) -> String? {
@@ -233,7 +301,8 @@ enum WindowsPE {
         let linked = ["opengl32.dll", "glfw3.dll", "glew32.dll", "freeglut.dll", "glut32.dll"].first(where: { imports.contains($0) })
         if let linked {
             // Both are named: Direct3D is the usual first choice, unless the names come from an SDL built into the program.
-            let both = words.contains("D3D11CreateDevice") || words.contains("Direct3DCreate9")
+            // A program with OpenGL's shader language in it that knows no Direct3D 11 draws with OpenGL (Allegro names both).
+            let both = words.contains("D3D11CreateDevice") || (words.contains("Direct3DCreate9") && !words.contains("#version"))
             if !both || words.contains("SDL_RENDER_DRIVER") || words.contains("SDL_GL_CreateContext") { return linked }
             return nil
         }
@@ -251,7 +320,9 @@ enum WindowsPE {
     private static func mentions(_ words: Set<String>, in url: URL) -> Set<String> {
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         guard size > 0, size < 200 << 20, let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return [] }
-        return words.filter { data.range(of: Data($0.utf8)) != nil }
+        return words.filter { word in
+            data.range(of: Data(word.utf8)) != nil || word.data(using: .utf16LittleEndian).flatMap { data.range(of: $0) } != nil
+        }
     }
 
     private static func api(_ imports: Set<String>) -> String {

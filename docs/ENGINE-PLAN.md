@@ -18,6 +18,9 @@ Each branch is one commit of tar parts (`tools/windows/pack_source.sh`, `restore
 - Engine 0.1.1023 building: run 51256879854 (publishes `windows-engine-v0.1.1023-*`). When it is there: test build of `engine-1023` (`gh workflow run build.yml --ref engine-1023 -f release=false`), fix what is left, What's New for 12.0.0, merge into main = release.
 - Tell the owner before 12.0.0: Wine 12 upgrades the Windows drive in place (registry copy in `.bcd-wine11-backup`), so make a Full Backup first; 11.1.0 stays available as the way back.
 
+## Own fixes (since 2026-12-23)
+`tools/windows/source-patches/<wine|FEX|...>/NNNN-what.patch`, made with `git diff` in the saved source. restore_source.sh commits them on top with a fixed name and date, so the build sees a new commit and makes only that part again. After adding one: Run workflow with `force` on; `then_build` = main starts a test build of NexPlay with the new engine.
+
 ## Build time
 Measured on the 0.1.721 build of 2026-11-26: 52 of 57 minutes on one Mac doing one thing after another (DirectX compiler 14, Wine DLLs 14, ICU 3.5, DXMT 3), after 20 minutes for LLVM when nothing is cached. Since 2026-12-23: the slow parts run side by side; dxc, icu and wine-pe make Windows files and run on Linux (`linux_setup.sh`: no waiting for a Mac), only llvm, opengl, base and the last job need Macs, parts of another version are taken over when BCD's own keys still match, the engine is published before the caches are saved, and `then_build` starts a NexPlay test build right after.
 

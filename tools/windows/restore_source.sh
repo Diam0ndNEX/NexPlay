@@ -15,3 +15,16 @@ cat "$FROM"/engine-source.tar.part-* | tar -C "$DEST" --strip-components 1 -xf -
   git -C "$d" reset -q --hard HEAD
   echo "$(git -C "$d" rev-parse HEAD | cut -c1-12)  ${g%/.git}"
 done
+
+# 12.1.0: NexPlay's own fixes to the engine (source-patches/<folder>/*.patch), committed on top with a fixed name and date, so
+# the same patches always give the same commit: the build knows its saved parts by commit and makes only the changed ones new.
+PATCHES="$(cd "$(dirname "$0")" && pwd)/source-patches"
+for dir in "$PATCHES"/*/; do
+  name="$(basename "$dir")"
+  for patch in "$dir"*.patch; do
+    git -C "$DEST/$name" apply --index "$patch"
+    GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" git -C "$DEST/$name" \
+      -c user.name=NexPlay -c user.email=nexplay@localhost -c commit.gpgsign=false commit -q --no-verify -m "NexPlay: $(basename "$patch" .patch)"
+    echo "$(git -C "$DEST/$name" rev-parse HEAD | cut -c1-12)  $name: $(basename "$patch")"
+  done
+done

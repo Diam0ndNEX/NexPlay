@@ -1,0 +1,22 @@
+diff --git a/dlls/ntdll/loader.c b/dlls/ntdll/loader.c
+index cfdad77..55c9656 100644
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -4162,6 +4162,17 @@ static NTSTATUS find_dll_file( const WCHAR *load_path, const WCHAR *libname, UNI
+             wcscpy( buf, sysx64W );
+             wcscat( buf, base );
+             if (!wcschr( base, '.' )) wcscat( buf, L".dll" );
++            /* NexPlay (2026-12-23): a program that asks for one of our DLLs in its own folder ("C:\\game\\ntdll.dll", as .NET does
++             * before it asks for plain "ntdll.dll") must get the loaded one. A second copy of ntdll was mapped here that never
++             * went through loader_init(): RtlGetVersion() then read through its NULL current_version (OpenRA, .NET 6). */
++            if (!find_loaded && contains_path( libname ) &&
++                (*pwm = find_basename_module( buf + ARRAY_SIZE( sysx64W ) - 1 )))
++            {
++                TRACE( "%s: using the loaded %s\n", debugstr_w(libname), debugstr_w((*pwm)->ldr.FullDllName.Buffer) );
++                RtlFreeHeap( GetProcessHeap(), 0, fullname );
++                if (wow64_old_value) RtlWow64EnableFsRedirectionEx( 1, &wow64_old_value );
++                return STATUS_SUCCESS;
++            }
+             RtlInitUnicodeString( &alt, buf );
+             if (!open_dll_file( &alt, pwm, mapping, image_info, id ))
+             {
