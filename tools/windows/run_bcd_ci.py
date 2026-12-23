@@ -466,12 +466,16 @@ class Runner:
 
     def execute(self, until=None, only=None):
         steps = self.job.get("steps") or []
+        failures = []
+        skip = [n for n in os.environ.get("NEXPLAY_SKIP_STEPS", "").split("|") if n]
         for number, step in enumerate(steps):
             name = step.get("name") or step.get("uses") or ("step %d" % number)
             if until and name == until:
                 print("== stopping before: %s" % name)
                 break
             if only and name not in only:
+                continue
+            if any(name.startswith(n) for n in skip):
                 continue
             sid = step.get("id") or ("_step%d" % number)
             env = self.env(step.get("env"))
@@ -501,12 +505,18 @@ class Runner:
                         print("::warning::%s failed (exit %d); BCD lets the build go on" % (name, rc))
                     else:
                         print("::error::%s failed (exit %d)" % (name, rc))
-                        self.state["failed"] = True
+                        # 2026-12-23: Macs are scarce, so go on and show every error of this build at once.
+                        if os.environ.get("NEXPLAY_KEEP_GOING"):
+                            failures.append(name)
+                        else:
+                            self.state["failed"] = True
             finally:
                 print("(%.0f s)" % (time.time() - started))
                 print("::endgroup::")
                 self.save_state()
-        return 1 if self.state["failed"] else 0
+        if failures:
+            print("::error::%d step(s) failed: %s" % (len(failures), "; ".join(failures)))
+        return 1 if self.state["failed"] or failures else 0
 
 
 def main():
