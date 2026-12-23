@@ -83,6 +83,13 @@ jobs:
           PATCHES=$(find tools/windows/source-patches -name '*.patch' -type f 2>/dev/null | LC_ALL=C sort | xargs -r cat | sha256sum | cut -c1-8)
           echo "cache=$TAG-p$PATCHES" >> "$GITHUB_OUTPUT"
           echo "patched=$(find tools/windows/source-patches -mindepth 1 -maxdepth 1 -type d -exec basename {} \; 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+          # The newest published engine of this version was made with the same Wine patches: its saved build has that Wine.
+          LAST=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[].tag_name' | grep "^windows-engine-$TAG-" | head -1 || true)
+          if [ -n "$LAST" ]; then
+            files() { gh api "repos/$GITHUB_REPOSITORY/contents/tools/windows/source-patches/wine?ref=$1" --jq '.[] | .name + " " + .sha' 2>/dev/null | LC_ALL=C sort; }
+            NOW=$(files "$GITHUB_SHA" || true); THEN=$(files "$LAST" || true)
+            if [ -n "$NOW" ] && [ "$NOW" = "$THEN" ]; then echo "same_wine=true" >> "$GITHUB_OUTPUT"; echo "Wine is the one of $LAST"; fi
+          fi
           echo "Building BCD $TAG"
           if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/engine-source/$TAG" > /dev/null 2>&1; then
             echo "::error::there is no branch engine-source/$TAG with the engine's source (tools/windows/pack_source.sh makes one)"
@@ -106,6 +113,7 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
           CACHE: ${{ steps.tag.outputs.cache }}
           PATCHED: ${{ steps.tag.outputs.patched }}
+          SAME_WINE: ${{ steps.tag.outputs.same_wine }}
           ONLY: ${{ github.event.inputs.only_part }}
           MAC: ${{ github.event.inputs.mac }}
         run: |
@@ -126,7 +134,7 @@ jobs:
           # The same version with other patches is saved: only the patched parts are new (FEX is built in the main job).
           if not done and any(key.startswith("nexplay-bcd-%s-" % tag) and "-ok-" in key for key in keys):
               patched = os.environ.get("PATCHED", "").split()
-              paths = {name: files for name, files in paths.items() if name == "wine-pe" and "wine" in patched}
+              paths = {name: files for name, files in paths.items() if name == "wine-pe" and "wine" in patched and os.environ.get("SAME_WINE") != "true"}
           parts = [] if done else [{"part": name, "paths": "\n".join(files) + "\n",
                                          "os": "ubuntu-latest" if name in ("dxc", "icu", "wine-pe") else (os.environ.get("MAC") or "macos-15")} for name, files in paths.items()
                                    if "nexplay-part-%s-%s" % (name, cache) not in keys and os.environ.get("ONLY") in ("", None, name)]

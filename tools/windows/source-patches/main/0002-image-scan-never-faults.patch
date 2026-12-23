@@ -1,0 +1,36 @@
+NexPlay (2026-12-23): the search for a program's start never faults while the memory lock is held.
+Seen with Celeste 64: main thread and fault thread waited for each other, black picture, 0 % CPU.
+
+diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+index 79e1722..fe13458 100644
+--- a/build/ntdll-unix/virtual_ios.c
++++ b/build/ntdll-unix/virtual_ios.c
+@@ -22839,14 +22839,23 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
+                      * UNHANDLED faults derailed the whole redirect.) */
+                     if (!(qinfo.protection & VM_PROT_READ)) break;
+                 }
+-                if (*(unsigned short *)scan == 0x5A4D)  /* MZ */
++                /* NexPlay (2026-12-23): read without a load on this thread. virtual_mutex is held here (VirtualAlloc of an executable
++                 * block), and a page can still fault although its region says readable; the fault goes to wine-x18-exc, which waits for
++                 * virtual_mutex: both stop for ever (Celeste 64 on the owner's iPad: main thread at this load, wine-x18-exc in
++                 * __psynch_mutexwait, 0 % CPU, black picture). See ml981 in ios_verify_commit_zero, the same trap. */
+                 {
+-                    unsigned int pe_off = *(unsigned int *)(scan + 0x3C);
+-                    if (pe_off < 0x1000 && *(unsigned int *)(scan + pe_off) == 0x00004550)  /* PE\0\0 */
++                    unsigned short mz = 0;
++                    unsigned int pe_off = 0, pe_sig = 0, pe_size = 0;
++
++                    if (!ios_safe_read( (uintptr_t)scan, &mz, sizeof(mz) )) break;
++                    if (mz == 0x5A4D &&  /* MZ */
++                        ios_safe_read( (uintptr_t)scan + 0x3C, &pe_off, sizeof(pe_off) ) && pe_off < 0x1000 &&
++                        ios_safe_read( (uintptr_t)scan + pe_off, &pe_sig, sizeof(pe_sig) ) && pe_sig == 0x00004550 &&  /* PE\0\0 */
++                        ios_safe_read( (uintptr_t)scan + pe_off + 0x50, &pe_size, sizeof(pe_size) ))
+                     {
+-                        image_base = scan;
+                         /* SizeOfImage is at PE + 0x18 (optional header) + 0x38 (PE32+) */
+-                        image_size = *(unsigned int *)(scan + pe_off + 0x50);
++                        image_base = scan;
++                        image_size = pe_size;
+                         break;
+                     }
+                 }

@@ -400,6 +400,8 @@ final class WindowsLaunchController: UIViewController {
             return
         }
         let paths = WindowsLibraryLink.paths(for: game, program: program)
+        // First the player's own lines: a line just removed there must not count as set below.
+        WindowsRunEnvironment.apply(game: game, windowsPath: paths.windows)
         var arguments = game.runOptions.map { $0.argumentList.joined(separator: " ") }
         if installer == nil {
             DotNetOnWindows.prepare(game: game, program: program, windowsPath: paths.windows)
@@ -410,7 +412,6 @@ final class WindowsLaunchController: UIViewController {
                 WindowsOpenGL.prepare(game: game, program: program, windowsPath: paths.windows)
             }
         }
-        WindowsRunEnvironment.apply(game: game, windowsPath: paths.windows)
         guard NexWindowsHost.addGame(relativePath: paths.relative, title: game.name, arguments: arguments) else {
             fail("The Windows engine couldn't add this game to its library.", retry: true)
             return
