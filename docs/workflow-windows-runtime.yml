@@ -249,7 +249,7 @@ jobs:
 
   runtime:
     needs: [prepare, part]
-    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.needed == 'true' && github.event.inputs.only_part == ''
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.needed == 'true' && github.event.inputs.only_part == '' }}
     runs-on: ${{ github.event.inputs.mac || 'macos-15' }}
     timeout-minutes: 360
     env:
@@ -496,7 +496,7 @@ jobs:
   again:
     needs: [prepare, runtime]
     # GitHub calls a job that never got a Mac cancelled in one place and failed in another: the step below looks itself.
-    if: always() && needs.runtime.result != 'success' && needs.runtime.result != 'skipped' && github.event.inputs.tries != '0'
+    if: ${{ !cancelled() && needs.runtime.result != 'success' && needs.runtime.result != 'skipped' && github.event.inputs.tries != '0' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
