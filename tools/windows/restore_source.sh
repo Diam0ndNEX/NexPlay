@@ -21,6 +21,7 @@ done
 PATCHES="$(cd "$(dirname "$0")" && pwd)/source-patches"
 for dir in "$PATCHES"/*/; do
   name="$(basename "$dir")"
+  [ "$name" = main ] && name=.   # source-patches/main = the outer repository
   for patch in "$dir"*.patch; do
     git -C "$DEST/$name" apply --index "$patch"
     GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" git -C "$DEST/$name" \

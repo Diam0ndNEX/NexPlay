@@ -1,0 +1,199 @@
+NexPlay (2026-12-23): V8's 4 GB cages can be released, and there are six places instead of two.
+Seen with Karryn's Prison (NW.js): the program closed when its first web worker ended.
+
+diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+index d952576..79e1722 100644
+--- a/build/ntdll-unix/virtual_ios.c
++++ b/build/ntdll-unix/virtual_ios.c
+@@ -2016,7 +2016,7 @@ static void ios_pool_owner_search( const uint64_t *wanted, unsigned nwanted )
+  * reported loudly. PA bumps upward from a pool base and committed ~0% at Init,
+  * so the margin should be large; if [soft-pool] COLLISION appears, this design
+  * needs the full own-and-broker-the-window treatment before it can be trusted. */
+-#define IOS_SOFT_MAX 8
++#define IOS_SOFT_MAX 16   /* NexPlay (2026-12-23): was 8 */
+ static struct { uint64_t base, size, committed; unsigned commits, collisions; unsigned cage; } ios_soft[IOS_SOFT_MAX];
+ static unsigned ios_soft_n;
+ 
+@@ -39239,6 +39239,105 @@ static int ios_soft_marked( int si, uint64_t start, uint64_t len )
+     return 1;
+ }
+ 
++/* NexPlay (2026-12-23): V8'S 4 GB CAGES, GIVEN BACK AND MORE THAN TWO.
++ *
++ * Every JavaScript isolate (a page, each web worker) keeps a 4 GB block on a 4 GB boundary. ml434 serves it as a soft cage at one of
++ * two addresses inside PartitionAlloc's own reservation, in the part its pools never reach. Releasing such a cage failed
++ * (STATUS_FREE_VM_NOT_AT_BASE: the view there is PartitionAlloc's), so the first web worker that ended closed the program
++ * ("page_allocator_internals_win.h(104) Check failed: VirtualFree(address, 0, 0x00008000)", Karryn's Prison on NW.js), and the third
++ * one alive had nowhere to go. Now a cage is released (what was committed in it is decommitted, so the next one starts zeroed) and
++ * more places are offered, each only while one Wine view covers it and nothing in it is committed. A released entry keeps its slot
++ * in ios_soft (cage = 2, size 0) for the next one. */
++#define IOS_CAGE4_SIZE 0x100000000ULL
++
++static int ios_cage4_place_idle( uint64_t place )
++{
++    struct file_view *view;
++    sigset_t sigset;
++    BYTE vprot = 0;
++    int idle = 0;
++
++    server_enter_uninterrupted_section( &virtual_mutex, &sigset );
++    if ((view = find_view( (void *)(uintptr_t)place, IOS_CAGE4_SIZE )) && is_view_valloc( view ))
++        idle = get_vprot_range_size( (char *)(uintptr_t)place, IOS_CAGE4_SIZE, VPROT_COMMITTED, &vprot ) >= IOS_CAGE4_SIZE &&
++               !(vprot & VPROT_COMMITTED);
++    server_leave_uninterrupted_section( &virtual_mutex, &sigset );
++    return idle;
++}
++
++/* A free place for a cage, `hint` first when it is one of them; 0 when all are taken. */
++static uint64_t ios_cage4_grant( uint64_t hint )
++{
++    static const uint64_t places[] = { 0x7600000000ULL, 0x7500000000ULL, 0x7b00000000ULL, 0x7a00000000ULL, 0x7700000000ULL, 0x7900000000ULL };
++    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
++    static unsigned said;
++    uint64_t got = 0;
++    int pass;
++    unsigned i, si;
++
++    pthread_mutex_lock( &lock );
++    for (pass = 0; pass < 2 && !got; pass++)
++    {
++        for (i = 0; i < sizeof(places) / sizeof(places[0]) && !got; i++)
++        {
++            if (!pass && places[i] != hint) continue;
++            if (ios_soft_slot_taken( places[i] )) continue;
++            if (i >= 2 && !ios_cage4_place_idle( places[i] )) continue;   /* the first two as before (ml434) */
++            for (si = 0; si < ios_soft_n; si++) if (ios_soft[si].cage == 2) break;
++            if (si >= IOS_SOFT_MAX) break;
++            ios_soft[si].size = IOS_CAGE4_SIZE;
++            ios_soft[si].committed = 0;
++            ios_soft[si].commits = ios_soft[si].collisions = 0;
++            ios_soft[si].cage = 1;
++            ios_soft[si].base = places[i];
++            if (si == ios_soft_n) ios_soft_n++;
++            got = places[i];
++        }
++    }
++    pthread_mutex_unlock( &lock );
++    if (got && said++ < 64)
++        dprintf( 2, "[cage] soft-grant %p (4GB cage in PA guard dead zone) rev=ml434+NexPlay\n", (void *)(uintptr_t)got );
++    return got;
++}
++
++/* virtual_mutex held. NtFreeVirtualMemory(MEM_RELEASE) of a cage's base; 1 when it was one. */
++static int ios_cage4_release( char *base, SIZE_T *size )
++{
++    static unsigned said;
++    unsigned si;
++
++    for (si = 0; si < ios_soft_n; si++)
++        if (ios_soft[si].cage == 1 && ios_soft[si].size == IOS_CAGE4_SIZE && ios_soft[si].base == (uint64_t)(uintptr_t)base) break;
++    if (si >= ios_soft_n) return 0;
++    {
++        struct file_view *view = find_view( base, IOS_CAGE4_SIZE );
++        SIZE_T off = 0, freed = 0;
++
++        while (view && off < IOS_CAGE4_SIZE)
++        {
++            BYTE vprot = 0;
++            SIZE_T run = get_vprot_range_size( base + off, IOS_CAGE4_SIZE - off, VPROT_COMMITTED, &vprot );
++
++            if (!run) break;
++            if (vprot & VPROT_COMMITTED)
++            {
++                decommit_pages( view, base + off, run );
++                freed += run;
++            }
++            off += run;
++        }
++        if (said++ < 64)
++            dprintf( 2, "[cage] released %p, %lu MB were in use (NexPlay)\n", base, (unsigned long)(freed >> 20) );
++    }
++    if (ios_soft_bits[si]) memset( ios_soft_bits[si], 0, (IOS_CAGE4_SIZE / host_page_size + 63) / 64 * sizeof(uint64_t) );
++    ios_soft[si].size = 0;
++    ios_soft[si].committed = 0;
++    ios_soft[si].base = 0;
++    ios_soft[si].cage = 2;
++    *size = IOS_CAGE4_SIZE;
++    return 1;
++}
++
+ /* NtFreeVirtualMemory(MEM_DECOMMIT) of [base, base + size) where no view exists; 1 when it was a soft pool's own pages and done */
+ static int ios_soft_decommit( char *base, SIZE_T size )
+ {
+@@ -40659,6 +40758,19 @@ static inline __attribute__((always_inline)) NTSTATUS ios_nt_impl_NtAllocateVirt
+                                 return STATUS_SUCCESS;
+                             }
+                         }
++                        /* NexPlay (2026-12-23): V8's 8 GB probe for an aligned 4 GB cage gets a cage's place, aligned: V8 releases it and
++                         * asks for 4 GB at that address. The unhinted half below isn't aligned and needs a 4 GB hole in the crowded
++                         * guest band, which is gone after some minutes ("Failed to reserve memory for new V8 Isolate"). */
++                        if (half == IOS_CAGE4_SIZE)
++                        {
++                            uint64_t place = ios_cage4_grant( 0 );
++                            if (place)
++                            {
++                                *ret = (void *)(uintptr_t)place;
++                                *size_ptr = half;
++                                return STATUS_SUCCESS;
++                            }
++                        }
+                         /* madeira-bcd [jumbo-half] step 2 (round 624, The Witcher 3 VCBB6X on a 63 GB map: 32 GB refused, the largest hole
+                          * 23.5 GB): the scan above starts at the 512 GB layout's floor (ios_usable_va_floor, 0x7038000000), outside a small
+                          * map, so it can never find a slot there. Ask the ordinary allocator for the half, unhinted (the kernel's pick, then
+@@ -41112,21 +41224,13 @@ static inline __attribute__((always_inline)) NTSTATUS ios_nt_impl_NtAllocateVirt
+                  * collision to watch is BRP growing 8GB up from its bottom. */
+                 if (st2 && *size_ptr == 0x100000000ULL && !sc_helper)
+                 {
+-                    static const uint64_t cage4_slots[] = { 0x7600000000ULL, 0x7500000000ULL };
+-                    unsigned ci;
+-                    for (ci = 0; ci < 2 && st2; ci++)
++                    /* NexPlay (2026-12-23): six places, given back when released: see ios_cage4_grant. */
++                    uint64_t place = ios_cage4_grant( (uint64_t)(uintptr_t)hint );
++                    if (place)
+                     {
+-                        if (ios_soft_slot_taken( cage4_slots[ci] )) continue;
+-                        if (ios_soft_n >= IOS_SOFT_MAX) break;
+-                        ios_soft[ios_soft_n].base = cage4_slots[ci];
+-                        ios_soft[ios_soft_n].size = 0x100000000ULL;
+-                        ios_soft[ios_soft_n].cage = 1;
+-                        ios_soft_n++;
+-                        pick = (void *)(uintptr_t)cage4_slots[ci];
++                        pick = (void *)(uintptr_t)place;
+                         sz = *size_ptr;
+                         st2 = 0;
+-                        dprintf(2, "[cage] soft-grant %p size=0x%lx (4GB cage in PA guard dead zone) rev=ml434\n",
+-                                pick, (unsigned long)sz);
+                     }
+                 }
+                 /* round 631 (R1 S2): the helper's 1 GB on a 4 GB boundary, where the walks above found no aligned slot
+@@ -43755,7 +43859,14 @@ NTSTATUS WINAPI NtFreeVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T *si
+             if (ios_soft[si].base == b64 && !ios_soft[si].committed && !ios_soft[si].cage)
+             {
+                 SIZE_T ssz = (SIZE_T)ios_soft[si].size;
+-                for (; si + 1 < ios_soft_n; si++) ios_soft[si] = ios_soft[si + 1];
++                uint64_t *bits = ios_soft_bits[si];   /* NexPlay (2026-12-23): the page maps move with their entries */
++                for (; si + 1 < ios_soft_n; si++)
++                {
++                    ios_soft[si] = ios_soft[si + 1];
++                    ios_soft_bits[si] = ios_soft_bits[si + 1];
++                }
++                ios_soft_bits[si] = NULL;
++                free( bits );
+                 ios_soft_n--;
+                 *addr_ptr = base;
+                 *size_ptr = ssz;
+@@ -43867,6 +43978,14 @@ NTSTATUS WINAPI NtFreeVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T *si
+         server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+         return STATUS_SUCCESS;
+     }
++    /* NexPlay (2026-12-23): a V8 cage given back, see ios_cage4_release. */
++    if (ios_soft_n && type == MEM_RELEASE && base && base == (char *)addr && !size && ios_cage4_release( base, &size ))
++    {
++        *addr_ptr = base;
++        *size_ptr = size;
++        server_leave_uninterrupted_section( &virtual_mutex, &sigset );
++        return STATUS_SUCCESS;
++    }
+     /* madeira-bcd (round 624, agent E1 S2): a soft pool's own pages, where no view exists: see ios_soft_decommit. */
+     if (ios_soft_n && type == MEM_DECOMMIT && base && size && !find_view( base, 0 ) && ios_soft_decommit( base, size ))
+     {
