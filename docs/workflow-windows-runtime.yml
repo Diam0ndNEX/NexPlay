@@ -511,8 +511,8 @@ jobs:
           if [ "$STEPS" != 0 ]; then echo "The build was stopped while it ran: not started again"; exit 0; fi
           OTHER=$(tools/ci/other_mac_has_it.sh || true)
           if [ -n "$OTHER" ]; then echo "::notice::Run $OTHER has a Mac"; exit 0; fi
-          if [ "$MAC" = macos-latest ]; then NEXT=macos-15; else NEXT=macos-latest; fi
+          if [ "$MAC" = macos-26 ]; then NEXT=macos-15; else NEXT=macos-26; fi
           gh workflow run build-windows-runtime.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
-            -f bcd_tag="${{ github.event.inputs.bcd_tag }}" -f publish="${{ github.event.inputs.publish }}" \
+            -f bcd_tag="${{ github.event.inputs.bcd_tag }}" -f publish="${{ github.event.inputs.publish }}" -f force="${{ github.event.inputs.force }}" \
             -f then_build="${{ github.event.inputs.then_build }}" -f mac="$NEXT" -f tries=$((TRIES - 1))
           echo "::notice::No Mac was free; asked for $NEXT"
