@@ -1,5 +1,6 @@
 import CryptoKit
 import Network
+import QuartzCore
 import SwiftUI
 import UIKit
 
@@ -48,9 +49,13 @@ final class TestLink: ObservableObject {
         let on = UserDefaults.standard.bool(forKey: SettingsKey.testLink)
         if !watching {
             watching = true
-            // iOS closes the port while NexPlay is in the background.
+            // iOS closes the port while NexPlay is in the background. Closed there, opened when it comes back: closing and
+            // opening in one go (11.2.0) found the port still taken at every launch.
+            NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+                Task { @MainActor in TestLink.shared.stop() }
+            }
             NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-                Task { @MainActor in TestLink.shared.restart() }
+                Task { @MainActor in TestLink.shared.apply() }
             }
         }
         if on { start() } else { stop() }
@@ -62,12 +67,6 @@ final class TestLink: ObservableObject {
         AppLog.log("test link: all browsers removed")
     }
 
-    private func restart() {
-        guard UserDefaults.standard.bool(forKey: SettingsKey.testLink) else { return }
-        stop()
-        start()
-    }
-
     private func start() {
         guard listener == nil, let port = NWEndpoint.Port(rawValue: TestLink.port) else { return }
         let parameters = NWParameters.tcp
@@ -75,9 +74,10 @@ final class TestLink: ObservableObject {
         parameters.prohibitedInterfaceTypes = [.cellular]
         do {
             let made = try NWListener(using: parameters, on: port)
-            made.stateUpdateHandler = { state in
+            made.stateUpdateHandler = { [weak made] state in
                 Task { @MainActor in
                     let link = TestLink.shared
+                    guard let made, link.listener === made else { return }
                     switch state {
                     case .ready:
                         link.running = true
@@ -86,13 +86,17 @@ final class TestLink: ObservableObject {
                         link.running = false
                         link.problem = error.localizedDescription
                         link.listener = nil
+                        AppLog.log("test link: \(error.localizedDescription), trying again")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                            if UIApplication.shared.applicationState != .background { TestLink.shared.apply() }
+                        }
                     default: break
                     }
                 }
             }
             made.newConnectionHandler = { connection in LinkConnection(connection).start() }
-            made.start(queue: DispatchQueue(label: "nexplay.testlink"))
             listener = made
+            made.start(queue: DispatchQueue(label: "nexplay.testlink"))
             AppLog.log("test link: on, port \(TestLink.port)")
         } catch {
             problem = error.localizedDescription
@@ -144,7 +148,7 @@ final class TestLink: ObservableObject {
             let games = LibraryFile.visibleGames().map { ["id": $0.id.uuidString, "name": $0.name, "engine": $0.engine.title] as [String: Any] }
             return .json(["games": games])
         case ("GET", "/api/screen"):
-            guard let picture = TestLink.screen() else { return .problem("No picture") }
+            guard let picture = TestLink.screen(request.query["way"] ?? "") else { return .problem("No picture") }
             return Answer(type: "image/jpeg", body: picture)
         case ("GET", "/api/log"): return log(request.query)
         case ("POST", "/api/play"): return play(body["id"] as? String ?? "")
@@ -208,7 +212,8 @@ final class TestLink: ObservableObject {
         let jit = JITManager.shared
         var result: [String: Any] = [
             "version": info["CFBundleShortVersionString"] as? String ?? "?", "build": info["CFBundleVersion"] as? String ?? "?",
-            "ios": DeviceInfo.systemVersion, "model": DeviceInfo.machine, "jit": jit.isActive, "jitError": jit.error ?? "",
+            "ios": DeviceInfo.systemVersion, "model": DeviceInfo.machine, "jit": jit.isActive, "jitTestPassed": jit.testPassed ?? false, "jitError": jit.error ?? "",
+            "windows": TestLink.windowList(),
             "windowsEngine": WindowsEngine.summary, "windowsRanThisLaunch": WindowsEngine.ranThisLaunch,
             "freeGB": DeviceInfo.freeDiskGB ?? 0, "keys": TestLinkGame.press != nil,
             "message": LibraryStore.current?.importMessage ?? "",
@@ -313,16 +318,97 @@ final class TestLink: ObservableObject {
     }
 
     /// Everything NexPlay shows, the game's own windows included, at one pixel per point.
-    private static func screen() -> Data? {
+    /// `way`: "" picks by itself; "layers", "hierarchy", "game" and "system" are the single ways, to compare them on a device.
+    private static func screen(_ way: String) -> Data? {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }) else { return nil }
-        let windows = scene.windows.filter { !$0.isHidden && $0.alpha > 0 }.sorted { $0.windowLevel < $1.windowLevel }
+        let windows = shownWindows(scene)
         guard let bounds = windows.first?.screen.bounds else { return nil }
+        let picture: UIImage?
+        switch way {
+        case "system": picture = systemPicture()
+        case "game": picture = drawn(bounds) { for window in windows { for view in gameViews(window) { draw(view, window) } } }
+        case "hierarchy": picture = drawn(bounds) { for window in windows { window.drawHierarchy(in: window.frame, afterScreenUpdates: false) } }
+        default:
+            let layers = drawn(bounds) { drawLayers(windows) }
+            picture = way.isEmpty && isBlack(layers) ? (systemPicture() ?? layers) : layers
+        }
+        return picture?.jpegData(compressionQuality: 0.7)
+    }
+
+    private static func shownWindows(_ scene: UIWindowScene) -> [UIWindow] {
+        scene.windows.filter { !$0.isHidden && $0.alpha > 0 }.sorted { $0.windowLevel < $1.windowLevel }
+    }
+
+    /// The windows from back to front, for the status.
+    private static func windowList() -> [String] {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }) else { return [] }
+        return shownWindows(scene).map { window in
+            "\(type(of: window)) level \(Int(window.windowLevel.rawValue)) game pictures \(gameViews(window).count)"
+        }
+    }
+
+    private static func drawn(_ bounds: CGRect, _ body: () -> Void) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
-        return UIGraphicsImageRenderer(bounds: bounds, format: format).jpegData(withCompressionQuality: 0.7) { _ in
-            for window in windows { window.drawHierarchy(in: window.frame, afterScreenUpdates: false) }
+        return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in body() }
+    }
+
+    /// 11.2.1: drawHierarchy paints a see-through window (touch controls over a game) with a black ground, which hid the game below it.
+    /// The back window and windows with a game's picture are drawn that way, windows over them by their layers.
+    private static func drawLayers(_ windows: [UIWindow]) {
+        for (index, window) in windows.enumerated() {
+            let views = gameViews(window)
+            if index == 0 || !views.isEmpty {
+                window.drawHierarchy(in: window.frame, afterScreenUpdates: false)
+            } else if let context = UIGraphicsGetCurrentContext() {
+                context.saveGState()
+                context.translateBy(x: window.frame.minX, y: window.frame.minY)
+                window.layer.render(in: context)
+                context.restoreGState()
+            }
         }
+    }
+
+    private static func draw(_ view: UIView, _ window: UIWindow) {
+        view.drawHierarchy(in: view.convert(view.bounds, to: nil).offsetBy(dx: window.frame.minX, dy: window.frame.minY), afterScreenUpdates: false)
+    }
+
+    /// Views a game draws into with Metal or OpenGL.
+    private static func gameViews(_ view: UIView) -> [UIView] {
+        if view.isHidden || view.alpha == 0 { return [] }
+        let kind = NSStringFromClass(type(of: view.layer))
+        if view.layer is CAMetalLayer || kind.contains("EAGLLayer") { return [view] }
+        return view.subviews.flatMap { gameViews($0) }
+    }
+
+    /// The whole screen of this app as iOS shows it (UIKit's own function, not public).
+    private static func systemPicture() -> UIImage? {
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_UICreateScreenUIImage") else { return nil }
+        typealias Create = @convention(c) () -> Unmanaged<UIImage>?
+        guard let full = unsafeBitCast(symbol, to: Create.self)()?.takeRetainedValue() else { return nil }
+        let size = full.size
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in full.draw(in: CGRect(origin: .zero, size: size)) }
+    }
+
+    /// Black apart from a few buttons.
+    private static func isBlack(_ image: UIImage) -> Bool {
+        guard let picture = image.cgImage else { return true }
+        let width = 32, height = 24
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let made: Bool = pixels.withUnsafeMutableBytes { raw in
+            guard let context = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard made else { return false }
+        var dark = 0
+        for pixel in stride(from: 0, to: pixels.count, by: 4) where Int(pixels[pixel]) + Int(pixels[pixel + 1]) + Int(pixels[pixel + 2]) < 12 { dark += 1 }
+        return dark > width * height * 9 / 10
     }
 
     /// This device's address in the Wi-Fi.
@@ -455,11 +541,11 @@ enum TestLinkPage {
     const $=id=>document.getElementById(id);let key='';try{key=localStorage.getItem('nexKey')||''}catch(e){}
     async function ask(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Nex-Link':'1','X-Nex-Key':key},body:body?JSON.stringify(body):undefined});
       const t=r.headers.get('content-type')||'';if(t.startsWith('image/'))return r.blob();const v=t.startsWith('application/json')?await r.json():await r.text();if(!r.ok)throw new Error(v.error||v);return v}
-    const show=v=>{$('out').textContent=typeof v==='string'?v:JSON.stringify(v,null,1)};const run=f=>async()=>{try{show(await f())}catch(e){show('Error: '+e.message)}};
+    const show=v=>{$('out').textContent=typeof v==='string'?v:JSON.stringify(v,null,1);$('out').scrollIntoView({block:'end'})};const run=f=>async()=>{try{show(await f())}catch(e){show('Error: '+e.message)}};
     async function pair(){$('status').textContent='Allow this browser on the device…';const name=(/Edg/.test(navigator.userAgent)?'Edge':/Chrome/.test(navigator.userAgent)?'Chrome':'Browser')+' on '+(navigator.platform||'a computer');
       key=(await ask('/pair',{name})).key;try{localStorage.setItem('nexKey',key)}catch(e){}return refresh()}
     async function refresh(){const s=await ask('/api/status');$('status').textContent=JSON.stringify(s,null,1);const g=(await ask('/api/games')).games;$('games').replaceChildren(...g.map(x=>new Option(x.name+' ('+x.engine+')',x.id)));return s}
-    async function shot(){const b=await ask('/api/screen');const old=$('screen').src;$('screen').src=URL.createObjectURL(b);if(old)URL.revokeObjectURL(old);await $('screen').decode();return 'ok'}
+    async function shot(way){const b=await ask('/api/screen'+(typeof way==='string'?'?way='+way:''));const old=$('screen').src;$('screen').src=URL.createObjectURL(b);if(old)URL.revokeObjectURL(old);await $('screen').decode();return 'ok'}
     let timer=0;$('live').onclick=()=>{if(timer){clearInterval(timer);timer=0}else timer=setInterval(()=>shot().catch(()=>{}),1000)};
     $('connect').onclick=async()=>{try{key?await refresh().catch(pair):await pair();await shot()}catch(e){$('status').textContent='Error: '+e.message}};
     $('play').onclick=run(()=>ask('/api/play',{id:$('games').value}));$('quit').onclick=run(()=>ask('/api/quit',{}));
