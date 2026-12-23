@@ -41,6 +41,10 @@ on:
         description: "Which Mac"
         type: string
         default: "macos-15"
+      tries:
+        description: "How often to ask again, with the other kind of Mac, when GitHub has none free"
+        type: string
+        default: "12"
       then_build:
         description: "Branch of NexPlay to test-build with the new engine (empty = none)"
         type: string
@@ -242,6 +246,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: nexplay
+
+      # Two runs may ask for a Mac at the same time (one for each kind): the second to get one stops.
+      - name: Is another Mac on it already?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OTHER=$(nexplay/tools/ci/other_mac_has_it.sh || true)
+          if [ -n "$OTHER" ] && [ "$OTHER" -lt "$GITHUB_RUN_ID" ]; then
+            echo "::notice::Run $OTHER builds the engine already"
+            gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"; sleep 120; exit 1
+          fi
 
       - uses: actions/checkout@v4
         with:
@@ -455,3 +470,27 @@ jobs:
           path: |
             bcd/engine.log
             bcd/.nexplay-ci-state.json
+
+  # GitHub drops a job that waited 15 minutes for a Mac. Ask again, for the other kind.
+  again:
+    needs: [prepare, runtime]
+    if: always() && needs.runtime.result == 'cancelled' && github.event.inputs.tries != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ask for the other kind of Mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC: ${{ github.event.inputs.mac }}
+          TRIES: ${{ github.event.inputs.tries || '12' }}
+        run: |
+          STEPS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" -q '[.jobs[]|select(.name=="runtime")|.steps|length]|add // 0')
+          if [ "$STEPS" != 0 ]; then echo "The build was stopped while it ran: not started again"; exit 0; fi
+          OTHER=$(tools/ci/other_mac_has_it.sh || true)
+          if [ -n "$OTHER" ]; then echo "::notice::Run $OTHER has a Mac"; exit 0; fi
+          if [ "$MAC" = macos-latest ]; then NEXT=macos-15; else NEXT=macos-latest; fi
+          gh workflow run build-windows-runtime.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f bcd_tag="${{ github.event.inputs.bcd_tag }}" -f publish="${{ github.event.inputs.publish }}" \
+            -f then_build="${{ github.event.inputs.then_build }}" -f mac="$NEXT" -f tries=$((TRIES - 1))
+          echo "::notice::No Mac was free; asked for $NEXT"
