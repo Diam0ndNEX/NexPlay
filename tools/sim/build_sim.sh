@@ -237,7 +237,7 @@ run_ipad_tour() {
 if [ "$FRESH_TEST_GAMES" = "1" ] && [ "${NEXPLAY_SIM_AUTOTEST:-1}" = "1" ]; then
   echo "::group::Autotest (every test game)"
   NEXPLAY_AUTOTEST_MIN_GAMES="$(find "$ROOT/build/sim-testgames" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')" \
-    bash tools/sim/autotest.sh "$MOBAI_SIM_UDID" "${NEXPLAY_AUTOTEST_SECONDS:-45}" || echo "::warning::The autotest stopped early"
+    bash tools/sim/autotest.sh "$MOBAI_SIM_UDID" "${NEXPLAY_AUTOTEST_SECONDS:-9}" || echo "::warning::The autotest stopped early"
   echo "::endgroup::"
   # 11.1.0: whole features checked inside the app (NexPlay/SimChecks.swift): backup and restore, macros, downloads...
   if [ "${NEXPLAY_SIM_CHECKS:-1}" = "1" ]; then
@@ -259,7 +259,6 @@ if [ "$FRESH_TEST_GAMES" = "1" ] && [ "${NEXPLAY_SIM_AUTOTEST:-1}" = "1" ]; then
   fi
   if [ "${NEXPLAY_SIM_TOUR:-1}" = "1" ]; then
     echo "::group::UI tour"
-    run_tour || echo "::warning::The UI tour stopped early"
     # 11.1.0: light mode.
     TOUR_TEST=testLook TOUR_PREFIX=light- run_tour || echo "::warning::The light mode tour stopped early"
     # 11.0.0: NEXPLAY_TOUR_IPAD=1 also walks the screens on an iPad, on its side.

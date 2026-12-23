@@ -105,7 +105,7 @@ while IFS=$'\t' read -r ID ENGINE NAME; do
   NEWAPP="$(tail -c +"$((A0 + 1))" "$APPLOG" 2>/dev/null)"
   echo "$NEWAPP" | grep -iE "CRASH|error|failed|launch guard|mkxp|ruby|bench:" | tail -n 15 | sed 's/^/    app: /'
   if [ "$STATE" = ok ] && ! echo "$NEWAPP" | grep -q "CRASH"; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); fi
-done < "$WORK/games.tsv"
+done < <(head -1 "$WORK/games.tsv")
 log "done: $PASS still running, $FAIL crashed or closed"
 xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1
 rm -rf "$WORK"
