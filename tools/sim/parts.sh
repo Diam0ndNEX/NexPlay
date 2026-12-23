@@ -24,6 +24,10 @@ fi
 # installs the same app again. Failures only skip the test games.
 put_test_games() {
   bash tools/sim/make_test_games.sh "$ROOT/build/sim-testgames" || return 1
+  # Only checks asked for: four small games are enough (importing all twelve took two minutes).
+  if [ "${PARTS:-}" = " checks " ]; then
+    find "$ROOT/build/sim-testgames" -mindepth 1 -maxdepth 1 -type d ! -name "Bench Twine" ! -name "Bench Harlowe" ! -name "Bench Flash" ! -name "Bench VX Ace" -exec rm -rf {} +
+  fi
   xcrun simctl bootstatus "$MOBAI_SIM_UDID" -b >/dev/null || return 1
   xcrun simctl install "$MOBAI_SIM_UDID" "$APP" || return 1
   local data
