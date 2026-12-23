@@ -30,7 +30,7 @@ enum NexSettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .appearance: return "Colour profile, theme, background, library layout"
         case .controls: return "Virtual gamepad, control bar, haptics and physical controllers"
         case .gameplay: return "Power profiles, idle pause, orientation, sound and RPG Maker modes"
-        case .jit: return "Built-in JIT: pairing file, LocalDevVPN, status and test"
+        case .jit: return "Built-in JIT: pairing file, connection, status and test"
         case .windows: return "Windows engine: memory, graphics, .NET and Visual C++, every engine option"
         case .translation: return "In-game text translation"
         case .privacy: return "Hide games and collections behind Face ID, Touch ID or a passcode"
@@ -84,7 +84,7 @@ enum NexSettingsPage: String, CaseIterable, Identifiable, Hashable {
     var rows: [String] {
         switch self {
         case .setupCenter:
-            return ["Checklist", "Pairing File", "LocalDevVPN", "JIT Test", "Entitlements", "Windows Runtime", "Free Storage"]
+            return ["Checklist", "Pairing File", "Connection", "VPN", "JIT Test", "Entitlements", "Windows Runtime", "Free Storage"]
         case .appearance:
             return ["Colour Profile", "Custom Colour", "Dark Mode", "Theme", "Animated Background", "Background Theme",
                     "Library View", "Card Size", "Title Under the Cover", "Edit Home", "Pixel Font", "App Icon"]
@@ -101,7 +101,7 @@ enum NexSettingsPage: String, CaseIterable, Identifiable, Hashable {
                     "Play Sound in Silent Mode", "Keep Screen Awake", "Desktop Mode", "Sharp Pixels", "NW.js Mode",
                     "Power Profile", "Battery Saver", "Idle Pause", "Thermal Guard"]
         case .jit:
-            return ["JIT", "Enable JIT Now", "Pairing File", "Import Pairing File", "LocalDevVPN", "Check Connection",
+            return ["JIT", "Enable JIT Now", "Pairing File", "Import Pairing File", "Connection", "VPN", "LocalDevVPN", "Check Connection",
                     "Developer Disk Image", "StikDebug", "TXM", "Enable JIT at App Launch", "Enable JIT When a Game Needs It"]
         case .windows:
             return ["Memory", "JIT Pool", "Video Memory", "Swap File", "Thread Sync", "Eco Mode", "Background",

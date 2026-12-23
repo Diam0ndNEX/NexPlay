@@ -2047,6 +2047,10 @@ extension PlayerViewController: PCControlsInput {
     func pcToggleKeyboard() {
         toggleKeyboard()
     }
+
+    func pcWheel(_ deltaY: Int) {
+        extraWheel(deltaY)
+    }
 }
 
 // MARK: - Extras host (8.2.1)

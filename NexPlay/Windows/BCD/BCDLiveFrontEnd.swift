@@ -304,7 +304,7 @@ struct BCDLiveFrontEnd: View {
                         jit.showSetup = true
                     })
                 }
-                if JITNetworkShortcut.shared.enabled {
+                if JITNetworkShortcut.shared.canStart {
                     actions.append(item("shortcut", "Run the JIT shortcut") { dismiss(); enableJIT() })
                 } else {
                     actions.append(item("vpn", BCDLocalDevVPN.actionTitle) { dismiss(); BCDLocalDevVPN.open() })
@@ -361,7 +361,7 @@ struct BCDLiveFrontEnd: View {
     /// Native setup/OS-owned prompts suspend shell input. Their permission flows stay on screen.
     private var externalPromptVisible: Bool {
         if jit.showSetup { return true }
-        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+        for scene in UIApplication.shared.bcdAppScenes {
             for window in scene.windows {
                 var controller = window.rootViewController
                 while let current = controller {

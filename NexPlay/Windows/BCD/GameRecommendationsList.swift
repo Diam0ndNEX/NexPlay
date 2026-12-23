@@ -425,7 +425,7 @@ struct RecommendationsPolicy {
         "BCD_EPIC_HOST_START",
         "_JAVA_OPTIONS", "DOTNET_EnableWriteXorExecute", "DOTNET_GCRegionRange",
         "DXMT_SMALL_RINGS", "DXMT_WSI_MODE_TABLE", "DXMT_WSI_MONITOR_IDENTITY", "FEX_MEMCPYSETTSOENABLED", "FEX_TSOENABLED", "FEX_VECTORTSOENABLED", "FEX_X87REDUCEDPRECISION", "FEX_MULTIBLOCK", "FEX_SMCCHECKS", "LC_ALL",
-        "MADEIRA_ALIAS_RELEASE", "MADEIRA_ANON_CAS_FLUSH", "MADEIRA_ANON_LDADDAL32", "MADEIRA_APP_DLL_SHADOW", "MADEIRA_BAND_CENSUS", "MADEIRA_CAGE_RELEASE",
+        "MADEIRA_ALIAS_RELEASE", "MADEIRA_ANON_CAS_FLUSH", "MADEIRA_ANON_LDADDAL32", "MADEIRA_ANON_STORE_FLUSH", "MADEIRA_APP_DLL_SHADOW", "MADEIRA_BAND_CENSUS", "MADEIRA_CAGE_RELEASE",
         "MADEIRA_CHILD_ARGS", "MADEIRA_CTX_FRAME", "MADEIRA_D3D11_SRC", "MADEIRA_DXMT_FRESH", "MADEIRA_D3D9", "MADEIRA_D3D9_LAST", "MADEIRA_D3D9_X64", "MADEIRA_DEVICE_STATS", "MADEIRA_STEAM_IDENTITY", "MADEIRA_DOCK_GAME_SCM",
         "MADEIRA_DOCK_KEEP_ALIVE", "MADEIRA_DOCK_SCRIPT_REGISTRY", "MADEIRA_DXGI_BUDGET_EVENTS", "MADEIRA_DXGI_SRC", "MADEIRA_EC_HOOK_TRACE", "MADEIRA_ECO_NATIVE",
         "MADEIRA_EXECREQ_LEAVE", "MADEIRA_FASTSYNC_SEM", "MADEIRA_FAULT_GUARD_GUEST_RIP", "MADEIRA_FAULT_GUARD_RATE", "MADEIRA_FEX_AVX", "MADEIRA_FEX_BAND_KEEP_MB",
@@ -443,6 +443,7 @@ struct RecommendationsPolicy {
         "MADEIRA_SMALL_STACK_EXES", "MADEIRA_SPAWN_BLOCK", "MADEIRA_SPAWN_SWAP", "MADEIRA_SRV_FGETPATH", "MADEIRA_SWAP_HEAT", "MADEIRA_SWAP_MIN_KB",
         "MADEIRA_SWAP_RESERVE_MAX_MB", "MADEIRA_THREAD_STACK_SPILL", "MADEIRA_TINY_WINDOW_FIX", "MADEIRA_TLS_CLEAR_OWN_PROCESS",
         "MADEIRA_TOUCH_MOUSE",
+        "MADEIRA_FEX_EXEC_RECHECK",  // Turing Complete, sky9662 (bcd-games #73, adapted 2026-12-02).
         // build 665 (owner 2026-11-15): netheritenee's RDR2 lines (rdr2-steam v16, rdr2-other v7, each with minBuild 665)
         "MADEIRA_BG_QOS_DELAY_S", "MADEIRA_PROBES", "MADEIRA_FEX_CALLRET_LEAN", "MADEIRA_POOL_MARGIN_MB", "MADEIRA_POOL_MORE",
         "MADEIRA_POOL_FEX", "MADEIRA_POOL_MIN_KB", "MADEIRA_D3D12_ONEPASS",
@@ -469,7 +470,7 @@ struct RecommendationsPolicy {
         "MADEIRA_WIN_TEXT",   // build 624 (FINAL FANTASY VII's launcher MMJZ8K): an error box's read-only details pane in the log; a diagnostic
         "MADEIRA_D2R_PROBE_RECOVERY", "MADEIRA_FAULT_LOOP_GUEST_PROGRESS", "MADEIRA_NTDLL_DATA_SYNC_RANGE", "MADEIRA_NTDLL_XSEC", "MADEIRA_SHARED_SECTION_EXEC",   // Diablo II: Resurrected's executable-section switches (build 598; thebcd69/bcd-games#4)
         "MADEIRA_WIN64_FRESH",   // round 2026-11-15: the rebuilt 64-bit Wine set (tools/build-wine-fresh-dlls.sh), off unless a game's own line turns it on; 0 or 1 (checked below)
-        "MADEIRA_X64_GRAPHICS_ENTRY", "MADEIRA_X64_IMAGE_NOCOPY", "MADEIRA_X64_MACHINE", "SteamDeck", "WINEDEBUG",
+        "MADEIRA_X64_GRAPHICS_ENTRY", "MADEIRA_X64_IMAGE_NOCOPY", "MADEIRA_X64_MACHINE", "SteamDeck", "SteamTenfoot", "WINEDEBUG",
         "MADEIRA_FEX_ALIAS_MAX",   // build 624 (agent A S7, Borderlands GOTY Enhanced): FEX's alias table limit, 256 to 1024 (checked below)
         "MADEIRA_FEX_CALLRET_RESERVE_KB",   // build 631 (round 630 agent R S8, the Rockstar Launcher chain): KB per thread's call-ret region, 64 to 8191 (checked below)
         "MADEIRA_DXGI_COMPOSITION",   // build 624 (agent E2 S2b, Slay the Spire 2): dxgi-src.dll serves a composition swap chain on the game's window; 0 or 1
@@ -502,6 +503,7 @@ struct RecommendationsPolicy {
         "MADEIRA_USD_OSVERSION",   // build 630 (SHINOBI and the protected family, agent U S10): the shared page's Windows version block as wineboot writes it; 0 or 1 (checked below)
         "MADEIRA_PAD_EARLY_SLOT",   // build 630 (Dokimon Quest, agent T1 S1): player 1 connected from the session start, read from the game's file; 0 or 1 (checked below)
         "MADEIRA_POOL_LAZY_WINDOWS",   // build 630 (RDR2 Social Club, agent T2 S1): helper memory keeps no windows in BCD's address space; 0 or 1 (checked below)
+        "MADEIRA_POOL_CLAMP_SECTIONS",   // build 646 (Hitman: Absolution CEG .cegm, 94D9EF/Q6A84F): clamp PE section mprotect to module pool copy; 0 or 1 (checked below)
         "MADEIRA_SC_ALIGN1G",   // build 631 (agent R1 S2, GTA IV MCYQ0H/FM66KY): Social Club's 1 GB on a 4 GB boundary from a held slot; 0 or 1 (checked below)
         "MADEIRA_THREAD_FAULT_ISOLATE",   // build 630 (TEKKEN 7, agent G3 S4): a listed DLL's dying thread ends only itself; 1-4 DLL names (checked below)
         "MADEIRA_REPORT_HZ",   // build 626 (Silksong, agent H S2): Windows programs are told the rate the session holds; 0 or 1 (checked below)
@@ -516,8 +518,13 @@ struct RecommendationsPolicy {
         "MADEIRA_SWP_LSE2",   // build 632 (Unity Mono games that die of a refused misaligned swap, upstream Madeira ml2190): the swap is completed on LSE2 devices; 0 or 1 (checked below)
         "MADEIRA_ALIAS_HONOR_PROT",   // build 632 (Stardew Valley and other .NET games, upstream Madeira 0db1b82): executable aliases keep their write protection; 0 or 1 (checked below)
         "MADEIRA_DIRCACHE",   // build 632 (Wine fork commit 11f6aa3a9; Source-engine rows): case-insensitive lookups answered from cached directory listings, off unless 1; 0 or 1 (checked below)
+        "SDL_JOYSTICK_RAWINPUT",   // build 1013 (Issue #100, Hades): 0 disables SDL2 RAWINPUT so XInput-only pads are picked up; 0 only (checked below)
+        "MADEIRA_FEX_APPLE_FEATURES",   // build 1013 (PR #95, Ascension1634): opt-in CSSC/FRINTTS/RPRES from sysctl probe; 0 or 1 (checked below)
+        "MADEIRA_FEX_SMC_HOST_GRANULE",   // build 1013 (PR #95, Ascension1634; Persona 5 Royal): opt-in 16 KB host-page SMC trap; 0 or 1 (checked below)
+        "MADEIRA_FEX_PARK_RIP",   // build 1013 (PR #95, Ascension1634; Persona 5 Royal): opt-in background-park hex RIP list (checked below)
         "MADEIRA_APC_DEFER_ISSUER",   // build 660 (Wine fork commit 7f9dbec02f1, upstream Madeira's 243c626d56f behind a switch): the completion of a synchronous request stays with the thread that issued it, off unless 1; 0 or 1 (checked below)
         "MADEIRA_D3D9_DIRECT_MAP",   // build 632 (dxmt 880241a, TF2 42.8 -> 83.7 fps upstream): a 64-bit Direct3D 9 game locks its dynamic buffers in place, off unless 1; 0 or 1 (checked below)
+        "MADEIRA_D3D9_FORCE_MT",     // build 1006 (Grim Dawn WBK361): keep D3DCREATE_MULTITHREADED on native D3D9 device, off unless 1; 0 or 1 (checked below)
         "MADEIRA_D3D9_LUMINANCE_RT",   // build 660 (dxmt e82c8646 of Madeira #575; a mod's L8 targets, CZ4R49): Direct3D 9 L8 / A8L8 / L16 render targets, off unless 1; 0 or 1 (checked below)
         "MADEIRA_FX_WRITER",   // build 660 (Wine fork: Madeira #575's fx_2_0 writer + BCD's compile-state reset): 0 restores the effect writer of the builds before 660, on unless 0; 0 or 1 (checked below)
         "MADEIRA_JAPANESE",   // build 660 (Madeira #567, BCDJapanese.c): the game's Japanese locale (code page 932) and font, off unless 1; 0 or 1 (checked below)
@@ -598,11 +605,11 @@ struct RecommendationsPolicy {
                 // icuuc-optin.dll and icuin-optin.dll, from build 708).
                 let names = value.lowercased().split(whereSeparator: { ",; ".contains($0) })
                 guard !names.isEmpty, names.allSatisfy({ ["dxva2", "evr", "xpsprint", "sfc", "sfc_os", "tbs", "twinapi.appcore", "setupapi"].contains($0)
-                        || ["mfasfsrcsnk", "wmvdecod", "wmadmod"].contains($0) || ["oledlg", "fwpuclnt", "sensapi", "ddraw"].contains($0) || $0 == "dxdiagn"
+                        || ["mfasfsrcsnk", "wmvdecod", "wmadmod", "msmpeg2vdec", "msauddecmft"].contains($0) || ["oledlg", "fwpuclnt", "sensapi", "ddraw"].contains($0) || $0 == "dxdiagn"
                         || ["msi", "mspatcha", "odbccp32", "sxs", "rstrtmgr"].contains($0) || ["glu32", "tdh", "gamingtcui", "qwave"].contains($0)
                         || ["msvcp_win", "bluetoothapis", "gameinput", "ntdsapi", "mfplay", "avicap32", "coremessaging", "combase"].contains($0) || $0 == "dxcompiler" || $0 == "mscms" || ["icuuc", "icuin"].contains($0)
-                        || $0 == "kernelbase" || $0 == "dcomp" || $0 == "msvproc" || $0 == "xinputuap" || $0 == "httpapi" || $0 == "dbgcore" }) else {
-                    throw RecommendationsError.policy("\(path): MADEIRA_OPTIN_DLLS may only name dxva2, evr, xpsprint, sfc, sfc_os, tbs, twinapi.appcore or setupapi, or mfasfsrcsnk, wmvdecod, wmadmod, or oledlg, fwpuclnt, sensapi, ddraw, dxdiagn, or msi, mspatcha, odbccp32, sxs, rstrtmgr, or icuuc, icuin, or glu32, tdh, gamingtcui, qwave, or kernelbase, dcomp, msvproc, xinputuap, httpapi, dbgcore, or msvcp_win, bluetoothapis, gameinput, ntdsapi, mfplay, avicap32, coremessaging, combase, or dxcompiler, or mscms")
+                        || $0 == "kernelbase" || $0 == "dcomp" || $0 == "msvproc" || $0 == "xinputuap" || $0 == "httpapi" || $0 == "dbgcore" || $0 == "sapi" || $0 == "windows.gaming.ui.gamebar" }) else {
+                    throw RecommendationsError.policy("\(path): MADEIRA_OPTIN_DLLS may only name dxva2, evr, xpsprint, sfc, sfc_os, tbs, twinapi.appcore or setupapi, or mfasfsrcsnk, wmvdecod, wmadmod, or oledlg, fwpuclnt, sensapi, ddraw, dxdiagn, or msi, mspatcha, odbccp32, sxs, rstrtmgr, or icuuc, icuin, or glu32, tdh, gamingtcui, qwave, or kernelbase, dcomp, msvproc, xinputuap, httpapi, dbgcore, or msvcp_win, bluetoothapis, gameinput, ntdsapi, mfplay, avicap32, coremessaging, combase, or dxcompiler, mscms, or sapi, or windows.gaming.ui.gamebar")
                 }
             case "MADEIRA_CEF_POOL_IMAGES":
                 // Round 670 (X-Plane 12, send log MX3R0X): 1 to 4 program file names, comma separated, blanks around a name ignored, each 5 to 64
@@ -744,6 +751,11 @@ struct RecommendationsPolicy {
                 guard value == "0" || value == "1" else {
                     throw RecommendationsError.policy("\(path): MADEIRA_D3D9_DIRECT_MAP is 0 or 1")
                 }
+            case "MADEIRA_D3D9_FORCE_MT":
+                // build 1006: keep D3DCREATE_MULTITHREADED on native DXMT D3D9 devices; off unless 1.
+                guard value == "0" || value == "1" else {
+                    throw RecommendationsError.policy("\(path): MADEIRA_D3D9_FORCE_MT is 0 or 1")
+                }
             case "MADEIRA_D3D9_LUMINANCE_RT":
                 // build 660: DXMT's Direct3D 9 accepts L8, A8L8 and L16 render targets (d3d9_format.cpp isColorRTFormat); off unless 1.
                 guard value == "0" || value == "1" else {
@@ -774,11 +786,20 @@ struct RecommendationsPolicy {
                 guard value == "none" || value == "mtrack" || value == "full" else {
                     throw RecommendationsError.policy("\(path): FEX_SMCCHECKS is none, mtrack or full")
                 }
+            case "MADEIRA_FEX_EXEC_RECHECK":
+                guard value == "0" || value == "1" else {
+                    throw RecommendationsError.policy("\(path): MADEIRA_FEX_EXEC_RECHECK is 0 or 1")
+                }
             case "MADEIRA_FEX_CPUID_CLASSIC":
                 // build 626 (Burnout Paradise): the emulator reports CPUID.1:EDX DE and PSE (tools/patch-fex-ios-cpuid-classic.py); off unless 1.
                 // build 660: 2 also reports 1 GB pages in CPUID.80000001h:EDX (a build before 660 takes 2 as off: a line with it carries minBuild 660).
                 guard value == "0" || value == "1" || value == "2" else {
                     throw RecommendationsError.policy("\(path): MADEIRA_FEX_CPUID_CLASSIC is 0, 1 or 2")
+                }
+            case "MADEIRA_POOL_CLAMP_SECTIONS":
+                // build 646 (Hitman: Absolution CEG .cegm, virtual_ios.c ios_pool_clamp_sections_on): clamp PE section mprotect to module pool copy; off unless 1.
+                guard value == "0" || value == "1" else {
+                    throw RecommendationsError.policy("\(path): MADEIRA_POOL_CLAMP_SECTIONS is 0 or 1")
                 }
             case "MADEIRA_FEX_MOFFS_RIP":
                 // build 630 (Unreal Gold): MOV moffs gets a guest-RIP entry in the 32-bit emulator (tools/patch-fex-ios-moffs-rip.py); off unless 1.
@@ -977,9 +998,10 @@ struct RecommendationsPolicy {
                     throw RecommendationsError.policy("\(path): MADEIRA_D3D8 may only be d3d9")
                 }
             case "MADEIRA_DDRAW":
-                // cnc-ddraw as a 32-bit game's ddraw.dll (build 602): the one value, cnc; Wine's ddraw.dll stays for everything else.
-                guard value == "cnc" else {
-                    throw RecommendationsError.policy("\(path): MADEIRA_DDRAW may only be cnc")
+                // cnc-ddraw as a 32-bit game's ddraw.dll (build 602): cnc selects cnc-ddraw; wine (build 1006, SimCity 4 TQP4M7)
+                // opts a single game back into Wine's ddraw.dll when the player set cnc globally in bcd.cfg.
+                guard value == "cnc" || value == "wine" else {
+                    throw RecommendationsError.policy("\(path): MADEIRA_DDRAW may only be cnc or wine")
                 }
             case "MADEIRA_WINTYPES", "MADEIRA_X64_MACHINE", "MADEIRA_TINY_WINDOW_FIX", "BCD_EPIC_HOST_START", "MADEIRA_ZERO_MITIGATION_POLICY":
                 // MADEIRA_ZERO_MITIGATION_POLICY (build 600): Wine's GetProcessMitigationPolicy writes zeros into the caller's buffer, as it
@@ -1154,6 +1176,11 @@ struct RecommendationsPolicy {
                 guard value == "0" || value == "1" else {
                     throw RecommendationsError.policy("\(path): \(name) is 0 or 1")
                 }
+            case "MADEIRA_ANON_STORE_FLUSH", "SteamTenfoot":
+                // Build 1002 (Atomfall, issue #87): opt-in anonymous RWX alias store flush to FEX and Steam Tenfoot launcher skip; 0 or 1.
+                guard value == "0" || value == "1" else {
+                    throw RecommendationsError.policy("\(path): \(name) is 0 or 1")
+                }
             case "MADEIRA_CTX_FRAME":
                 // Build 598 (round 2026-10-24, the Unity IL2CPP crash that follows a garbage collection): the Wine server reports a thread parked
                 // in a system call by its saved call frame, not by the Mach-O registers it happens to be executing (build/wineserver/mach_ios.c,
@@ -1195,6 +1222,20 @@ struct RecommendationsPolicy {
                 // The .NET runtime's own switch; only turning it off is ever listed.
                 guard value == "0" else {
                     throw RecommendationsError.policy("\(path): DOTNET_EnableWriteXorExecute may only be 0")
+                }
+            case "SDL_JOYSTICK_RAWINPUT":
+                // SDL2's own switch (Issue #100): 0 disables RAWINPUT so SDL uses XInput on BCD.
+                guard value == "0" else {
+                    throw RecommendationsError.policy("\(path): SDL_JOYSTICK_RAWINPUT may only be 0")
+                }
+            case "MADEIRA_FEX_APPLE_FEATURES", "MADEIRA_FEX_SMC_HOST_GRANULE":
+                guard value == "0" || value == "1" else {
+                    throw RecommendationsError.policy("\(path): \(name) is 0 or 1")
+                }
+            case "MADEIRA_FEX_PARK_RIP":
+                let parts = value.split(whereSeparator: { $0 == "," || $0 == ";" }).map(String.init)
+                guard (1...8).contains(parts.count), parts.allSatisfy({ $0.range(of: #"^(0[xX])?[0-9A-Fa-f]{1,16}$"#, options: .regularExpression) != nil }) else {
+                    throw RecommendationsError.policy("\(path): MADEIRA_FEX_PARK_RIP takes 1 to 8 hex addresses")
                 }
             case "DOTNET_GCRegionRange":
                 // The .NET runtime's own switch (hexadecimal bytes, with or without 0x; .NET 7 and later): the address range

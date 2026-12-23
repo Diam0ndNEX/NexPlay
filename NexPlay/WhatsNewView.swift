@@ -11,7 +11,7 @@ struct WhatsNewView: View {
     let standalone: Bool
     @Environment(\.dismiss) private var dismiss
 
-    static let version = "11.1"
+    static let version = "12.0"
 
     private struct Item: Identifiable {
         let symbol: String
@@ -21,24 +21,18 @@ struct WhatsNewView: View {
         var id: String { title }
     }
 
-    // 11.1.0: this version only; older ones are in docs/CHANGELOG.md.
+    // 12.0.0: this version only; older ones are in docs/CHANGELOG.md.
     private let items: [Item] = [
-        Item(symbol: "shippingbox.fill", color: .purple, title: "Newer Engines",
-             text: "RPG Maker XP, VX and VX Ace run on a much newer core: settings files, very large pictures, script order and sound after a phone call. Godot 4.8 and Ren'Py 8.6 join the versions that were there, and Flash games get a new Ruffle."),
-        Item(symbol: "gamecontroller.fill", color: .blue, title: "New Touch Controls",
-             text: "Five looks, a real D-pad, controls that light up, and easier small buttons. The editor has undo, duplicate and guide lines. Slide Between Buttons lets your thumb roll from one to the next."),
-        Item(symbol: "record.circle", color: .red, title: "Macros and Screen Effects Everywhere",
-             text: "Now also in RPG Maker XP to 2003 and Windows games, from the in-game menu."),
-        Item(symbol: "arrow.down.circle.fill", color: .teal, title: "Downloads Side by Side",
-             text: "Three at the same time, also while a game imports. Stop or try again each one by itself."),
-        Item(symbol: "hand.draw.fill", color: .orange, title: "Your Own Order",
-             text: "Library, sort menu, Arrange by Hand: drag the games where you want them."),
-        Item(symbol: "square.grid.2x2.fill", color: .indigo, title: "Widgets",
-             text: "Continue your last game from the Home Screen or Lock Screen, or open a random game, search and the library."),
-        Item(symbol: "wand.and.stars", color: .pink, title: "Cheat Engine for Web Games",
-             text: "The one for Twine, HTML5, Godot and Flash has the new design too."),
-        Item(symbol: "memorychip", color: .green, title: "More Room for Games",
-             text: "NexPlay lets go of its own pictures while you play."),
+        Item(symbol: "pc", color: .purple, title: "A New Windows Engine",
+             text: "Windows games now run on Wine 12 with a newer DirectX and processor translation. NexPlay builds it from its own copy of the source."),
+        Item(symbol: "externaldrive.fill.badge.timemachine", color: .orange, title: "Your Windows Drive Moves Over",
+             text: "The first Windows game you start updates the drive to Wine 12, so it takes longer once. Games, saves and settings stay, and the old settings are copied first."),
+        Item(symbol: "bolt.horizontal.circle.fill", color: .yellow, title: "JIT Without LocalDevVPN",
+             text: "NexPlay makes the connection itself. iOS asks once to add a VPN configuration; it only connects your device to itself."),
+        Item(symbol: "computermouse.fill", color: .blue, title: "Scroll Wheel in PC Controls",
+             text: "Add a scroll wheel to the PC touch controls, for Windows games and games in the web player."),
+        Item(symbol: "hand.raised.fill", color: .green, title: "Nothing Is Sent",
+             text: "The Windows engine no longer sends logs or feedback anywhere. You can still share a log yourself."),
     ]
 
     var body: some View {

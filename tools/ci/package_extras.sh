@@ -18,4 +18,12 @@ if [ -f "$HOST/NexPlayMemoryHost" ]; then
 else
   echo "::warning::The memory helper is missing from the app (helper memory won't work)"
 fi
-
+# 12.0.0: NexPlay's own JIT connection.
+TUNNEL="$APP/PlugIns/NexPlayTunnel.appex"
+if [ -f "$TUNNEL/NexPlayTunnel" ]; then
+  ldid -S"$DIR/NexPlayTunnel/NexPlayTunnel.entitlements" "$TUNNEL/NexPlayTunnel"
+  echo "Entitlements in the JIT connection:"
+  ldid -e "$TUNNEL/NexPlayTunnel"
+else
+  echo "::warning::The JIT connection is missing from the app (JIT then needs LocalDevVPN)"
+fi

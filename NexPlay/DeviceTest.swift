@@ -120,7 +120,7 @@ struct DeviceTestSection: View {
         } header: {
             SettingsHeader(title: "Device Test", symbol: "stethoscope", color: .indigo)
         } footer: {
-            Text("Runs every check, tries to turn on JIT (have your pairing file imported and LocalDevVPN connected), checks the Windows engine and packs all logs into one ZIP. Send that ZIP when JIT or Windows games don't work.")
+            Text("Runs every check, tries to turn on JIT (have your pairing file imported), checks the Windows engine and packs all logs into one ZIP. Send that ZIP when JIT or Windows games don't work.")
         }
     }
 }

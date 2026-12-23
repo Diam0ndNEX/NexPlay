@@ -129,6 +129,9 @@ final class NexPCWebInput: BCDTouchInput {
             case BCDTouchEvent.rightUp: target.pcMouse(right: true, down: false)
             default: break
             }
+        case .wheel(let notch):
+            // Windows counts 120 up, a web page counts pixels down.
+            target.pcWheel(notch > 0 ? -100 : 100)
         case .toggleKeyboard:
             target.pcToggleKeyboard()
         }

@@ -1,7 +1,7 @@
 # BCD's app code in NexPlay: origin and changes
 
-This folder holds the app code of BCD (https://github.com/thebcd69/bcd-games, tag **v0.1.721**, commit
-8c784fe (updated from v0.1.653 on 2026-11-25, NexPlay 8.20.0)), from `app/Madeira`: every file of its Madeira target's Sources phase
+This folder holds the app code of BCD (https://github.com/thebcd69/bcd-games, version **v0.1.1023**, commit
+d1415bb (v0.1.653 → v0.1.721 on 2026-11-25, NexPlay 8.20.0; → v0.1.1023 on 2026-12-23, NexPlay 12.0.0)), from `app/Madeira`: every file of its Madeira target's Sources phase
 (340 files) and the headers next to them. BCD is a fork of Madeira by Will Faust (https://github.com/willfaust/Madeira).
 Every file keeps its own header and licence (GPL-3.0-only with BCD's additional terms, GPL-3.0-or-later from Madeira,
 the Madeira Converter Exception). The licence files are in `third_party/bcd/` at the top of the repository.
@@ -89,6 +89,21 @@ into its own target (only in builds with the Windows engine, see `NexPlayWindows
 - NexPlay's code: `NexPlayBCDHost.swift` sets InputSettings' pointer to touch once (`applyTapPointerOnce`).
 - (9.0.3) `HardwareInput.swift`: `gcKeyEvents`, `wantsUIKitKeys`, a log of the first three GCKeyboard keys and of the
   keyboard at session start. NexPlay's code: `NexPlayWindowsKeys.swift` (UIKit press fallback while GCKeyboard is silent).
+
+
+## 2026-12-23 (NexPlay 12.0.0): update to BCD v0.1.1023
+- BCD's GitHub account is gone; the source comes from NexPlay's branch `engine-source/v0.1.1023` (docs/ENGINE-PLAN.md).
+- 112 files replaced by their v0.1.1023 version (type renames of 8.0.0 applied again). `BCDSession.swift`, `ContentView.swift`,
+  `HardwareInput.swift`, `Library.swift` and `WineProcessBridge.m` merged three-way, every NexPlay change kept. The 26 sources
+  BCD added to its target were copied with their folders, plus `aspect-ratio-catalog.json`, `compatibility.json(.sig)`,
+  `recommendations.json` and `build-headers/`.
+- `LogUpload.swift`, `FeedbackUpload.swift`: `send` stops at once while `NexWindowsHost.uploadsOff` (always): no log, screenshot
+  or feedback goes to BCD's server. "Modified for NexPlay" line added.
+- NexPlay's code: `NexPlayBCDHost.swift` clears BCD's two Wine 12 test flags and adds `BCDSystemColorSchemeWatcher`, as
+  BCD's MadeiraApp does now. Not taken over: BCD's TV scene (`BCDTVOutputLive.install`, `BCDTVAccessoryBridge`) and its WireGuard
+  loopback start.
+- `BCDTVOutput.swift`: the iOS 27 scene accessory is inside `#if BCD_SDK_IOS27_1` (GitHub's Macs have the iOS 26.5 SDK).
+  "Modified for NexPlay" line added.
 
 ## 2026-12-23 (NexPlay 11.1.1): Direct3D 9 for NexPlay's games
 - `BCDGraphicsDefaults.swift`: `folder(of:)` also accepts programs in NexPlay's game folder (C:\NexPlay\<id> is a link to it).

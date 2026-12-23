@@ -112,6 +112,7 @@ struct RunOptionsSection: View {
 /// The JIT sheet before a Windows game (SPEC-7.0 8.5): pairing file, LocalDevVPN, Enable JIT, with live ticks.
 struct JITSheetView: View {
     @ObservedObject private var jit = JITManager.shared
+    @ObservedObject private var connection = JITConnection.shared
     @Environment(\.dismiss) private var dismiss
     @State private var finished = false
     let gameName: String
@@ -126,9 +127,9 @@ struct JITSheetView: View {
                          detail: jit.pairingKind ?? "Lets NexPlay talk to this iPhone's debug service.") {
                         Button(jit.pairingPresent ? "Replace" : "Import") { ImportPicker.pickOneFile { jit.importPairing($0) } }
                     }
-                    step("LocalDevVPN", ok: jit.vpnReachable,
+                    step("Connection", ok: jit.vpnReachable,
                          detail: jit.vpnDetail ?? "Connects NexPlay to itself through 10.7.0.1.") {
-                        Button(LocalDevVPN.actionTitle) { LocalDevVPN.open() }
+                        Button(connection.actionTitle) { connection.toggle() }
                     }
                     step("JIT", ok: jit.isActive ? true : (jit.error == nil ? nil : false),
                          detail: jit.error ?? jit.status ?? "Windows games translate x86 code, which needs JIT.") {

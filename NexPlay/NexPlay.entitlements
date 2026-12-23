@@ -13,6 +13,11 @@
 	<true/>
 	<key>com.apple.developer.kernel.increased-debugging-memory-limit</key>
 	<true/>
+	<!-- 12.0.0: NexPlay's own JIT connection (NexPlayTunnel). In the owner's profile, see docs/OWNER-ANSWERS-7.0.md. -->
+	<key>com.apple.developer.networking.networkextension</key>
+	<array>
+		<string>packet-tunnel-provider</string>
+	</array>
 	<key>get-task-allow</key>
 	<true/>
 </dict>

@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 thebcd69 (BCD)
 // BCD Material: additional terms under GPL-3.0 section 7 apply; see LICENSE-BCD.md.
+// BCD modifications: Edition navigation styling, 2026-12-03.
+// BCD modifications: storefront catalog and controller tab navigation, 2026-12-04.
 // Portions copyright 2026 creeper4004: colour profiles and Settings > Appearance, from thebcd69/bcd-games pull request #27; GPL-3.0-only, modified for BCD in November 2026. See THIRD-PARTY-NOTICES.md.
 
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// BCD's interface: the shell around Home, Library and Downloads (docs/BCD-UI-ARCHITECTURE.md).
 /// Tabs across the top (LB/RB), the device's state on the right, the buttons' hints along
@@ -37,6 +42,7 @@ private struct BCDOriginalFrontEnd: View {
     @State private var settingsSection: BCDSettingsSection?
     /// Y on the library tab: each press opens or closes its search.
     @State private var librarySearch = 0
+    @State private var storeSearch = 0
     /// The menus over the shell (BCDMenu.swift): a game's, on a long press or X, and the library's sort.
     /// A plain reference: the screens only call it; the overlay (BCDMenuHost) is what observes it.
     @State private var cardMenu = BCDMenuModel()
@@ -45,7 +51,7 @@ private struct BCDOriginalFrontEnd: View {
 
     init(store: BCDStore, tab: BCDTab = .home, focus: BCDFocus? = nil) {
         self.store = store
-        _tab = State(initialValue: tab)
+        _tab = State(initialValue: tab == .store && !BCDInterfaceDesign.isEdition ? .library : tab)
         _focus = StateObject(wrappedValue: focus ?? BCDFocus())
     }
 
@@ -71,6 +77,43 @@ private struct BCDOriginalFrontEnd: View {
     }
 
     private var shell: some View {
+        Group {
+            if BCDInterfaceDesign.isEdition { editionShell }
+            else { legacyShell }
+        }
+        .coordinateSpace(name: BCDFocus.space)
+        // The menu reads the focus and the layout from the environment: it sits inside them.
+        .modifier(BCDMenuHost(model: cardMenu))
+        .environment(\.bcdLayout, layout)
+        .environment(\.bcdHintBar, hintBarShown)
+        .environmentObject(focus)
+        .environmentObject(store)
+        .environment(\.bcdMenu, cardMenu)
+        .foregroundStyle(BCDStyle.text)
+        .preferredColorScheme(BCDEdition.colorScheme)
+        // Settings clears the buttons when it goes: the shell's come back once it has.
+        .fullScreenCover(isPresented: $showSettings, onDismiss: { installButtons(); BCDPresentation.didClose() }) {
+            BCDSettingsRoot(store: store, close: { showSettings = false; settingsSection = nil }, section: settingsSection)
+                .environmentObject(focus)
+        }
+        .onAppear {
+            cardMenu.store = store
+            if tab == .store { focus.scope(to: "store.") }
+            installButtons()
+        }
+        .onChange(of: tab) { old, next in
+            if next == .store || old == .store { focus.scope(to: next == .store ? "store." : nil) }
+            installButtons()
+        }
+        .onChange(of: BCDInterfaceDesign.isEdition) { _, edition in
+            if !edition && tab == .store { tab = .library }
+        }
+        // X shows while the ring is on a game's card.
+        .onChange(of: focus.focused) { _, _ in installButtons() }
+    }
+
+    // The original 727 arrangement remains a separate, unchanged fallback.
+    private var legacyShell: some View {
         VStack(spacing: 0) {
             if layout != .phonePortrait { topBar }
             else { portraitTitle }
@@ -81,28 +124,55 @@ private struct BCDOriginalFrontEnd: View {
             else if hintBarShown { hintBar }
         }
         .background { BCDBackdrop() }
-        .coordinateSpace(name: BCDFocus.space)
-        // The menu reads the focus and the layout from the environment: it sits inside them.
-        .modifier(BCDMenuHost(model: cardMenu))
-        .environment(\.bcdLayout, layout)
-        .environment(\.bcdHintBar, hintBarShown)
-        .environmentObject(focus)
-        .environmentObject(store)
-        .environment(\.bcdMenu, cardMenu)
-        .foregroundStyle(BCDStyle.text)
-        .preferredColorScheme(.dark)
-        // Settings clears the buttons when it goes: the shell's come back once it has.
-        .fullScreenCover(isPresented: $showSettings, onDismiss: { installButtons(); BCDPresentation.didClose() }) {
-            BCDSettingsRoot(store: store, close: { showSettings = false; settingsSection = nil }, section: settingsSection)
-                .environmentObject(focus)
+    }
+
+    // Edition's rail stays in the shell; the in-game branch never constructs it.
+    private var editionShell: some View {
+        BCDArcadeNavigation(selected: BCDDuoTab(rawValue: tab.rawValue)!, downloads: store.downloads.count) { next in
+            if let page = BCDTab(rawValue: next.rawValue) { tab = page } else { openSettings() }
+        } content: {
+            VStack(spacing: 0) {
+                editionStatusBar
+                if tab != .home {
+                    Text(tab.title)
+                        .font(.system(size: layout == .pad ? 28 : 23, weight: .black))
+                        .foregroundStyle(BCDEdition.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, layout.gutter).padding(.top, 8).padding(.bottom, 4)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                if hintBarShown { hintBar }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundStyle(BCDEdition.ink)
+            .background {
+                if tab == .home || tab == .library || tab == .store { BCDArcadePageBackdrop() }
+                else { BCDEdition.paper }
+            }
         }
-        .onAppear {
-            cardMenu.store = store
-            installButtons()
+        .background(BCDEdition.paper.ignoresSafeArea())
+    }
+
+    private var editionStatusBar: some View {
+        BCDArcadeFlow(trailing: true, gap: 8) {
+            if focus.controllerActive { HStack(spacing: 4) { editionShoulder("LB"); editionShoulder("RB") } }
+            BCDUpdateChip(compact: true) { settingsSection = .updates; showSettings = true }
+            if let name = store.system.controllerName { controllerChip(name) }
+            HStack(spacing: 8) { jitChip; memoryChip }
         }
-        .onChange(of: tab) { _, _ in installButtons() }
-        // X shows while the ring is on a game's card.
-        .onChange(of: focus.focused) { _, _ in installButtons() }
+        .padding(.horizontal, layout == .pad ? layout.gutter : 8)
+        .frame(minHeight: 44)
+        .background(BCDEdition.paper)
+        .overlay(alignment: .bottom) { Rectangle().fill(BCDEdition.rule).frame(height: 1) }
+    }
+
+    private func editionShoulder(_ text: String) -> some View {
+        Text(text).font(.system(size: 11, weight: .heavy))
+            .foregroundStyle(BCDEdition.onBlue)
+            .frame(width: 30, height: 22)
+            .background(BCDEdition.blue, in: Capsule())
+            .accessibilityHidden(true)
     }
 
     // MARK: Screens
@@ -111,6 +181,9 @@ private struct BCDOriginalFrontEnd: View {
         switch tab {
         case .home: BCDHomeView(openLibrary: { tab = .library }, openDownloads: { tab = .downloads })
         case .library: BCDLibraryView(searchRequest: librarySearch)
+        case .store:
+            if BCDInterfaceDesign.isEdition { BCDStoreCatalogView(searchRequest: storeSearch) }
+            else { BCDLibraryView(searchRequest: librarySearch) }
         case .downloads: BCDDownloadsView()
         }
     }
@@ -125,6 +198,7 @@ private struct BCDOriginalFrontEnd: View {
         ]
         // The library's search: Y opens it (and closes it again).
         if tab == .library { list.append((BCDHint(button: .y, title: "Search"), { librarySearch += 1 })) }
+        if tab == .store { list.append((BCDHint(button: .y, title: "Search"), { storeSearch += 1 })) }
         // A game's menu: X while the ring is on its card (Home's recent games and Continue playing, the Library's grid).
         if tab != .downloads, let game = BCDMenuModel.gameID(focused: focus.focused, store: store) {
             list.append((BCDHint(button: .x, title: "Menu"), { cardMenu.showCard(game) }))
@@ -138,8 +212,8 @@ private struct BCDOriginalFrontEnd: View {
     }
 
     private func cycle(_ step: Int) {
-        let all = BCDTab.allCases
-        let index = (all.firstIndex(of: tab)! + step + all.count) % all.count
+        let all = BCDInterfaceDesign.isEdition ? BCDTab.allCases : BCDTab.classic
+        let index = ((all.firstIndex(of: tab) ?? 0) + step + all.count) % all.count
         withAnimation(.easeOut(duration: 0.18)) { tab = all[index] }
     }
 
@@ -148,7 +222,7 @@ private struct BCDOriginalFrontEnd: View {
     private var topBar: some View {
         HStack(spacing: 8) {
             if focus.controllerActive { shoulder("LB") }
-            ForEach(BCDTab.allCases) { item in tabButton(item) }
+            ForEach(BCDTab.classic) { item in tabButton(item) }
             if focus.controllerActive { shoulder("RB") }
             Spacer(minLength: 12)
             statusChips(tight: topBarTight)
@@ -187,7 +261,7 @@ private struct BCDOriginalFrontEnd: View {
 
     private var portraitTabs: some View {
         HStack {
-            ForEach(BCDTab.allCases) { item in
+            ForEach(BCDTab.classic) { item in
                 Button { tab = item } label: {
                     VStack(spacing: 4) {
                         Image(systemName: item.symbol).font(.system(size: 20, weight: .semibold))
@@ -251,36 +325,37 @@ private struct BCDOriginalFrontEnd: View {
         let system = store.system
         HStack(spacing: 8) {
             BCDUpdateChip(compact: (layout == .phonePortrait && system.jit != .on) || tight) { settingsSection = .updates; showSettings = true }
-            if layout != .phonePortrait || system.jit != .on {
-                // Its words are never cut (beside "Update available" on a phone it used to shrink to its dot); there the update
-                // chip says "Update" so the title keeps its line.
-                let chip = BCDStatusChip(text: system.jit == .on ? "JIT on" : system.jit == .waiting ? "JIT…" : "JIT off",
-                                         color: system.jit == .on ? BCDStyle.mint : BCDStyle.amber)
-                    .fixedSize()
-                // Build 655 (owner, 2026-11-11; a tester's idea): "JIT off" is a button for Enable JIT, the same action as
-                // Settings › JIT's own button. "JIT on" and "JIT…" stay plain labels.
-                if system.jit == .off {
-                    Button { store.actions?.enableJIT() } label: { chip }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("JIT is off. Turn JIT on")
-                        .accessibilityIdentifier("bcd.home.jit-chip")
-                } else {
-                    chip
-                }
-            }
-            // Tight (the iPhone Duo's inner display held upright, 669 pt): the memory chip, cut to its dot there, goes too.
-            if layout == .pad, !tight, let limit = system.memoryLimitBytes {
-                BCDStatusChip(text: "Memory \(BCDFormat.bytes(limit))",
-                              color: system.increasedMemoryLimit ? BCDStyle.mint : BCDStyle.amber)
-            }
-            // In a bar that did not fit (tight) the controller's name, already cut to its icon there, goes too (the Duo's outer display).
-            if layout != .phonePortrait, !tight, let name = system.controllerName {
-                HStack(spacing: 6) {
-                    Image(systemName: "gamecontroller.fill")
-                    Text(system.controllerBattery.map { "\(name) · \($0)%" } ?? name).lineLimit(1)
-                }
-                .font(BCDStyle.label(12)).foregroundStyle(BCDStyle.textSoft)
-            }
+            if layout != .phonePortrait || system.jit != .on { jitChip }
+            if layout == .pad && !tight { memoryChip }
+            if layout != .phonePortrait, !tight, let name = system.controllerName { controllerChip(name) }
+        }
+    }
+
+    private func controllerChip(_ name: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "gamecontroller.fill")
+            Text(store.system.controllerBattery.map { "\(name) · \($0)%" } ?? name)
+                .lineLimit(BCDInterfaceDesign.isEdition ? nil : 1)
+        }
+        .font(BCDStyle.label(12)).foregroundStyle(BCDStyle.textSoft)
+    }
+
+    @ViewBuilder private var jitChip: some View {
+        let system = store.system
+        let chip = BCDStatusChip(text: system.jit == .on ? "JIT on" : system.jit == .waiting ? "JIT…" : "JIT off",
+                                 color: system.jit == .on ? BCDStyle.mint : BCDStyle.amber).fixedSize()
+        if system.jit == .off {
+            Button { store.actions?.enableJIT() } label: { chip }
+                .buttonStyle(.plain).accessibilityLabel("JIT is off. Turn JIT on")
+                .accessibilityIdentifier("bcd.home.jit-chip")
+        } else { chip.accessibilityIdentifier("bcd.status.jit") }
+    }
+
+    @ViewBuilder private var memoryChip: some View {
+        if let limit = store.system.memoryLimitBytes {
+            BCDStatusChip(text: "Memory \(BCDFormat.bytes(limit))",
+                          color: store.system.increasedMemoryLimit ? BCDStyle.mint : BCDStyle.amber)
+                .accessibilityIdentifier("bcd.status.memory")
         }
     }
 
@@ -309,12 +384,14 @@ private struct BCDOriginalFrontEnd: View {
 }
 
 enum BCDTab: String, CaseIterable, Identifiable {
-    case home, library, downloads
+    case home, library, store, downloads
+    static var classic: [Self] { allCases.filter { $0 != .store } }
     var id: String { rawValue }
     var title: String {
         switch self {
         case .home: return "Home"
         case .library: return "Library"
+        case .store: return "Store"
         case .downloads: return "Downloads"
         }
     }
@@ -322,6 +399,7 @@ enum BCDTab: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "house.fill"
         case .library: return "square.grid.2x2.fill"
+        case .store: return "bag.fill"
         case .downloads: return "arrow.down.circle.fill"
         }
     }
@@ -329,11 +407,186 @@ enum BCDTab: String, CaseIterable, Identifiable {
 
 // Native Duo navigation; the original interface above remains the fallback.
 private enum BCDDuoTab: String, CaseIterable, Identifiable {
-    case home, library, downloads, settings
+    case home, library, store, downloads, settings
+    static var visible: [Self] { BCDInterfaceDesign.isEdition ? allCases : allCases.filter { $0 != .store } }
     var id: String { rawValue }
     var title: String { self == .settings ? "Settings" : BCDTab(rawValue: rawValue)!.title }
     var symbol: String { self == .settings ? "gearshape.fill" : BCDTab(rawValue: rawValue)!.symbol }
 }
+/// Only the bar moves. The content keeps its place in the SwiftUI tree, including
+/// the native Duo navigation stacks, and keeps its own reading and gesture directions.
+/// Issue #97 (iPhone Duo outer display portrait): when a vertical rail shares an edge with a wide
+/// vertical system status/dock strip (`sideInset >= 64` while `height > width`), dock the rail inside
+/// that strip below the system clock/status controls (with overflow scrolling if constrained) instead
+/// of placing a second column beside it. Every other device and orientation has `sideInset < 64` or
+/// `width >= height` and keeps its exact layout.
+private struct BCDArcadeStripMetrics: Equatable {
+    var width: CGFloat = 0
+    var height: CGFloat = 0
+    var leading: CGFloat = 0
+    var trailing: CGFloat = 0
+    var top: CGFloat = 0
+    var bottom: CGFloat = 0
+}
+
+private struct BCDArcadeNavigation<Content: View>: View {
+    var shown = true
+    let selected: BCDDuoTab
+    let downloads: Int
+    let select: (BCDDuoTab) -> Void
+    @ViewBuilder let content: () -> Content
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.bcdLayout) private var layout
+    @State private var metrics = BCDArcadeStripMetrics()
+
+    private var position: BCDInterfaceDesign.RailPosition { BCDInterfaceDesign.shared.railPosition }
+    private var onRight: Bool { position != .left }
+    private var leading: Bool { onRight == (direction == .rightToLeft) }
+    private var horizontal: Bool { position.isHorizontal }
+    private var beforeContent: Bool { horizontal ? position == .top : leading }
+    private var backgroundEdges: Edge.Set {
+        if horizontal { return [position == .top ? .top : .bottom, .leading, .trailing] }
+        return [.top, .bottom, leading ? .leading : .trailing]
+    }
+
+    private var sideInset: CGFloat { leading ? metrics.leading : metrics.trailing }
+    private var dockInSystemStrip: Bool {
+        shown && !horizontal && metrics.height > metrics.width && sideInset >= 64
+    }
+
+    var body: some View {
+        let arrangement = horizontal ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        let sideEdge: Edge.Set = leading ? .leading : .trailing
+        arrangement {
+            if shown && !dockInSystemStrip && beforeContent { rail }
+            content()
+            if shown && !dockInSystemStrip && !beforeContent { rail }
+        }
+        .onGeometryChange(for: BCDArcadeStripMetrics.self) { proxy in
+            BCDArcadeStripMetrics(
+                width: proxy.size.width,
+                height: proxy.size.height,
+                leading: proxy.safeAreaInsets.leading,
+                trailing: proxy.safeAreaInsets.trailing,
+                top: proxy.safeAreaInsets.top,
+                bottom: proxy.safeAreaInsets.bottom
+            )
+        } action: { metrics = $0 }
+        .overlay(alignment: leading ? .topLeading : .topTrailing) {
+            if dockInSystemStrip {
+                ZStack(alignment: leading ? .topLeading : .topTrailing) {
+                    Color.clear.allowsHitTesting(false)
+                    duoDockedRail(stripWidth: sideInset, topInset: metrics.top, bottomInset: metrics.bottom)
+                }
+                .ignoresSafeArea(edges: [sideEdge, .top, .bottom])
+            }
+        }
+    }
+
+    private func duoDockedRail(stripWidth: CGFloat, topInset: CGFloat, bottomInset: CGFloat) -> some View {
+        // Reserve room for the Duo vertical system status controls (clock + battery/signal ring) at the top
+        // of the strip, and fall back to vertical scrolling if system controls or Live Activities reduce the
+        // remaining height below the natural pill height.
+        let statusBottom = Self.duoVerticalStatusBottom(stripWidth: stripWidth, leading: leading)
+        let systemClearance = max(172, topInset + 156, statusBottom)
+        let pillWidth = min(max(stripWidth - 22, 52), 58)
+        let buttons = VStack(spacing: 2) {
+            ForEach(BCDDuoTab.allCases) { item in button(item) }
+        }
+        .padding(.vertical, 8)
+        .frame(width: pillWidth)
+        return VStack(spacing: 0) {
+            Color.clear.frame(height: systemClearance).allowsHitTesting(false)
+            ViewThatFits(in: .vertical) {
+                buttons
+                ScrollView(.vertical, showsIndicators: false) {
+                    buttons
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            .frame(width: pillWidth)
+            .bcdArcadeGlass(in: RoundedRectangle(cornerRadius: 24).inset(by: 2), tint: BCDEdition.rail, interactive: false) {
+                RoundedRectangle(cornerRadius: 24).fill(BCDEdition.rail)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.bottom, max(bottomInset, 22))
+        .frame(width: stripWidth, alignment: .center)
+        .accessibilityElement(children: .contain)
+    }
+
+    private static func duoVerticalStatusBottom(stripWidth: CGFloat, leading: Bool) -> CGFloat {
+        #if os(iOS)
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive })
+            ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              let status = scene.statusBarManager?.statusBarFrame,
+              !status.isEmpty,
+              status.width <= stripWidth + 24 else { return 0 }
+        let onEdge = leading ? status.minX <= stripWidth + 8 : status.maxX >= (scene.coordinateSpace.bounds.width - stripWidth - 8)
+        return onEdge ? status.maxY + 14 : 0
+        #else
+        return 0
+        #endif
+    }
+
+    private var rail: some View {
+        let arrangement = horizontal ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 0))
+        let thickness: CGFloat = horizontal || layout == .phonePortrait ? 52 : 64
+        return arrangement {
+            ForEach(BCDDuoTab.allCases) { item in button(item) }
+        }
+        .frame(width: horizontal ? nil : thickness, height: horizontal ? thickness : nil)
+        .frame(maxWidth: horizontal ? .infinity : nil, maxHeight: horizontal ? nil : .infinity, alignment: .center)
+        .bcdArcadeGlass(in: RoundedRectangle(cornerRadius: 24).inset(by: 2), tint: BCDEdition.rail, interactive: false) {
+            BCDEdition.rail.ignoresSafeArea(edges: backgroundEdges)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var selectionEdge: Alignment {
+        horizontal ? (position == .top ? .bottom : .top) : (leading ? .trailing : .leading)
+    }
+
+    private func button(_ item: BCDDuoTab) -> some View {
+        let active = item == selected
+        return Button { withAnimation(.easeOut(duration: 0.18)) { select(item) } } label: {
+            Image(systemName: item.symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(active ? BCDEdition.rail : BCDEdition.onRail)
+                .frame(width: 44, height: 44)
+                .background {
+                    if active { RoundedRectangle(cornerRadius: 9).fill(BCDEdition.onRail) }
+                    else if let backing = BCDThemeStore.shared.railIconBacking {
+                        RoundedRectangle(cornerRadius: 10).fill(backing.color).frame(width: 32, height: 32)
+                    }
+                }
+                .overlay(alignment: selectionEdge) {
+                    if active {
+                        RoundedRectangle(cornerRadius: 1).fill(BCDEdition.orange)
+                            .frame(width: horizontal ? 23 : 3, height: horizontal ? 3 : 23)
+                            .offset(x: horizontal ? 0 : (onRight ? -4 : 4),
+                                    y: horizontal ? (position == .top ? -4 : 4) : 0)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .overlay(alignment: horizontal || leading ? .topTrailing : .topLeading) {
+                    if item == .downloads && downloads > 0 {
+                        Text("\(downloads)").font(.system(size: 10, weight: .bold)).monospacedDigit()
+                            .foregroundStyle(Color.black).padding(.horizontal, 4).frame(minWidth: 17, minHeight: 17)
+                            .background(BCDEdition.orange, in: Capsule()).offset(y: -3).accessibilityHidden(true)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.title)
+        .accessibilityIdentifier("arcade.bar." + item.rawValue)
+        .accessibilityValue(item == .downloads && downloads > 0 ? "\(downloads)" : "")
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
 private struct BCDDuoFrontEnd: View {
     @ObservedObject var store: BCDStore
     @StateObject private var focus: BCDFocus
@@ -343,6 +596,7 @@ private struct BCDDuoFrontEnd: View {
     @State private var settingsRequest = 0
     /// Y on the library tab: each press opens or closes its search.
     @State private var librarySearch = 0
+    @State private var storeSearch = 0
     /// The menus over the shell (BCDMenu.swift): a game's, on a long press or X, and the library's sort.
     /// A plain reference: the screens only call it; the overlay (BCDMenuHost) is what observes it.
     @State private var cardMenu = BCDMenuModel()
@@ -351,7 +605,8 @@ private struct BCDDuoFrontEnd: View {
 
     init(store: BCDStore, tab: BCDTab = .home, focus: BCDFocus? = nil) {
         self.store = store
-        _tab = State(initialValue: BCDDuoTab(rawValue: tab.rawValue)!)
+        let initialTab: BCDTab = tab == .store && !BCDInterfaceDesign.isEdition ? .library : tab
+        _tab = State(initialValue: BCDDuoTab(rawValue: initialTab.rawValue)!)
         _focus = StateObject(wrappedValue: focus ?? BCDFocus())
     }
 
@@ -361,6 +616,9 @@ private struct BCDDuoFrontEnd: View {
     /// (Never on an upright iPhone, which has the tab bar there.) The screens read it as `\.bcdHintBar`.
     private var hintBarShown: Bool { focus.controllerActive && !focus.hints.isEmpty }
     private var hideTabsForController: Bool { focus.controllerActive && (!focus.layerOpen || tab == .settings) }
+
+    private var usesArcadeBar: Bool { BCDInterfaceDesign.isEdition && BCDInterfaceDesign.shared.railPosition != .system }
+    private var controllerTabsAtBottom: Bool { usesArcadeBar && BCDInterfaceDesign.shared.railPosition == .bottom }
 
     var body: some View {
         Group {
@@ -379,7 +637,9 @@ private struct BCDDuoFrontEnd: View {
             cardMenu.confirm(BCDGameQuestion(title: "Close BCD to restart?", message: message,
                 confirm: "Close BCD", destructive: false, defaultCancel: true)) { store.closeForRestart?() }
         }
-        .simultaneousGesture(TapGesture().onEnded { focus.touched() })
+        // A touch only needs to hand control back after gamepad input. An active ancestor
+        // recognizer can otherwise consume the first tap on UIKit's expanded sidebar.
+        .simultaneousGesture(TapGesture().onEnded { focus.touched() }, isEnabled: focus.controllerActive && !store.inGame)
         .onChange(of: store.inGame) { _, playing in
             focus.enabled = !playing
             // The game gets the memory the pictures held; they decode again afterwards.
@@ -389,11 +649,16 @@ private struct BCDDuoFrontEnd: View {
 
     private var shell: some View {
         VStack(spacing: 0) {
-            if focus.controllerActive && hideTabsForController { controllerTabs }
+            if hideTabsForController && !controllerTabsAtBottom { controllerTabs }
             // Reserve actual layout space: TabView's UIKit containers do not
             // consistently propagate an ancestor's safe-area inset to pages.
-            nativeTabs.frame(maxWidth: .infinity, maxHeight: .infinity)
+            BCDArcadeNavigation(shown: usesArcadeBar && !hideTabsForController, selected: tab,
+                                downloads: store.downloads.count, select: select) {
+                nativeTabs.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if hideTabsForController && controllerTabsAtBottom { controllerTabs }
         }
+            .background((BCDInterfaceDesign.isEdition ? BCDEdition.paper : BCDStyle.ground).ignoresSafeArea())
             .coordinateSpace(name: BCDFocus.space)
             .modifier(BCDMenuHost(model: cardMenu))
             .environment(\.bcdLayout, layout)
@@ -402,33 +667,49 @@ private struct BCDDuoFrontEnd: View {
             .environmentObject(store)
             .environment(\.bcdMenu, cardMenu)
             .foregroundStyle(BCDStyle.text)
-            .tint(BCDStyle.lavender)
-            .preferredColorScheme(.dark)
+            // The native sidebar draws white selected titles. Use the action fill there;
+            // the pages keep the lighter link color on dark paper.
+            .tint(BCDInterfaceDesign.isEdition && BCDEdition.colorScheme == .dark ? BCDStyle.violet : BCDStyle.lavender)
+            .preferredColorScheme(BCDEdition.colorScheme)
             .onAppear { focus.scope(to: tab.rawValue + "."); cardMenu.store = store; installButtons() }
+            .onChange(of: BCDInterfaceDesign.isEdition) { _, edition in
+                if !edition && tab == .store { select(.library) }
+            }
             .onChange(of: tab) { _, _ in DispatchQueue.main.async { installButtons() } }
             .onChange(of: focus.focused) { _, _ in installButtons() }
     }
 
     /// System tabs own their glass and placement: a sidebar on the inner display,
     /// vertical bars where Duo requires them, and standard tabs on other phones.
-    private var nativeTabs: some View {
-        TabView(selection: Binding(get: { tab }, set: select)) {
-            ForEach(BCDDuoTab.allCases) { item in
+    /// build 1006 (ZMM36T): when BCD's own Arcade rail (or controller tabs) replaces the
+    /// system navigation, switch TabView to .tabBarOnly so UIKit does not render a second
+    /// system sidebar or stray sidebar-toggle chrome alongside BCDArcadeNavigation.
+    @ViewBuilder private var nativeTabs: some View {
+        let tabs = TabView(selection: Binding(get: { tab }, set: select)) {
+            ForEach(BCDDuoTab.visible) { item in
                 Tab(item.title, systemImage: item.symbol, value: item) {
                     page(item)
-                        .toolbarVisibility(hideTabsForController ? .hidden : .visible, for: .tabBar)
+                        .tint(BCDStyle.lavender)
+                        .toolbarVisibility(usesArcadeBar || hideTabsForController ? .hidden : .visible, for: .tabBar)
                 }
                 .badge(item == .downloads ? store.downloads.count : 0)
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
-        .defaultAdaptableTabBarPlacement(.sidebar)
-        .tabViewSidebarHeader {
-            Label("BCD", systemImage: "gamecontroller.fill")
-                .font(.title2.bold()).padding(.vertical, 12)
-        }
-        .tabViewSidebarFooter {
-            jitStatus.padding(.vertical, 10)
+        if usesArcadeBar || hideTabsForController {
+            tabs.tabViewStyle(.tabBarOnly)
+        } else {
+            tabs
+                .tabViewStyle(.sidebarAdaptable)
+                .defaultAdaptableTabBarPlacement(.sidebar)
+                .tabViewSidebarHeader {
+                    if !BCDInterfaceDesign.isEdition {
+                        Label("BCD", systemImage: "gamecontroller.fill")
+                            .font(.title2.bold()).padding(.vertical, 12)
+                    }
+                }
+                .tabViewSidebarFooter {
+                    jitStatus.padding(.vertical, 10)
+                }
         }
     }
 
@@ -444,19 +725,30 @@ private struct BCDDuoFrontEnd: View {
                 let pageLayout = BCDLayout.of(horizontal: proxy.size.width < 700 ? .compact : horizontal,
                                               vertical: vertical)
                 VStack(spacing: 0) {
+                    if BCDInterfaceDesign.isEdition {
+                        // The outer display's native toolbar compresses custom items
+                        // to an ellipsis when Library also offers search and actions.
+                        BCDArcadeFlow(trailing: true, gap: 8) {
+                            arcadeStatus
+                        }
+                        .padding(.horizontal, pageLayout.gutter).padding(.vertical, 4)
+                    }
                     content(for: item)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     if hintBarShown { hintBar }
                 }
                 .environment(\.bcdLayout, pageLayout)
-                .background { BCDBackdrop() }
+                .background {
+                    if BCDInterfaceDesign.isEdition && (item == .home || item == .library || item == .store) { BCDArcadePageBackdrop() }
+                    else { BCDBackdrop() }
+                }
             }
             .navigationTitle(item.title)
             .navigationBarTitleDisplayMode(.large)
             .toolbar(.visible, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    jitStatus
+                if !BCDInterfaceDesign.isEdition {
+                    ToolbarItem(placement: .topBarLeading) { jitStatus }
                 }
                 // 2026-11-20 (the iPhone Duo simulator): in the system's glass the chip's white words sat on a pale lavender
                 // capsule and could hardly be read; without the shared glass the chip is the one Home's own bar shows.
@@ -479,6 +771,7 @@ private struct BCDDuoFrontEnd: View {
         switch item {
         case .home: BCDHomeView(desktopAsUtility: true, openLibrary: { select(.library) }, openDownloads: { select(.downloads) })
         case .library: BCDDuoLibraryView(searchRequest: librarySearch)
+        case .store: BCDStoreCatalogView(searchRequest: storeSearch)
         case .downloads: BCDDownloadsView(nativeControllerNavigation: true)
         case .settings: EmptyView()
         }
@@ -494,6 +787,7 @@ private struct BCDDuoFrontEnd: View {
         ]
         // The library's search: Y opens it (and closes it again).
         if tab == .library { list.append((BCDHint(button: .y, title: "Search"), { librarySearch += 1 })) }
+        if tab == .store { list.append((BCDHint(button: .y, title: "Search"), { storeSearch += 1 })) }
         // A game's menu: X while the ring is on its card (Home's recent games and Continue playing, the Library's grid).
         if tab != .downloads, let game = BCDMenuModel.gameID(focused: focus.focused, store: store) {
             list.append((BCDHint(button: .x, title: "Menu"), { cardMenu.showCard(game) }))
@@ -512,19 +806,35 @@ private struct BCDDuoFrontEnd: View {
     private func openSettings() { select(.settings) }
 
     private func cycle(_ step: Int) {
-        let all = BCDDuoTab.allCases
-        let index = (all.firstIndex(of: tab)! + step + all.count) % all.count
+        let all = BCDDuoTab.visible
+        let index = ((all.firstIndex(of: tab) ?? 0) + step + all.count) % all.count
         withAnimation(.easeOut(duration: 0.18)) { select(all[index]) }
     }
 
     // MARK: Native navigation controls
 
+    @ViewBuilder private var arcadeStatus: some View {
+        jitStatus.labelStyle(.titleAndIcon).fixedSize()
+        if let limit = store.system.memoryLimitBytes {
+            BCDStatusChip(text: "Memory \(BCDFormat.bytes(limit))",
+                          color: store.system.increasedMemoryLimit ? BCDStyle.mint : BCDStyle.amber)
+                .fixedSize()
+                .accessibilityIdentifier("bcd.status.memory")
+        }
+    }
+
     @ViewBuilder private var jitStatus: some View {
         let ready = store.system.jit == .on
-        let label = Label(ready ? "JIT on" : store.system.jit == .waiting ? "JIT…" : "JIT off",
-                          systemImage: ready ? "bolt.fill" : "bolt.slash")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(ready ? BCDStyle.mint : BCDStyle.textSoft)
+        let title = ready ? "JIT on" : store.system.jit == .waiting ? "JIT…" : "JIT off"
+        let label = Group {
+            if BCDInterfaceDesign.isEdition {
+                BCDStatusChip(text: title, color: ready ? BCDStyle.mint : BCDStyle.amber)
+            } else {
+                Label(title, systemImage: ready ? "bolt.fill" : "bolt.slash")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(ready ? BCDStyle.mint : BCDStyle.textSoft)
+            }
+        }
         // Build 655 (owner, 2026-11-11): "JIT off" runs Enable JIT here too, as on the classic Home.
         if store.system.jit == .off {
             Button { store.actions?.enableJIT() } label: { label }
@@ -542,13 +852,14 @@ private struct BCDDuoFrontEnd: View {
             && focus.hints.contains { $0.button == .rightShoulder }
         return HStack(spacing: 8) {
             Text("LB").font(.caption2.bold()).padding(6).background(BCDStyle.surfaceRaised, in: Capsule())
-            ForEach(BCDDuoTab.allCases) { item in
+            ForEach(BCDDuoTab.visible) { item in
                 Button { select(item) } label: {
                     Label(item.title, systemImage: item.symbol)
                         .font(.caption.weight(tab == item ? .bold : .medium))
                         .lineLimit(1).minimumScaleFactor(0.8)
                         .padding(.horizontal, 10).padding(.vertical, 8)
                         .frame(maxWidth: .infinity)
+                        .foregroundStyle(BCDInterfaceDesign.isEdition && tab == item ? BCDStyle.onAccent : BCDStyle.text)
                         .background(tab == item ? BCDStyle.violet : .clear, in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -561,7 +872,7 @@ private struct BCDDuoFrontEnd: View {
         .opacity(canCycle ? 1 : 0.55)
         .padding(.horizontal, 12).padding(.vertical, 6)
         .background(BCDStyle.ground)
-        .overlay(alignment: .bottom) { Rectangle().fill(BCDStyle.stroke).frame(height: 1) }
+        .overlay(alignment: controllerTabsAtBottom ? .top : .bottom) { Rectangle().fill(BCDStyle.stroke).frame(height: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Main tabs. Use the left and right shoulder buttons to switch.")
     }
