@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "12.2.1",
-      "versionDate": "2026-12-23T20:51:34Z",
-      "versionDescription": "12.2.1: Windows games get the real bold and italic faces of Arial, Verdana, Georgia, Times New Roman, Courier New and Trebuchet MS from iOS (nexplay_seed_font_faces, WineProcessBridge.m; before: only Arial Bold). Looking for words that stay blank in a dialog of Karryn's Prison's mod and on Chop Chop's buttons: tools/tests/fonttest measures every face with GDI and DirectWrite, not run on the iPad yet.",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-435-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 562446627,
+      "version": "12.2.2",
+      "versionDate": "2026-12-23T21:00:03Z",
+      "versionDescription": "12.2.2: owner: in Karryn's Prison pictures are missing or vanish after some minutes and stay away, natively AND as a Windows game. So neither WebKit (10.5.13's ImageBitmap finding) nor the Windows engine alone explains it. Test Link can now ask the game itself (/api/script, GameScriptLink.swift, Core/GameLinkScript.swift; test: tools/tests/game_link_test.js) to look at PIXI's textures and FastCutIns' sheets while it happens. First clue (12.1.4): the figure is missing when the menu opens right after a save is loaded and there when the menu is opened again.",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-436-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 562472583,
       "versions": [
+        {
+          "version": "12.2.2",
+          "buildVersion": "299",
+          "date": "2026-12-23T21:00:03Z",
+          "localizedDescription": "12.2.2: owner: in Karryn's Prison pictures are missing or vanish after some minutes and stay away, natively AND as a Windows game. So neither WebKit (10.5.13's ImageBitmap finding) nor the Windows engine alone explains it. Test Link can now ask the game itself (/api/script, GameScriptLink.swift, Core/GameLinkScript.swift; test: tools/tests/game_link_test.js) to look at PIXI's textures and FastCutIns' sheets while it happens. First clue (12.1.4): the figure is missing when the menu opens right after a save is loaded and there when the menu is opened again.",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-436-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 562472583,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "12.2.1",
           "buildVersion": "298",
@@ -146,15 +155,6 @@
           "localizedDescription": "10.5.14: overlay: one line for the whole iPad's memory, \"RAM used X of 11.3 GB · free Y\" (used = RAM size minus what iOS can still hand out, live every second), in the Tune, Report and Detail layouts; the game's own memory stays on its own line.",
           "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-378-mkxp/NexPlay-mkxp-unsigned.ipa",
           "size": 471298865,
-          "minOSVersion": "18.0"
-        },
-        {
-          "version": "10.5.13",
-          "buildVersion": "272",
-          "date": "2026-12-09T05:49:14Z",
-          "localizedDescription": "10.5.13: Karryn's Prison now boots and plays (10.5.12 log: game ≈ 400 MB), but CGs vanished after a few minutes again. Log: PIXI texture cleanup every minute and one webgl: context lost at 06:37; FastCutIns sheets are PIXI.Assets ImageBitmap textures, and WebKit uploads an ImageBitmap blank the second time (10.4.1 saw the same). pixiKeep now turns every such texture that is cleaned up or lost with the context into PIXI's URL form of ImageBitmapResource: the bitmap is closed (frees memory) and the next draw fetches the picture into a fresh bitmap, whose first upload works. Log lines pixi: N…",
-          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-377-mkxp/NexPlay-mkxp-unsigned.ipa",
-          "size": 471299253,
           "minOSVersion": "18.0"
         }
       ],
