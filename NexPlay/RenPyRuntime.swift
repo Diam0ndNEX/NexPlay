@@ -179,7 +179,8 @@ enum RenPyRuntime {
     }
 
     /// The runtime for a game: Ren'Py 6/7 games run on the newest 7.x, 8.0-8.3 on the newest 8.0-8.3 runtime,
-    /// 8.4 and later on the newest 8.x. A version picked in Game Settings wins when it is bundled.
+    /// 8.4 and later on their own minor version, else the next newer one (11.1.0: a new bundled Ren'Py must not move
+    /// games that already work), else the newest. A version picked in Game Settings wins when it is bundled.
     static func runtime(for version: RuntimeVersion?, override chosen: String?) -> RuntimeVersion? {
         let have = bundled
         if let chosen, let wanted = RuntimeVersion(chosen), have.contains(wanted) { return wanted }
@@ -190,7 +191,9 @@ enum RenPyRuntime {
         if version.minor <= 3 {
             return eights.filter { $0.minor <= 3 }.max() ?? eights.min()
         }
-        return eights.max()
+        let near = eights.filter { $0.minor >= max(version.minor, 4) }
+        guard let lowest = near.map({ $0.minor }).min() else { return eights.max() }
+        return near.filter { $0.minor == lowest }.max()
     }
 
     /// Unpacks a bundled web runtime into Application Support/NexPlay/RenPyRuntimes/<v>/ once and returns the folder

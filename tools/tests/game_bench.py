@@ -419,7 +419,7 @@ def twine_playable(data):
     return page.encode(), 'Twine archive (%s %s): played with %s' % (fmt, ver, name)
 
 
-RENPY_BUNDLED = ['7.8.7', '8.3.7', '8.5.3']  # tools/renpy/runtimes.txt
+RENPY_BUNDLED = ['7.8.7', '8.3.7', '8.5.3', '8.6.2']  # tools/renpy/runtimes.txt
 
 
 def renpy_game_version(base):
@@ -463,7 +463,10 @@ def renpy_runtime(base):
     elif gv[1] <= 3:
         pick = max([v for v in eights if v[1] <= 3] or [min(eights)])
     else:
-        pick = max(eights)
+        # 11.1.0: the game's own minor version, else the next newer one; the newest only for games newer than all.
+        near = [v for v in eights if v[1] >= max(gv[1], 4)]
+        lowest = min(v[1] for v in near) if near else None
+        pick = max(v for v in near if v[1] == lowest) if near else max(eights)
     return '.'.join(str(x) for x in pick)
 
 

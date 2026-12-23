@@ -13,3 +13,4 @@
 4.5.2 templates/web_nothreads_release.zip
 4.6.3 templates/web_nothreads_release.zip
 4.7.2 templates/web_nothreads_release.zip
+4.8 templates/web_nothreads_release.zip
