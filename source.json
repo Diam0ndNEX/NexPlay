@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "11.2.1",
-      "versionDate": "2026-12-23T11:50:04Z",
-      "versionDescription": "11.2.1: first run of Test Link on the owner's iPad (11.2.0): pairing, status, games, logs and keys work (Cave Story started from the link, JIT on by itself in 2 s, new game played with z). The picture of Windows games was black with only the touch controls: drawHierarchy of the see-through controls window painted over the game. Windows over the game are drawn by their layers now, with the system's own screen picture as fallback; ?way= picks one way to compare. Status lists the windows and jitTestPassed (jit is false once the helper has left, although the engine keeps its JIT memory). Log…",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-399-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 521931875,
+      "version": "12.0.0",
+      "versionDate": "2026-12-23T13:07:50Z",
+      "versionDescription": "12.0.0: Windows games on Wine 12 (owner: BCD is gone, make the engine our own and better). Engine and app side moved from BCD 0.1.721 to 0.1.1023, the last version found (Wine 11.4 → 12.0-rc2, FEX 2612.1, many DXMT/D3D12 fixes), built from NexPlay's own copy of the source (branch engine-source/v0.1.1023). BCD's prefix upgrade keeps games, saves and registry and puts a copy of the registry in Documents/wine/.bcd-wine11-backup first. Nothing is sent to BCD's log server any more. JIT WITHOUT LocalDevVPN: NexPlayTunnel (packet tunnel extension, written for NexPlay) claims 10.7.0.1 and turns its…",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-407-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 563961657,
       "versions": [
+        {
+          "version": "12.0.0",
+          "buildVersion": "290",
+          "date": "2026-12-23T13:07:50Z",
+          "localizedDescription": "12.0.0: Windows games on Wine 12 (owner: BCD is gone, make the engine our own and better). Engine and app side moved from BCD 0.1.721 to 0.1.1023, the last version found (Wine 11.4 → 12.0-rc2, FEX 2612.1, many DXMT/D3D12 fixes), built from NexPlay's own copy of the source (branch engine-source/v0.1.1023). BCD's prefix upgrade keeps games, saves and registry and puts a copy of the registry in Documents/wine/.bcd-wine11-backup first. Nothing is sent to BCD's log server any more. JIT WITHOUT LocalDevVPN: NexPlayTunnel (packet tunnel extension, written for NexPlay) claims 10.7.0.1 and turns its…",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-407-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 563961657,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "11.2.1",
           "buildVersion": "283",
@@ -146,15 +155,6 @@
           "localizedDescription": "10.5.7: FlareStore source. Branch source holds an AltStore-format source.json (+ icon.png) that FlareStore, ESign, Feather and SideStore read: https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/source.json. build.yml (new step after the release; the owner pastes docs/workflow-build.yml) runs tools/source/publish_source.sh, which adds the new build (version, build, newest changelog entry, the release's IPA link and size) on top. Seeded by hand with build-369-mkxp (10.5.6).",
           "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-371-mkxp/NexPlay-mkxp-unsigned.ipa",
           "size": 471294872,
-          "minOSVersion": "18.0"
-        },
-        {
-          "version": "10.5.6",
-          "buildVersion": "265",
-          "date": "2026-12-09T03:52:00Z",
-          "localizedDescription": "10.5.6: 10.5.5's log: the 2-minute block before FastCutIns starts is not stat() but existsSync() (HEAD) on ~50 000 pose pictures, one request each (~450/s). The shim now lists a folder once after 3 single lookups in it and answers stat()/existsSync() there from the listing (case-insensitive like the file server; a name not in the listing is missing); every write clears it, listings expire after 20 s. The page now sees 2 of 8 cores (log line works). The process still ran out of memory 2 s after FastCutIns started; next log should show whether that was the long block. nwjs_shim_test 100 pass.",
-          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-369-mkxp/NexPlay-mkxp-unsigned.ipa",
-          "size": 471294871,
           "minOSVersion": "18.0"
         }
       ],
