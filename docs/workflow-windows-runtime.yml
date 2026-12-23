@@ -10,9 +10,9 @@
 # (build.yml) then downloads the newest engine release and compiles the Windows engine in.
 #
 # Speed (7.13.2):
-#  - `part` jobs build the slow toolchains (LLVM, FEX, native Wine tools, GnuTLS, FFmpeg, MoltenVK/Mesa) on
-#    separate runners at the same time. They only run when no finished build of this BCD version exists, and they
-#    are only a head start: if one fails, the main job builds that piece itself.
+#  - `part` jobs build the slow pieces on five Macs at the same time (LLVM; OpenGL and Vulkan; the DirectX compiler;
+#    Wine's Windows side; GnuTLS, FFmpeg, FEX and ICU together). They only run when no finished build of this version
+#    exists, and they are only a head start: if one fails, the main job builds that piece itself.
 #  - ccache keeps compiled files between runs, so a rerun only recompiles what changed.
 #  - After a successful run the old caches are deleted, so GitHub's 10 GB cache space isn't filled with copies.
 # BCD: https://github.com/thebcd69/bcd-games. Includes work from BCD by thebcd69.
@@ -33,6 +33,10 @@ on:
         description: "Publish the engine (off = only try whether it builds)"
         type: boolean
         default: true
+      then_build:
+        description: "Branch of NexPlay to test-build with the new engine (empty = none)"
+        type: string
+        default: ""
 
 # One engine build at a time: two would overwrite each other's caches.
 concurrency:
@@ -91,11 +95,10 @@ jobs:
           tag, keys = os.environ["TAG"], os.environ.get("KEYS", "").split()
           paths = {
               "llvm": ["bcd/toolchains/llvm-ios-build", "bcd/.nexplay-cache/keys-llvm.json"],
-              "fex-ios": ["bcd/FEX/build-ios", "bcd/.nexplay-cache/keys-fex-ios.json"],
-              "wine-native": ["bcd/wine/build-native", "bcd/.nexplay-cache/keys-wine-native.json"],
-              "gnutls": ["bcd/toolchains/gnutls-ios", "bcd/build/gnutls-ios/obj", "bcd/build/gnutls-ios/src", "bcd/.nexplay-cache/keys-gnutls.json"],
-              "ffmpeg": ["bcd/toolchains/ffmpeg-ios", "bcd/.nexplay-cache/keys-ffmpeg.json"],
               "opengl": ["bcd/app/Madeira/gl", "bcd/app/Madeira/licenses", "bcd/.nexplay-cache/keys-opengl.json"],
+              "dxc": ["bcd/build/dxc-win/out", "bcd/build/dxc-win/out-ec", "bcd/.nexplay-cache/keys-dxc.json"],
+              "wine-pe": ["bcd/wine/build-native", "bcd/wine/build-arm64ec", "bcd/wine/build-aarch64", "bcd/wine/build-i386", "bcd/.nexplay-cache/keys-wine-pe.json"],
+              "base": ["bcd/toolchains/gnutls-ios", "bcd/build/gnutls-ios/obj", "bcd/build/gnutls-ios/src", "bcd/toolchains/ffmpeg-ios", "bcd/FEX/build-ios", "bcd/build/icu-win/out", "bcd/.nexplay-cache/keys-base.json"],
           }
           done = any(key.startswith("nexplay-bcd-%s-ok-" % tag) for key in keys)
           parts = [] if done else [{"part": name, "paths": "\n".join(files) + "\n"} for name, files in paths.items()
@@ -269,40 +272,6 @@ jobs:
           path: |
             bcd/toolchains/llvm-ios-build
             bcd/.nexplay-cache/keys-llvm.json
-      - name: Restore part fex-ios
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          key: nexplay-part-fex-ios-${{ env.BCD_TAG }}
-          path: |
-            bcd/FEX/build-ios
-            bcd/.nexplay-cache/keys-fex-ios.json
-      - name: Restore part wine-native
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          key: nexplay-part-wine-native-${{ env.BCD_TAG }}
-          path: |
-            bcd/wine/build-native
-            bcd/.nexplay-cache/keys-wine-native.json
-      - name: Restore part gnutls
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          key: nexplay-part-gnutls-${{ env.BCD_TAG }}
-          path: |
-            bcd/toolchains/gnutls-ios
-            bcd/build/gnutls-ios/obj
-            bcd/build/gnutls-ios/src
-            bcd/.nexplay-cache/keys-gnutls.json
-      - name: Restore part ffmpeg
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          key: nexplay-part-ffmpeg-${{ env.BCD_TAG }}
-          path: |
-            bcd/toolchains/ffmpeg-ios
-            bcd/.nexplay-cache/keys-ffmpeg.json
       - name: Restore part opengl
         continue-on-error: true
         uses: actions/cache/restore@v4
@@ -312,6 +281,39 @@ jobs:
             bcd/app/Madeira/gl
             bcd/app/Madeira/licenses
             bcd/.nexplay-cache/keys-opengl.json
+      - name: Restore part dxc
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          key: nexplay-part-dxc-${{ env.BCD_TAG }}
+          path: |
+            bcd/build/dxc-win/out
+            bcd/build/dxc-win/out-ec
+            bcd/.nexplay-cache/keys-dxc.json
+      - name: Restore part wine-pe
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          key: nexplay-part-wine-pe-${{ env.BCD_TAG }}
+          path: |
+            bcd/wine/build-native
+            bcd/wine/build-arm64ec
+            bcd/wine/build-aarch64
+            bcd/wine/build-i386
+            bcd/.nexplay-cache/keys-wine-pe.json
+      - name: Restore part base
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          key: nexplay-part-base-${{ env.BCD_TAG }}
+          path: |
+            bcd/toolchains/gnutls-ios
+            bcd/build/gnutls-ios/obj
+            bcd/build/gnutls-ios/src
+            bcd/toolchains/ffmpeg-ios
+            bcd/FEX/build-ios
+            bcd/build/icu-win/out
+            bcd/.nexplay-cache/keys-base.json
 
       - name: Restore the compiler cache
         uses: actions/cache/restore@v4
@@ -333,6 +335,20 @@ jobs:
       - name: Build the Windows engine
         id: build
         run: bash nexplay/tools/windows/build_engine.sh
+
+      - name: Publish the engine
+        if: github.event.inputs.publish != 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash nexplay/tools/windows/publish_engine.sh
+
+      # The engine is out: test NexPlay with it at once, instead of when somebody looks.
+      - name: Build NexPlay with the new engine
+        if: github.event.inputs.then_build != '' && github.event.inputs.publish != 'false'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml -R "$GITHUB_REPOSITORY" --ref "${{ github.event.inputs.then_build }}" -f release=false
 
       - name: Compiler cache statistics
         if: always()
@@ -375,12 +391,6 @@ jobs:
             bcd/build/gnutls-ios/obj
             bcd/build/gnutls-ios/src
             bcd/.nexplay-cache
-
-      - name: Publish the engine
-        if: github.event.inputs.publish != 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash nexplay/tools/windows/publish_engine.sh
 
       # Keep only this run's caches (GitHub keeps 10 GB per repository and drops the oldest when it's full).
       - name: Delete old caches

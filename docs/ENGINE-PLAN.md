@@ -18,6 +18,9 @@ Each branch is one commit of tar parts (`tools/windows/pack_source.sh`, `restore
 - Engine 0.1.1023 building: run 51256879854 (publishes `windows-engine-v0.1.1023-*`). When it is there: test build of `engine-1023` (`gh workflow run build.yml --ref engine-1023 -f release=false`), fix what is left, What's New for 12.0.0, merge into main = release.
 - Tell the owner before 12.0.0: Wine 12 upgrades the Windows drive in place (registry copy in `.bcd-wine11-backup`), so make a Full Backup first; 11.1.0 stays available as the way back.
 
+## Build time
+Measured on the 0.1.721 build of 2026-11-26: 52 of 57 minutes on one Mac doing one thing after another (DirectX compiler 14, Wine DLLs 14, ICU 3.5, DXMT 3), after 20 minutes for LLVM when nothing is cached. Since 2026-12-23: five parts side by side (llvm, opengl, dxc, wine-pe, base; five Macs is what the account gets at once), parts of another version are taken over when BCD's own keys still match, the engine is published before the caches are saved, and `then_build` starts a NexPlay test build right after.
+
 ## Steps
 1. **Build it ourselves.** build-windows-runtime.yml uses `engine-source/<version>`. First run: `force` on, `publish` off (does it build?), then publish and try it on the device against windows-engine-v0.1.721-8, which stays as the fallback.
 2. **JIT without LocalDevVPN.** BCD 0.1.1023 already has a WireGuard answerer (`WireGuardLoopback` in JITNetwork.swift, build/rppairing-ios/src/loopback.rs): the App Store WireGuard app with a loopback profile instead of LocalDevVPN; NexPlay's JITManager and helper have to use it. After that the fully own way: packet tunnel extension (the owner's profile grants packet-tunnel-provider, docs/OWNER-ANSWERS-7.0.md), GPL/MIT code to look at: jkcoxson/LocalDevVPN (check its licence first). Until then accept other loopback VPNs too: `LoopbackProbe` only tries 10.7.0.1.
