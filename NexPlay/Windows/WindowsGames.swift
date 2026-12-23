@@ -331,6 +331,11 @@ final class WindowsLaunchController: UIViewController {
         NexWindowsHost.sessionOnScreen = true
         #endif
         OrientationManager.lock(.auto)
+        // 11.1.2: asked for JIT first and then showed two restart questions on top of each other.
+        if WindowsEngine.ranThisLaunch {
+            failNeedsRestart("NexPlay can start one Windows game each time it opens.")
+            return
+        }
         // 7.12.0: the JIT sheet first when JIT is off (Settings > JIT & Performance > JIT for Games). Without it the
         // engine asks NexPlay's JIT itself when the game starts.
         let wantsJIT = UserDefaults.standard.object(forKey: SettingsKey.jitAutoForGames) as? Bool ?? true

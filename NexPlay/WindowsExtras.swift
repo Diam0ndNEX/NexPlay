@@ -159,7 +159,11 @@ struct JITSheetView: View {
                     SheetHelpButton(title: "Why JIT?", text: "Windows games are x86 programs. NexPlay translates them to ARM while they run (FEX), and iOS only allows that with JIT. You need a pairing file (made once on a computer or with an app like SideStore/StikDebug's tools) and LocalDevVPN connected.")
                 }
             }
-            .onAppear { jit.refresh() }
+            // 11.1.2: with a pairing file there is nothing to decide, so JIT turns itself on; the sheet shows how it goes.
+            .onAppear {
+                jit.refresh()
+                if jit.pairingPresent && !jit.busy { jit.enable { ok in if ok { finish(true) } } }
+            }
             .onChange(of: jit.isActive) { _, active in if active { finish(true) } }
         }
         .interactiveDismissDisabled()
