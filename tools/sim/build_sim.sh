@@ -151,7 +151,8 @@ fi
 # 11.0.0: when the app log says the main thread is stuck, take a stack sample at once (where is it stuck?).
 watch_freezes() { # folder for the samples
   local dir="$1"
-  ( last=""; taken=0
+  # No subshell of its own: the caller's kill must end the loop, or it keeps the CI step open for ever.
+  local last="" taken=0 box now pid
     while [ $taken -lt 3 ]; do
       sleep 2
       box="$(xcrun simctl get_app_container "$MOBAI_SIM_UDID" com.nexplay.app data 2>/dev/null)" || continue
@@ -168,7 +169,7 @@ watch_freezes() { # folder for the samples
         fi
       fi
       last="${now:-0}"
-    done )
+    done
 }
 
 # 9.8.0: the UI tour (tools/sim/UITour): a screenshot of every main screen, printed like the autotest's.
