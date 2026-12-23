@@ -35,15 +35,15 @@ mkdir -p "$MSC_VEND"
 cp -R "$MSC_SRC/include" "$MSC_VEND/include"
 (cd "$MSC_VEND" && find include -type f | LC_ALL=C sort | xargs shasum -a 256 > SHA256SUMS)
 python3 - "$BCD" <<'PY'
-import sys
+import re, sys
 bcd = sys.argv[1]
-old_lib = "073f903be98e973ff38f4d79f2c48d61ef938754a77b1caedda79c9f05a068c2"
 new_lib = "3040a91ea3559dbcf966f3dfbb21614275e217b4f63fcf8c67de23b17d3f5518"
+# Whatever beta the source pins (0.1.721: beta 2, 0.1.1023: beta 4, whose headers only add IRGPUFamilyApple11).
 for rel in ("build/madeira-d3d12/deps.sh", "build/madeira-d3d12/fetch-converter.sh"):
     p = bcd + "/" + rel
     s = open(p).read()
-    t = s.replace(old_lib, new_lib)
-    print(rel, "re-pinned to beta 3" if t != s else "no beta 2 pin found")
+    t, n = re.subn(r'((?:ios_lib_sha|MSC_IOS_DYLIB_SHA256)=")[0-9a-f]{64}"', lambda m: m.group(1) + new_lib + '"', s)
+    print(rel, "re-pinned to beta 3" if n else "no pin found")
     open(p, "w").write(t)
 PY
 shasum -a 256 "$BCD/app/Madeira/d3d12/libmetalirconverter.dylib"
@@ -55,9 +55,19 @@ if command -v ccache >/dev/null 2>&1; then ccache -z >/dev/null 2>&1 || true; fi
 
 # 8.20.3: small fixes to BCD's build scripts (opengl32-optin.dll, dxcompiler); each one skips itself when BCD changed.
 python3 "$NX/fix_bcd.py" "$BCD"
+# Text files the saved source lacks (from the projects' own repositories, same checksums as in their SHA256SUMS).
+cp -R "$NX/source-fixes/." "$BCD/"
+cp "$NX/wine_objects.sh" "$BCD/build/nexplay-wine-objects.sh"
+python3 "$NX/relocate_wine.py" "$BCD"
 
 echo "::group::BCD's build steps (up to its app archive)"
 set -o pipefail
+# KosmicKrisp needs LLVM 21 or 22; Homebrew's plain llvm is newer.
+if command -v brew >/dev/null 2>&1; then
+  brew install llvm@22 >/dev/null 2>&1 || true
+  if [ -x "$(brew --prefix llvm@22 2>/dev/null)/bin/llvm-config" ]; then export KK_LLVM_CONFIG="$(brew --prefix llvm@22)/bin/llvm-config"; fi
+fi
+export NEXPLAY_KEEP_GOING=1
 python3 "$NX/run_bcd_ci.py" --root "$BCD" --until "Archive (unsigned)" 2>&1 | tee "$BCD/engine.log"
 echo "::endgroup::"
 

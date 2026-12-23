@@ -104,3 +104,7 @@ into its own target (only in builds with the Windows engine, see `NexPlayWindows
   loopback start.
 - `BCDTVOutput.swift`: the iOS 27 scene accessory is inside `#if BCD_SDK_IOS27_1` (GitHub's Macs have the iOS 26.5 SDK).
   "Modified for NexPlay" line added.
+
+## 2026-12-23 (NexPlay 11.1.1): Direct3D 9 for NexPlay's games
+- `BCDGraphicsDefaults.swift`: `folder(of:)` also accepts programs in NexPlay's game folder (C:\NexPlay\<id> is a link to it).
+- `BCDGraphicsScan.swift`: the text inside SDL2.dll no longer counts as Direct3D 11/12 or DXGI.

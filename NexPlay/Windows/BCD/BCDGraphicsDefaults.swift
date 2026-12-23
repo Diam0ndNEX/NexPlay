@@ -119,7 +119,12 @@ enum BCDGraphicsDefaults {
     static func folder(of entry: LibraryEntry) -> URL? {
         guard entry.desktop != true, !entry.isBatch, !entry.relativePath.isEmpty else { return nil }
         let drive = LibraryModel.drive
-        func inside(_ url: URL) -> Bool { url.path.hasPrefix(drive.path + "/") }   // drive_c only: a game on another volume is left alone
+        // Modified for NexPlay 2026-12-23: C:\NexPlay\<id> links to NexPlay's own game folder, which resolves outside drive_c, so no NexPlay
+        // game was ever looked at (Cave Story, SDL2 with Direct3D 9 only: "Failed to initialize graphics").
+        let nexGames = Paths.games.resolvingSymlinksInPath().path
+        func inside(_ url: URL) -> Bool {   // drive_c only: a game on another volume is left alone
+            url.path.hasPrefix(drive.path + "/") || url.resolvingSymlinksInPath().path.hasPrefix(nexGames + "/")
+        }
         // Never a whole drive or a system folder: a program that sits in C:\ or C:\Program Files has no folder of its own to look at.
         let shared: Set<String> = ["program files", "program files (x86)", "windows", "users", "programdata", "steam", "steamapps", "common", "games", "external"]
         func usable(_ url: URL) -> Bool {

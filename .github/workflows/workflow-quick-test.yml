@@ -1,0 +1,161 @@
+# NexPlay 11.2.0. Installed as .github/workflows/quick-test.yml (docs/ keeps the same copy).
+# A Simulator test that only does what is asked for. Started by tools/ci/test.sh or Actions > Quick test > Run workflow.
+#  - only the parts in "parts" run, each with its own time limit; a hanging part can't hold up the run,
+#  - last run's compile is reused, so only changed files are compiled,
+#  - results are attached right after the last part, before anything is cleaned up or saved,
+#  - no MobAI session at the end (that is ios-share.yml, for playing with NexPlay from the PC).
+name: Quick test
+run-name: Quick test ${{ inputs.label }} (${{ inputs.parts }}) on ${{ inputs.mac }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      parts:
+        description: "compile, checks, games, look, tour, ipad, side (several with spaces; all = everything)"
+        type: string
+        default: "checks"
+      checks:
+        description: "Only these in-app checks: downloads spotlight backup macros intents (empty = all)"
+        type: string
+        default: ""
+      games:
+        description: "Only games whose name or engine matches, e.g. XP|VX|Godot (empty = all)"
+        type: string
+        default: ""
+      mac:
+        description: "Mac type; the other one when this one has no free Mac"
+        type: string
+        default: "macos-15"
+      label:
+        description: "Name of this test"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  test:
+    runs-on: ${{ inputs.mac }}
+    timeout-minutes: 60
+    env:
+      PARTS: " ${{ inputs.parts == 'all' && 'checks games look tour ipad side' || inputs.parts }} "
+      NEXPLAY_CHECKS: ${{ inputs.checks }}
+      NEXPLAY_GAMES: ${{ inputs.games }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode and Simulator
+        run: |
+          NEWEST=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          if [ -n "$NEWEST" ]; then sudo xcode-select -s "$NEWEST"; fi
+          echo "XCODE_ID=$(xcodebuild -version | tr -d '\n ')" >> "$GITHUB_ENV"
+          mkdir -p results
+          if [ "$PARTS" != " compile " ]; then
+            UDID=$(python3 tools/sim/pick_simulator.py)
+            echo "MOBAI_SIM_UDID=$UDID" >> "$GITHUB_ENV"
+            # Starts up while the caches come in and NexPlay compiles.
+            xcrun simctl boot "$UDID" || true
+          fi
+
+      - name: Restore last compile
+        uses: actions/cache/restore@v4
+        with:
+          key: nexplay-qt-${{ env.XCODE_ID }}-${{ github.run_id }}
+          restore-keys: |
+            nexplay-qt-${{ env.XCODE_ID }}-
+          path: |
+            DerivedData/Build
+            DerivedData/ModuleCache.noindex
+            DerivedData/SourcePackages
+            DerivedData/info.plist
+            vendor/empo
+            build/godot-cache
+            build/renpy-cache
+            build/ruffle-cache
+            build/tools-bin
+
+      - name: Compile
+        timeout-minutes: 20
+        env:
+          NEXPLAY_SIM_TESTGAMES: "0"
+        run: set -o pipefail; bash tools/sim/build_sim.sh 2>&1 | tee results/compile.log
+
+      - name: Put the test games in
+        if: env.PARTS != ' compile '
+        timeout-minutes: 6
+        run: set -o pipefail; bash tools/sim/parts.sh prepare 2>&1 | tee results/prepare.log
+
+      - name: Part checks
+        if: always() && env.MOBAI_SIM_UDID != '' && contains(env.PARTS, ' checks ')
+        timeout-minutes: 12
+        run: set -o pipefail; bash tools/sim/parts.sh checks 2>&1 | tee results/checks.log
+
+      - name: Part games
+        if: always() && env.MOBAI_SIM_UDID != '' && contains(env.PARTS, ' games ')
+        timeout-minutes: 14
+        run: set -o pipefail; bash tools/sim/parts.sh games 2>&1 | tee results/games.log
+
+      - name: Part look
+        if: always() && env.MOBAI_SIM_UDID != '' && contains(env.PARTS, ' look ')
+        timeout-minutes: 10
+        run: set -o pipefail; bash tools/sim/parts.sh look 2>&1 | tee results/look.log
+
+      - name: Part tour
+        if: always() && env.MOBAI_SIM_UDID != '' && contains(env.PARTS, ' tour ')
+        timeout-minutes: 25
+        run: set -o pipefail; bash tools/sim/parts.sh tour 2>&1 | tee results/tour.log
+
+      - name: Part ipad
+        if: always() && env.MOBAI_SIM_UDID != '' && contains(env.PARTS, ' ipad ')
+        timeout-minutes: 25
+        run: set -o pipefail; bash tools/sim/parts.sh ipad 2>&1 | tee results/ipad.log
+
+      - name: Part side
+        if: always() && env.MOBAI_SIM_UDID != '' && contains(env.PARTS, ' side ')
+        timeout-minutes: 12
+        run: set -o pipefail; bash tools/sim/parts.sh side 2>&1 | tee results/side.log
+
+      - name: Results on the run page
+        if: always()
+        run: python3 tools/sim/quick_summary.py results >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Attach the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results
+          path: results
+          retention-days: 7
+
+      # Everything after this line only prepares the next run.
+      # The runtimes are in build/*-cache already; a second copy inside the app made the cache 1.3 GB.
+      - name: Slim
+        if: success()
+        run: rm -rf DerivedData/Build/Products/*/NexPlay.app/{GodotRuntimes,RenPyRuntimes,Ruffle,ruffle} DerivedData/Build/Products/*/*.dSYM
+
+      - name: Save this compile
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          key: nexplay-qt-${{ env.XCODE_ID }}-${{ github.run_id }}
+          path: |
+            DerivedData/Build
+            DerivedData/ModuleCache.noindex
+            DerivedData/SourcePackages
+            DerivedData/info.plist
+            vendor/empo
+            build/godot-cache
+            build/renpy-cache
+            build/ruffle-cache
+            build/tools-bin
+
+      - name: Delete older compiles
+        if: success()
+        continue-on-error: true
+        run: |
+          gh cache list -R "$GITHUB_REPOSITORY" --key "nexplay-qt-" --limit 50 --json key -q '.[].key' | grep -v -- "-${{ github.run_id }}$" | grep "$XCODE_ID" | while read -r key; do
+            gh cache delete "$key" -R "$GITHUB_REPOSITORY" || true
+          done

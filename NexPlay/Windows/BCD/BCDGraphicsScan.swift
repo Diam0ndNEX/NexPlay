@@ -272,7 +272,10 @@ enum BCDGraphicsScan {
             if result.bytesRead + image.size > limits.totalBytes { return unsure("more than \(limits.totalBytes >> 20) MB of program files") }
             guard let found = mentions(of: image.url, size: image.size, bytesRead: &result.bytesRead) else { return unsure("\(image.url.lastPathComponent) cannot be read") }
             let file = image.url.lastPathComponent
-            if !found.intersection(.modern).isEmpty {
+            // Modified for NexPlay 2026-12-23: SDL2.dll names every graphics interface it could use, so its text says nothing about the game.
+            // SDL2 tries Direct3D 9 first, and before 2.0.16 its Windows builds had no Direct3D 11 at all.
+            let isSDL = file.lowercased().hasPrefix("sdl2") && file.lowercased().hasSuffix(".dll")
+            if !isSDL, !found.intersection(.modern).isEmpty {
                 let what = found.contains(.d3d11) ? "d3d11" : found.contains(.dxgi) ? "dxgi" : "d3d12"
                 result.modern = "\(file) names \(what)"
                 return result

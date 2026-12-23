@@ -10,9 +10,9 @@
 # (build.yml) then downloads the newest engine release and compiles the Windows engine in.
 #
 # Speed (7.13.2):
-#  - `part` jobs build the slow toolchains (LLVM, FEX, native Wine tools, GnuTLS, FFmpeg, MoltenVK/Mesa) on
-#    separate runners at the same time. They only run when no finished build of this BCD version exists, and they
-#    are only a head start: if one fails, the main job builds that piece itself.
+#  - `part` jobs build the slow pieces at the same time: LLVM, OpenGL/Vulkan and "base" (GnuTLS, FFmpeg, FEX) on Macs,
+#    everything made of Windows files (the DirectX compiler, ICU, Wine's Windows side) on Linux, where no queue is. They only run when no finished build of this version
+#    exists, and they are only a head start: if one fails, the main job builds that piece itself.
 #  - ccache keeps compiled files between runs, so a rerun only recompiles what changed.
 #  - After a successful run the old caches are deleted, so GitHub's 10 GB cache space isn't filled with copies.
 # BCD: https://github.com/thebcd69/bcd-games. Includes work from BCD by thebcd69.
@@ -33,10 +33,26 @@ on:
         description: "Publish the engine (off = only try whether it builds)"
         type: boolean
         default: true
+      only_part:
+        description: "Only build this part and keep it (llvm, opengl, base, dxc, icu, wine-pe), next to a running build"
+        type: string
+        default: ""
+      mac:
+        description: "Which Mac"
+        type: string
+        default: "macos-15"
+      tries:
+        description: "How often to ask again, with the other kind of Mac, when GitHub has none free"
+        type: string
+        default: "12"
+      then_build:
+        description: "Branch of NexPlay to test-build with the new engine (empty = none)"
+        type: string
+        default: ""
 
 # One engine build at a time: two would overwrite each other's caches.
 concurrency:
-  group: windows-runtime
+  group: windows-runtime-${{ github.event.inputs.only_part }}-${{ github.event.inputs.mac }}
 
 permissions:
   contents: write
@@ -83,6 +99,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
+          ONLY: ${{ github.event.inputs.only_part }}
+          MAC: ${{ github.event.inputs.mac }}
         run: |
           KEYS=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100&key=nexplay-" --paginate --jq '.actions_caches[].key' || true)
           export KEYS
@@ -91,22 +109,24 @@ jobs:
           tag, keys = os.environ["TAG"], os.environ.get("KEYS", "").split()
           paths = {
               "llvm": ["bcd/toolchains/llvm-ios-build", "bcd/.nexplay-cache/keys-llvm.json"],
-              "fex-ios": ["bcd/FEX/build-ios", "bcd/.nexplay-cache/keys-fex-ios.json"],
-              "wine-native": ["bcd/wine/build-native", "bcd/.nexplay-cache/keys-wine-native.json"],
-              "gnutls": ["bcd/toolchains/gnutls-ios", "bcd/build/gnutls-ios/obj", "bcd/build/gnutls-ios/src", "bcd/.nexplay-cache/keys-gnutls.json"],
-              "ffmpeg": ["bcd/toolchains/ffmpeg-ios", "bcd/.nexplay-cache/keys-ffmpeg.json"],
               "opengl": ["bcd/app/Madeira/gl", "bcd/app/Madeira/licenses", "bcd/.nexplay-cache/keys-opengl.json"],
+              "dxc": ["bcd/build/dxc-win/out", "bcd/build/dxc-win/out-ec", "bcd/.nexplay-cache/keys-dxc.json"],
+              "icu": ["bcd/build/icu-win/out", "bcd/.nexplay-cache/keys-icu.json"],
+              "wine-pe": ["bcd/wine/build-arm64ec", "bcd/wine/build-aarch64", "bcd/wine/build-i386", "bcd/.nexplay-cache/keys-wine-pe.json"],
+              "base": ["bcd/toolchains/gnutls-ios", "bcd/build/gnutls-ios/obj", "bcd/build/gnutls-ios/src", "bcd/toolchains/ffmpeg-ios", "bcd/FEX/build-ios", "bcd/.nexplay-cache/keys-base.json"],
           }
           done = any(key.startswith("nexplay-bcd-%s-ok-" % tag) for key in keys)
-          parts = [] if done else [{"part": name, "paths": "\n".join(files) + "\n"} for name, files in paths.items()
-                                   if "nexplay-part-%s-%s" % (name, tag) not in keys]
+          parts = [] if done else [{"part": name, "paths": "\n".join(files) + "\n",
+                                         "os": "ubuntu-latest" if name in ("dxc", "icu", "wine-pe") else (os.environ.get("MAC") or "macos-15")} for name, files in paths.items()
+                                   if "nexplay-part-%s-%s" % (name, tag) not in keys and os.environ.get("ONLY") in ("", None, name)]
           print("parts=" + json.dumps(parts))
           PY
 
   part:
+    name: part ${{ matrix.part }}
     needs: prepare
     if: needs.prepare.outputs.needed == 'true' && needs.prepare.outputs.parts != '[]'
-    runs-on: macos-15
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     continue-on-error: true
     strategy:
@@ -134,6 +154,11 @@ jobs:
             bcd/toolchains/ffmpeg-ios
             bcd/wine/build-native
             bcd/wine/build-arm64ec
+            bcd/wine/build-aarch64
+            bcd/wine/build-i386
+            bcd/build/dxc-win/out
+            bcd/build/dxc-win/out-ec
+            bcd/build/icu-win/out
             bcd/FEX/build-ios
             bcd/FEX/build-arm64ec
             bcd/FEX/build-wow64
@@ -171,9 +196,30 @@ jobs:
           bash nexplay/tools/windows/restore_source.sh engine-source bcd
           rm -rf engine-source
 
+      # 11.2.0: another engine version's part. The build steps compare their own keys (.nexplay-cache/keys-*.json) and keep
+      # what is still the same (LLVM, GnuTLS, FFmpeg hardly ever change), so a new version doesn't start from nothing.
+      - name: Take over the part from another version
+        if: steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          key: nexplay-part-${{ matrix.part }}-${{ needs.prepare.outputs.tag }}
+          restore-keys: |
+            nexplay-part-${{ matrix.part }}-
+          path: ${{ matrix.paths }}
+
+      - name: Windows compiler for Linux
+        if: runner.os == 'Linux' && steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true'
+        run: bash nexplay/tools/windows/linux_setup.sh bcd
+
       - name: Build ${{ matrix.part }}
         if: steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true'
         run: python3 nexplay/tools/windows/run_bcd_ci.py --root bcd --part "$NEXPLAY_PART"
+
+      # Compiled object files are not needed again; without them the Wine folders are a fraction of the size.
+      - name: Drop object files
+        if: matrix.part == 'wine-pe' && steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true' && success()
+        run: find bcd/wine/build-arm64ec bcd/wine/build-aarch64 bcd/wine/build-i386 -name '*.o' -delete
 
       - name: Save ${{ matrix.part }}
         if: steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true' && success()
@@ -184,8 +230,8 @@ jobs:
 
   runtime:
     needs: [prepare, part]
-    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.needed == 'true'
-    runs-on: macos-15
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.needed == 'true' && github.event.inputs.only_part == ''
+    runs-on: ${{ github.event.inputs.mac || 'macos-15' }}
     timeout-minutes: 360
     env:
       BCD_TAG: ${{ needs.prepare.outputs.tag }}
@@ -200,6 +246,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: nexplay
+
+      # Two runs may ask for a Mac at the same time (one for each kind): the second to get one stops.
+      - name: Is another Mac on it already?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OTHER=$(nexplay/tools/ci/other_mac_has_it.sh || true)
+          if [ -n "$OTHER" ] && [ "$OTHER" -lt "$GITHUB_RUN_ID" ]; then
+            echo "::notice::Run $OTHER builds the engine already"
+            gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"; sleep 120; exit 1
+          fi
 
       - uses: actions/checkout@v4
         with:
@@ -226,6 +283,11 @@ jobs:
             bcd/toolchains/ffmpeg-ios
             bcd/wine/build-native
             bcd/wine/build-arm64ec
+            bcd/wine/build-aarch64
+            bcd/wine/build-i386
+            bcd/build/dxc-win/out
+            bcd/build/dxc-win/out-ec
+            bcd/build/icu-win/out
             bcd/FEX/build-ios
             bcd/FEX/build-arm64ec
             bcd/FEX/build-wow64
@@ -246,40 +308,6 @@ jobs:
           path: |
             bcd/toolchains/llvm-ios-build
             bcd/.nexplay-cache/keys-llvm.json
-      - name: Restore part fex-ios
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          key: nexplay-part-fex-ios-${{ env.BCD_TAG }}
-          path: |
-            bcd/FEX/build-ios
-            bcd/.nexplay-cache/keys-fex-ios.json
-      - name: Restore part wine-native
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          key: nexplay-part-wine-native-${{ env.BCD_TAG }}
-          path: |
-            bcd/wine/build-native
-            bcd/.nexplay-cache/keys-wine-native.json
-      - name: Restore part gnutls
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          key: nexplay-part-gnutls-${{ env.BCD_TAG }}
-          path: |
-            bcd/toolchains/gnutls-ios
-            bcd/build/gnutls-ios/obj
-            bcd/build/gnutls-ios/src
-            bcd/.nexplay-cache/keys-gnutls.json
-      - name: Restore part ffmpeg
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          key: nexplay-part-ffmpeg-${{ env.BCD_TAG }}
-          path: |
-            bcd/toolchains/ffmpeg-ios
-            bcd/.nexplay-cache/keys-ffmpeg.json
       - name: Restore part opengl
         continue-on-error: true
         uses: actions/cache/restore@v4
@@ -289,6 +317,45 @@ jobs:
             bcd/app/Madeira/gl
             bcd/app/Madeira/licenses
             bcd/.nexplay-cache/keys-opengl.json
+      - name: Restore part dxc
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          key: nexplay-part-dxc-${{ env.BCD_TAG }}
+          path: |
+            bcd/build/dxc-win/out
+            bcd/build/dxc-win/out-ec
+            bcd/.nexplay-cache/keys-dxc.json
+      - name: Restore part icu
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          key: nexplay-part-icu-${{ env.BCD_TAG }}
+          path: |
+            bcd/build/icu-win/out
+            bcd/.nexplay-cache/keys-icu.json
+      - name: Restore part wine-pe
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          key: nexplay-part-wine-pe-${{ env.BCD_TAG }}
+          path: |
+            bcd/wine/build-arm64ec
+            bcd/wine/build-aarch64
+            bcd/wine/build-i386
+            bcd/.nexplay-cache/keys-wine-pe.json
+      - name: Restore part base
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          key: nexplay-part-base-${{ env.BCD_TAG }}
+          path: |
+            bcd/toolchains/gnutls-ios
+            bcd/build/gnutls-ios/obj
+            bcd/build/gnutls-ios/src
+            bcd/toolchains/ffmpeg-ios
+            bcd/FEX/build-ios
+            bcd/.nexplay-cache/keys-base.json
 
       - name: Restore the compiler cache
         uses: actions/cache/restore@v4
@@ -310,6 +377,20 @@ jobs:
       - name: Build the Windows engine
         id: build
         run: bash nexplay/tools/windows/build_engine.sh
+
+      - name: Publish the engine
+        if: github.event.inputs.publish != 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash nexplay/tools/windows/publish_engine.sh
+
+      # The engine is out: test NexPlay with it at once, instead of when somebody looks.
+      - name: Build NexPlay with the new engine
+        if: github.event.inputs.then_build != '' && github.event.inputs.publish != 'false'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml -R "$GITHUB_REPOSITORY" --ref "${{ github.event.inputs.then_build }}" -f release=false
 
       - name: Compiler cache statistics
         if: always()
@@ -337,6 +418,11 @@ jobs:
             bcd/toolchains/ffmpeg-ios
             bcd/wine/build-native
             bcd/wine/build-arm64ec
+            bcd/wine/build-aarch64
+            bcd/wine/build-i386
+            bcd/build/dxc-win/out
+            bcd/build/dxc-win/out-ec
+            bcd/build/icu-win/out
             bcd/FEX/build-ios
             bcd/FEX/build-arm64ec
             bcd/FEX/build-wow64
@@ -347,12 +433,6 @@ jobs:
             bcd/build/gnutls-ios/obj
             bcd/build/gnutls-ios/src
             bcd/.nexplay-cache
-
-      - name: Publish the engine
-        if: github.event.inputs.publish != 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash nexplay/tools/windows/publish_engine.sh
 
       # Keep only this run's caches (GitHub keeps 10 GB per repository and drops the oldest when it's full).
       - name: Delete old caches
@@ -390,3 +470,27 @@ jobs:
           path: |
             bcd/engine.log
             bcd/.nexplay-ci-state.json
+
+  # GitHub drops a job that waited 15 minutes for a Mac. Ask again, for the other kind.
+  again:
+    needs: [prepare, runtime]
+    if: always() && needs.runtime.result == 'cancelled' && github.event.inputs.tries != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ask for the other kind of Mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC: ${{ github.event.inputs.mac }}
+          TRIES: ${{ github.event.inputs.tries || '12' }}
+        run: |
+          STEPS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" -q '[.jobs[]|select(.name=="runtime")|.steps|length]|add // 0')
+          if [ "$STEPS" != 0 ]; then echo "The build was stopped while it ran: not started again"; exit 0; fi
+          OTHER=$(tools/ci/other_mac_has_it.sh || true)
+          if [ -n "$OTHER" ]; then echo "::notice::Run $OTHER has a Mac"; exit 0; fi
+          if [ "$MAC" = macos-latest ]; then NEXT=macos-15; else NEXT=macos-latest; fi
+          gh workflow run build-windows-runtime.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f bcd_tag="${{ github.event.inputs.bcd_tag }}" -f publish="${{ github.event.inputs.publish }}" \
+            -f then_build="${{ github.event.inputs.then_build }}" -f mac="$NEXT" -f tries=$((TRIES - 1))
+          echo "::notice::No Mac was free; asked for $NEXT"

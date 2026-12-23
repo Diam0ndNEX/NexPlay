@@ -331,6 +331,11 @@ final class WindowsLaunchController: UIViewController {
         NexWindowsHost.sessionOnScreen = true
         #endif
         OrientationManager.lock(.auto)
+        // 11.1.2: asked for JIT first and then showed two restart questions on top of each other.
+        if WindowsEngine.ranThisLaunch {
+            failNeedsRestart("NexPlay can start one Windows game each time it opens.")
+            return
+        }
         // 7.12.0: the JIT sheet first when JIT is off (Settings > JIT & Performance > JIT for Games). Without it the
         // engine asks NexPlay's JIT itself when the game starts.
         let wantsJIT = UserDefaults.standard.object(forKey: SettingsKey.jitAutoForGames) as? Bool ?? true
@@ -380,13 +385,16 @@ final class WindowsLaunchController: UIViewController {
         if installer == nil, game.isGodotDesktop {
             arguments = GodotOnWindows.prepare(game: game, windowsPath: paths.windows, arguments: arguments)
         }
+        WindowsRunEnvironment.apply(game: game, windowsPath: paths.windows)
         guard NexWindowsHost.addGame(relativePath: paths.relative, title: game.name, arguments: arguments) else {
             fail("The Windows engine couldn't add this game to its library.", retry: true)
             return
         }
-        if installer == nil, game.windowsInfo == nil, let info = WindowsPE.inspect(program: program, in: Paths.folder(for: game)) {
+        if installer == nil, game.windowsInfo == nil || game.windowsInfo?.api == "GDI",
+           let info = WindowsPE.inspect(program: program, in: Paths.folder(for: game)) {
             store.mutate(game.id) { $0.windowsInfo = info }
         }
+        engineWindows.remember()
         let current = session ?? makeSession()
         loading.setStage("Loading game…")
         current.play(windowsPath: paths.windows)
@@ -396,6 +404,8 @@ final class WindowsLaunchController: UIViewController {
     }
 
     #if NEXPLAY_WINDOWS
+    private let engineWindows = WindowsEngineWindows()
+
     private func makeSession() -> NexWindowsSession {
         let made = NexWindowsSession { [weak self] event in
             self?.handle(event)
@@ -434,6 +444,7 @@ final class WindowsLaunchController: UIViewController {
             AppLog.log("windows: exit code \(wine_process_exit_code())")
             NexWindowsHost.dumpEngineLog("session ended")
             GodotOnWindows.sessionEnded(game)
+            engineWindows.hideNew()
             #endif
             finish()
         case .failed(let message):
@@ -895,6 +906,63 @@ enum GodotOnWindows {
         let extra = "--rendering-method gl_compatibility --rendering-driver opengl3"
         AppLog.log("windows: \(game.name): Godot \(version) on OpenGL (\(extra))")
         return current.isEmpty ? extra : current + " " + extra
+    }
+}
+#endif
+
+#if NEXPLAY_WINDOWS
+/// 11.1.1: the engine draws the game, its touch controls and its overlays in windows of their own, above NexPlay's. They
+/// stayed on top of the library after Quit Game (seen on the iPad). Everything that came after the start is hidden again.
+@MainActor
+final class WindowsEngineWindows {
+    private var before: Set<ObjectIdentifier> = []
+
+    private static var all: [UIWindow] {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+    }
+
+    func remember() {
+        before = Set(WindowsEngineWindows.all.map { ObjectIdentifier($0) })
+    }
+
+    /// Now and twice more: the program's last threads can still show a window while they end.
+    func hideNew() {
+        guard !before.isEmpty else { return }
+        hide()
+        for delay in [1.0, 4.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.hide() }
+        }
+    }
+
+    private func hide() {
+        guard LibraryModel.shared.current == nil else { return }
+        for window in WindowsEngineWindows.all where !before.contains(ObjectIdentifier(window)) && !window.isHidden {
+            let name = String(describing: type(of: window))
+            // iOS's own windows (keyboard, text selection) have private UI... classes; a plain UIWindow is the engine's.
+            if name.hasPrefix("UI") && name != "UIWindow" { continue }
+            if window.isKeyWindow { WindowsEngineWindows.all.first { before.contains(ObjectIdentifier($0)) }?.makeKey() }
+            window.isHidden = true
+            AppLog.log("windows: hid the engine's window \(name) after the game")
+        }
+    }
+}
+
+/// 11.1.1: Game Settings > Run Options > Environment for Windows games (it was shown but never reached them). The lines go
+/// into the engine's per-game file as env.KEY; the ones NexPlay wrote last time and the player took out are removed.
+enum WindowsRunEnvironment {
+    static func apply(game: Game, windowsPath: String) {
+        let profile = GameProfile(windowsPath: windowsPath)
+        let key = "windowsRunEnv.\(game.id.uuidString)"
+        let old = UserDefaults.standard.stringArray(forKey: key) ?? []
+        let pairs = game.runOptions?.environmentPairs ?? []
+        for name in old where !pairs.contains(where: { $0.0 == name }) { profile.set("env.\(name)", nil) }
+        for (name, value) in pairs { profile.set("env.\(name)", value) }
+        if pairs.isEmpty {
+            UserDefaults.standard.removeObject(forKey: key)
+        } else {
+            UserDefaults.standard.set(pairs.map { $0.0 }, forKey: key)
+            AppLog.log("windows: \(game.name): \(pairs.count) environment line(s) from Run Options")
+        }
     }
 }
 #endif

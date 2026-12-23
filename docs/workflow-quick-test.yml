@@ -131,6 +131,11 @@ jobs:
           retention-days: 7
 
       # Everything after this line only prepares the next run.
+      # The runtimes are in build/*-cache already; a second copy inside the app made the cache 1.3 GB.
+      - name: Slim
+        if: success()
+        run: rm -rf DerivedData/Build/Products/*/NexPlay.app/{GodotRuntimes,RenPyRuntimes,Ruffle,ruffle} DerivedData/Build/Products/*/*.dSYM
+
       - name: Save this compile
         if: success()
         uses: actions/cache/save@v4

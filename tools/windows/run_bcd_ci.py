@@ -91,24 +91,43 @@ def truthy(value):
 # Parts the "Build Windows runtime" workflow builds on their own runners at the same time (its `part` jobs), each
 # with only the BCD steps it needs. They are an accelerator only: when a part fails or is skipped, the main job's
 # full replay builds that piece itself (BCD's restore steps miss and its build steps run).
+# 12.0.0: the quick Mac parts share one Mac ("base"); what the main job did one after another (the DirectX compiler,
+# Wine's Windows side, ICU) is built on Linux at the same time.
+XCODE, BISON = "Select newest Xcode", "Install newer bison (macOS ships an ancient 2.3)"
+MINGW = ["Restore llvm-mingw", "Install ninja/meson and fetch llvm-mingw"]
 PARTS = {
-    "llvm": ["Select newest Xcode", "Restore LLVM 15.0.7 iOS build",
+    "llvm": [XCODE, "Restore LLVM 15.0.7 iOS build",
              "Build LLVM 15.0.7 for iOS (two-stage, per build/dxmt-ios/README.md)", "Verify LLVM iOS build",
              "Save LLVM 15.0.7 iOS build"],
-    "gnutls": ["Select newest Xcode", "Restore GnuTLS iOS stack", "Build GnuTLS stack for iOS",
-               "Verify GnuTLS iOS headers and libs", "Save GnuTLS iOS stack"],
-    "ffmpeg": ["Select newest Xcode", "Restore FFmpeg iOS", "Build FFmpeg for iOS", "Save FFmpeg iOS"],
-    "opengl": ["Select newest Xcode", "Install newer bison (macOS ships an ancient 2.3)",
+    "opengl": [XCODE, BISON, "Install llvm (need lld/llvm-dlltool for aarch64-windows PE cross target)",
                "Restore OpenGL libraries (MoltenVK, Mesa OSMesa + Zink)", "Build MoltenVK for iOS",
-               "Build Mesa OSMesa + Zink for iOS", "Save OpenGL libraries"],
-    "wine-native": ["Select newest Xcode", "Install newer bison (macOS ships an ancient 2.3)", "Wine submodule revision",
-                    "Work around wine's uncommitted arm64ec_x64_export_iat.c", "Restore native wine tools",
-                    "Build native wine (for host-side tools: widl/wrc/wmc)", "Save native wine tools"],
-    "fex-ios": ["Select newest Xcode", "FEX submodule revision", "Restore FEX iOS build",
-                "Patch FEX IOS_RPM_GUARD for the system-allocator branch",
-                "Guard FEX diagnostic probes for the iOS static-lib target", "Build FEX for iOS",
-                "Verify FEX iOS archives", "Save FEX iOS build"],
+               "Build Mesa OSMesa + Zink for iOS", "Save OpenGL libraries",
+               "Restore KosmicKrisp (Mesa's Vulkan on Metal 4)", "Build KosmicKrisp for iOS", "Save KosmicKrisp",
+               "Restore patched MoltenVK (second Vulkan library)", "Build patched MoltenVK for iOS", "Save patched MoltenVK"],
+    "dxc": [XCODE] + MINGW + [
+        "Restore dxcompiler.dll (DirectX Shader Compiler, x86-64)",
+        "Build dxcompiler.dll and ship it as dxcompiler-optin.dll", "Save dxcompiler.dll",
+        "Restore native ARM64EC dxcompiler.dll", "Build native ARM64EC dxcompiler.dll and ship as dxcompiler-optin.dll",
+        "Save native ARM64EC dxcompiler.dll"],
+    "icu": [XCODE] + MINGW + [
+        "Restore ICU (icuuc.dll and icuin.dll, ARM64EC)", "Build ICU and ship it as icuuc-optin.dll and icuin-optin.dll",
+        "Save ICU (icuuc.dll and icuin.dll, ARM64EC)"],
+    # Wine 12's configure stops without a PE compiler (Homebrew's llvm) on a Mac.
+    "wine-pe": [XCODE, BISON, "Install llvm (need lld/llvm-dlltool for aarch64-windows PE cross target)", "Wine submodule revision", "Work around wine's uncommitted arm64ec_x64_export_iat.c",
+                "Restore native wine tools",
+                "Build native wine (for host-side tools: widl/wrc/wmc)|"
+                "Build native wine (for host-side tools: widl/wrc/wmc and nls)", "Save native wine tools",
+                "Diagnose native wine tools build"] + MINGW + [
+                "Wine 12 PE build key", "Restore Wine 12 PE build trees",
+                "Build Wine 12 PE modules and profiles (arm64ec, aarch64, i386)", "Save Wine 12 PE build trees"],
+    "base": [XCODE, "Restore GnuTLS iOS stack", "Build GnuTLS stack for iOS", "Verify GnuTLS iOS headers and libs",
+             "Save GnuTLS iOS stack", "Restore FFmpeg iOS", "Build FFmpeg for iOS", "Save FFmpeg iOS",
+             "FEX submodule revision", "Restore FEX iOS build", "Patch FEX IOS_RPM_GUARD for the system-allocator branch",
+             "Guard FEX diagnostic probes for the iOS static-lib target", "Build FEX for iOS",
+             "Verify FEX iOS archives", "Save FEX iOS build"],
 }
+# dxc, icu and wine-pe make Windows files with llvm-mingw: they run on Linux (linux_setup.sh), without these Mac steps.
+MAC_ONLY = {XCODE, BISON, "Install llvm (need lld/llvm-dlltool for aarch64-windows PE cross target)"} | set(MINGW)
 
 
 class Runner:
@@ -447,12 +466,16 @@ class Runner:
 
     def execute(self, until=None, only=None):
         steps = self.job.get("steps") or []
+        failures = []
+        skip = [n for n in os.environ.get("NEXPLAY_SKIP_STEPS", "").split("|") if n]
         for number, step in enumerate(steps):
             name = step.get("name") or step.get("uses") or ("step %d" % number)
             if until and name == until:
                 print("== stopping before: %s" % name)
                 break
             if only and name not in only:
+                continue
+            if any(name.startswith(n) for n in skip):
                 continue
             sid = step.get("id") or ("_step%d" % number)
             env = self.env(step.get("env"))
@@ -482,12 +505,18 @@ class Runner:
                         print("::warning::%s failed (exit %d); BCD lets the build go on" % (name, rc))
                     else:
                         print("::error::%s failed (exit %d)" % (name, rc))
-                        self.state["failed"] = True
+                        # 2026-12-23: Macs are scarce, so go on and show every error of this build at once.
+                        if os.environ.get("NEXPLAY_KEEP_GOING"):
+                            failures.append(name)
+                        else:
+                            self.state["failed"] = True
             finally:
                 print("(%.0f s)" % (time.time() - started))
                 print("::endgroup::")
                 self.save_state()
-        return 1 if self.state["failed"] else 0
+        if failures:
+            print("::error::%d step(s) failed: %s" % (len(failures), "; ".join(failures)))
+        return 1 if self.state["failed"] or failures else 0
 
 
 def main():
@@ -507,11 +536,12 @@ def main():
     only = args.only
     if args.part:
         names = [s.get("name") for s in (runner.job.get("steps") or [])]
-        missing = [n for n in PARTS[args.part] if n not in names]
-        if missing:
-            print("::warning::part %s: BCD has no step %s; the main job builds it" % (args.part, missing))
-            sys.exit(1)
-        only = PARTS[args.part]
+        # "a|b": the step was renamed between BCD versions (0.1.721 | 0.1.1023); take the one this version has.
+        wanted = [next((x for x in n.split("|") if x in names), n) for n in PARTS[args.part]]
+        missing = [n for n in wanted if n not in names]
+        if missing:   # an older or newer BCD: the main job builds what these steps would have made
+            print("::warning::part %s: this BCD has no step %s" % (args.part, missing))
+        only = [n for n in wanted if n in names and not (sys.platform == "linux" and n in MAC_ONLY)]
     sys.exit(runner.execute(until=args.until, only=only))
 
 
