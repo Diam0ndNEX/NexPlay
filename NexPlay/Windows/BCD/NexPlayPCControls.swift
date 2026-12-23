@@ -373,6 +373,10 @@ enum NexWindowsPadInput {
                 defaults.removeObject(forKey: hidKey)
                 if !model.visible { model.visible = true }
             }
+            // 12.0.1: controls NexPlay turned on get a layout; an overlay the player emptied stays empty.
+            if NexWindowsHost.touchIsAutomatic, model.visible {
+                ControlPresetsModel.shared.applyGameDefault(steam: false, reason: "nexplay")
+            }
         }
     }
 }

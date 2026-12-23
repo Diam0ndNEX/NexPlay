@@ -383,8 +383,12 @@ final class WindowsLaunchController: UIViewController {
         }
         let paths = WindowsLibraryLink.paths(for: game, program: program)
         var arguments = game.runOptions.map { $0.argumentList.joined(separator: " ") }
-        if installer == nil, game.isGodotDesktop {
-            arguments = GodotOnWindows.prepare(game: game, windowsPath: paths.windows, arguments: arguments)
+        if installer == nil {
+            if game.isGodotDesktop {
+                arguments = GodotOnWindows.prepare(game: game, windowsPath: paths.windows, arguments: arguments)
+            } else {
+                WindowsOpenGL.prepare(game: game, program: program, windowsPath: paths.windows)
+            }
         }
         WindowsRunEnvironment.apply(game: game, windowsPath: paths.windows)
         guard NexWindowsHost.addGame(relativePath: paths.relative, title: game.name, arguments: arguments) else {
@@ -444,7 +448,7 @@ final class WindowsLaunchController: UIViewController {
             #if NEXPLAY_WINDOWS
             AppLog.log("windows: exit code \(wine_process_exit_code())")
             NexWindowsHost.dumpEngineLog("session ended")
-            GodotOnWindows.sessionEnded(game)
+            WindowsOpenGL.sessionEnded(game)
             engineWindows.hideNew()
             #endif
             finish()
@@ -838,11 +842,10 @@ final class WindowsLaunchController: UIViewController {
 }
 
 #if NEXPLAY_WINDOWS
-/// 8.7.9: a desktop Godot game started with its Windows .exe (the web runtime only shows a frozen scene for some games,
-/// e.g. Project Kat). BCD gives a game no OpenGL and no Vulkan by default, so Godot stops with "your video card driver
-/// does not support OpenGL 3.3". This turns on BCD's desktop OpenGL (gl-backend = zink, Mesa on Metal) for the game and,
-/// for Godot 4, starts it on the OpenGL compatibility renderer (Vulkan first otherwise). Lines the owner set win.
-enum GodotOnWindows {
+/// 12.0.1: the engine's OpenGL driver (gl-backend = zink, Mesa on Metal), turned on by itself for games that need it.
+/// It is off until a game asks (BCDOpenGL.swift), and nothing asked except Godot games: Otto Matic stopped with "Couldn't
+/// create SDL window" on the owner's iPad and runs at 60 frames per second with it. Lines the owner set win.
+enum WindowsOpenGL {
     private static func triedKey(_ game: Game) -> String { "godotGLTried.\(game.id.uuidString)" }
 
     /// 8.7.15: the session ended (the game quit or exited by itself): NexPlay didn't close, so the crash guard is cleared.
@@ -850,6 +853,42 @@ enum GodotOnWindows {
         UserDefaults.standard.removeObject(forKey: triedKey(game))
     }
 
+    static func prepare(game: Game, program: String, windowsPath: String) {
+        guard let reason = WindowsPE.openGLReason(program: program, in: Paths.folder(for: game)) else { return }
+        _ = turnOn(game: game, profile: GameProfile(windowsPath: windowsPath), reason: reason)
+    }
+
+    /// False when the last start with OpenGL closed NexPlay: this start goes without it.
+    static func turnOn(game: Game, profile: GameProfile, reason: String) -> Bool {
+        let defaults = UserDefaults.standard
+        let tried = triedKey(game)
+        let weSet = "godotGLWeSet.\(game.id.uuidString)"
+        // 8.7.10: NexPlay closed within seconds of a start with these settings (Project Kat, twice). The flag is set at each
+        // start and cleared after 30 s of running or when the session ends; still set at the next start = NexPlay closed.
+        if defaults.bool(forKey: tried) {
+            if defaults.bool(forKey: weSet), BCDOpenGL.word(profile.get(BCDOpenGL.key)) == BCDOpenGL.desktop {
+                profile.set(BCDOpenGL.key, nil)
+            }
+            defaults.set(false, forKey: weSet)
+            AppLog.log("windows: \(game.name): the last start with OpenGL closed NexPlay; starting without the OpenGL settings")
+            return false
+        }
+        defaults.set(true, forKey: tried)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { defaults.removeObject(forKey: tried) }
+        if profile.get(BCDOpenGL.key) == nil {
+            profile.set(BCDOpenGL.key, BCDOpenGL.desktop)
+            defaults.set(true, forKey: weSet)
+            AppLog.log("windows: \(game.name): OpenGL on (\(reason); \(BCDOpenGL.key) = \(BCDOpenGL.desktop))")
+        }
+        return true
+    }
+}
+
+/// 8.7.9: a desktop Godot game started with its Windows .exe (the web runtime only shows a frozen scene for some games,
+/// e.g. Project Kat). BCD gives a game no OpenGL and no Vulkan by default, so Godot stops with "your video card driver
+/// does not support OpenGL 3.3". This turns on BCD's desktop OpenGL (gl-backend = zink, Mesa on Metal) for the game and,
+/// for Godot 4, starts it on the OpenGL compatibility renderer (Vulkan first otherwise). Lines the owner set win.
+enum GodotOnWindows {
     /// A folder named "Mono" up to three levels down (Godot Mono exports keep data_<name>/Mono).
     private static func hasMonoFolder(_ root: URL) -> Bool {
         guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey],
@@ -865,7 +904,6 @@ enum GodotOnWindows {
 
     static func prepare(game: Game, windowsPath: String, arguments: String?) -> String? {
         let profile = GameProfile(windowsPath: windowsPath)
-        let defaults = UserDefaults.standard
         // 8.7.15: Godot Mono (C#) games: Mono aborts while the game loads ("Assertion ... mini-trampolines.c:771, condition
         // mono_thread_is_gc_unsafe_mode", exit code 3; Paper Lily and Project Kat), with JIT and with the interpreter. That
         // check fails when Mono's thread-state bookkeeping (hybrid suspend) sees a thread in its "safe" state calling
@@ -879,27 +917,7 @@ enum GodotOnWindows {
                 AppLog.log("windows: \(game.name): Godot Mono game, env.MONO_THREADS_SUSPEND = preemptive")
             }
         }
-        let tried = triedKey(game)
-        let weSet = "godotGLWeSet.\(game.id.uuidString)"
-        // 8.7.10: NexPlay closed within seconds of a start with these settings (Project Kat, twice). The flag below is
-        // set at each start and cleared after 30 s of running or when the session ends (8.7.15: a game that exits by
-        // itself before 30 s didn't crash NexPlay); still set at the next start = the last one closed NexPlay, so this
-        // game starts without the OpenGL line we wrote.
-        if defaults.bool(forKey: tried) {
-            if defaults.bool(forKey: weSet), BCDOpenGL.word(profile.get(BCDOpenGL.key)) == BCDOpenGL.desktop {
-                profile.set(BCDOpenGL.key, nil)
-            }
-            defaults.set(false, forKey: weSet)
-            AppLog.log("windows: \(game.name): the last start with OpenGL closed NexPlay; starting without the OpenGL settings")
-            return arguments
-        }
-        defaults.set(true, forKey: tried)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { defaults.removeObject(forKey: tried) }
-        if profile.get(BCDOpenGL.key) == nil {
-            profile.set(BCDOpenGL.key, BCDOpenGL.desktop)
-            defaults.set(true, forKey: weSet)
-            AppLog.log("windows: \(game.name): Godot game, OpenGL on (\(BCDOpenGL.key) = \(BCDOpenGL.desktop))")
-        }
+        guard WindowsOpenGL.turnOn(game: game, profile: profile, reason: "Godot game") else { return arguments }
         let pack = Paths.folder(for: game).appendingPathComponent(game.entry)
         guard let version = GodotRuntime.packVersion(pack), version.major >= 4 else { return arguments }
         let current = arguments ?? ""

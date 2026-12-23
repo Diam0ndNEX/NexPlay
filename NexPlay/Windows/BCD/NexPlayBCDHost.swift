@@ -8,6 +8,7 @@
 // Madeira by Will Faust and Connor Gow). Includes work from BCD by thebcd69 (https://github.com/thebcd69/bcd-games).
 import Combine
 import Foundation
+import GameController
 import SwiftUI
 import UIKit
 
@@ -112,8 +113,28 @@ enum NexWindowsHost {
         entry.title = title
         entry.relativePath = relativePath
         if let arguments { entry.arguments = arguments }
+        entry.touchControls = touchAtStart(entry.touchControls, path: key)
         model.save(entry)
         return model.entries.contains(where: { $0.relativePath.lowercased() == key })
+    }
+
+    /// This start shows the touch controls because NexPlay chose so, not the player.
+    private(set) static var touchIsAutomatic = false
+
+    /// 12.0.1: BCD starts every game without touch controls until they are turned on in its menu, so a first start on an
+    /// iPad or iPhone had no way to press a key. NexPlay shows them unless a controller or (with "Hide Controls With
+    /// Keyboard") a keyboard is connected. A player's own choice stays: it differs from what NexPlay chose last.
+    private static func touchAtStart(_ now: Bool, path: String) -> Bool {
+        let store = "nexWindowsTouchAuto"
+        var chosen = UserDefaults.standard.dictionary(forKey: store) as? [String: Bool] ?? [:]
+        touchIsAutomatic = now == (chosen[path] ?? false)
+        guard touchIsAutomatic else { return now }
+        let hidesWithKeyboard = UserDefaults.standard.object(forKey: SettingsKey.hidePadWithKeyboard) as? Bool ?? true
+        let wanted = GCController.controllers().isEmpty && !(hidesWithKeyboard && GCKeyboard.coalesced != nil)
+        chosen[path] = wanted
+        UserDefaults.standard.set(chosen, forKey: store)
+        AppLog.log("windows: touch controls \(wanted ? "on" : "off (controller or keyboard connected)")")
+        return wanted
     }
 
     /// Turns JIT on with NexPlay's JIT (the only one in the app). `completion` gets the result and a message.

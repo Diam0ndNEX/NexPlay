@@ -330,7 +330,9 @@ final class TestLink: ObservableObject {
         case "hierarchy": picture = drawn(bounds) { for window in windows { window.drawHierarchy(in: window.frame, afterScreenUpdates: false) } }
         default:
             let layers = drawn(bounds) { drawLayers(windows) }
-            picture = way.isEmpty && isBlack(layers) ? (systemPicture() ?? layers) : layers
+            let system = way.isEmpty && isBlack(layers) ? systemPicture() : nil
+            // 12.0.1: a dialog on an empty screen is nearly black too; the system's picture only wins when it shows more.
+            picture = system.map { isBlack($0) ? layers : $0 } ?? layers
         }
         return picture?.jpegData(compressionQuality: 0.7)
     }

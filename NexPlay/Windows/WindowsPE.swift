@@ -136,6 +136,64 @@ enum WindowsPE {
         return WindowsInfo(bits: main.bits, api: api(imports), dotNet: dotNet, engine: engine(names: names, folder: folder))
     }
 
+    /// 12.0.1: why this program needs the engine's OpenGL driver, or nil. The engine gives a game no OpenGL unless asked,
+    /// and such a game then stops with "couldn't create window". A game that can use Direct3D doesn't need it.
+    static func openGLReason(program: String, in root: URL) -> String? {
+        let exe = root.appendingPathComponent(program)
+        guard let main = read(exe) else { return nil }
+        let folder = exe.deletingLastPathComponent()
+        let local = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        var byName: [String: String] = [:]
+        for name in local { byName[name.lowercased()] = name }
+        var imports = Set(main.imports)
+        var texts = [exe]
+        for dll in main.imports {
+            guard let name = byName[dll] else { continue }
+            let url = folder.appendingPathComponent(name)
+            if let sub = read(url) { imports.formUnion(sub.imports) }
+            if !isLibrary(dll) { texts.append(url) }
+        }
+        let names = Set(byName.keys)
+        // The text is only read when the import table leaves the question open.
+        guard openGLReason(imports: imports, names: names, engine: engine(names: names, folder: folder), words: ["SDL_GL_CreateContext"]) != nil else { return nil }
+        var words: Set<String> = []
+        for url in texts { words.formUnion(mentions(glWords, in: url)) }
+        return openGLReason(imports: imports, names: names, engine: engine(names: names, folder: folder), words: words)
+    }
+
+    static let glWords: Set<String> = ["SDL_GL_CreateContext", "SDL_CreateRenderer", "D3D11CreateDevice", "Direct3DCreate9", "SDL_RENDER_DRIVER"]
+
+    /// The rule on its own (tools/tests/logic). `words` = which of `glWords` the program's text holds.
+    static func openGLReason(imports: Set<String>, names: Set<String>, engine: String?, words: Set<String>) -> String? {
+        // These choose Direct3D by themselves although their programs import opengl32.dll.
+        if let engine, ["Unity", "Unreal", "GameMaker"].contains(engine) { return nil }
+        if names.contains("love.dll") { return "LÖVE" }
+        let direct3D: Set<String> = ["d3d12.dll", "d3d11.dll", "dxgi.dll", "d3d10.dll", "d3d10_1.dll", "d3d9.dll", "vulkan-1.dll"]
+        if !imports.isDisjoint(with: direct3D) { return nil }
+        let linked = ["opengl32.dll", "glfw3.dll", "glew32.dll", "freeglut.dll", "glut32.dll"].first(where: { imports.contains($0) })
+        if let linked {
+            // Both are named: Direct3D is the usual first choice, unless the names come from an SDL built into the program.
+            let both = words.contains("D3D11CreateDevice") || words.contains("Direct3DCreate9")
+            if !both || words.contains("SDL_RENDER_DRIVER") || words.contains("SDL_GL_CreateContext") { return linked }
+            return nil
+        }
+        if imports.contains("sdl2.dll") || imports.contains("sdl3.dll") {
+            if words.contains("SDL_GL_CreateContext") && !words.contains("SDL_CreateRenderer") { return "SDL with OpenGL" }
+        }
+        return nil
+    }
+
+    private static func isLibrary(_ dll: String) -> Bool {
+        ["sdl2", "sdl3", "glfw", "glew", "freeglut", "glut32", "msvc", "vcruntime", "ucrt", "api-ms"].contains(where: { dll.hasPrefix($0) })
+    }
+
+    /// Which of the words the file's text holds. Files over 200 MB count as holding none.
+    private static func mentions(_ words: Set<String>, in url: URL) -> Set<String> {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        guard size > 0, size < 200 << 20, let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return [] }
+        return words.filter { data.range(of: Data($0.utf8)) != nil }
+    }
+
     private static func api(_ imports: Set<String>) -> String {
         if imports.contains("d3d12.dll") { return "Direct3D 12" }
         if imports.contains("d3d11.dll") || imports.contains("dxgi.dll") { return "Direct3D 11" }

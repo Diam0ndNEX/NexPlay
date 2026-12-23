@@ -194,5 +194,12 @@ check([[], ["zz"], ["left:0"], ["left:99999"], ["ü"], ["f13"], ["a:1:2"]].allSa
 check(LinkRequest.same("ab", "ab") && !LinkRequest.same("ab", "ac") && !LinkRequest.same("", ""), "keys compared")
 check(LinkRequest.isEnvironmentName("MADEIRA_D3D9_X64") && !LinkRequest.isEnvironmentName("A B") && !LinkRequest.isEnvironmentName(""), "environment names")
 
+// 12.0.1: which Windows games get the engine's OpenGL driver.
+func gl(_ imports: Set<String>, _ words: Set<String> = [], names: Set<String> = [], engine: String? = nil) -> String? { WindowsPE.openGLReason(imports: imports, names: names, engine: engine, words: words) }
+check(gl(["opengl32.dll", "sdl2.dll"], ["SDL_GL_CreateContext"]) == "opengl32.dll" && gl(["sdl2.dll"], ["SDL_GL_CreateContext"]) != nil && gl(["glfw3.dll"]) != nil && gl([], names: ["love.dll"]) == "LÖVE", "OpenGL games")
+check(gl(["sdl2.dll"], ["SDL_CreateRenderer"]) == nil && gl(["sdl2.dll"], ["SDL_GL_CreateContext", "SDL_CreateRenderer"]) == nil && gl(["sdl2.dll"]) == nil, "SDL's own renderer")
+check(gl(["opengl32.dll"], engine: "Unity") == nil && gl(["opengl32.dll", "d3d9.dll"]) == nil && gl(["opengl32.dll"], ["Direct3DCreate9"]) == nil && gl(["gdi32.dll"]) == nil, "Direct3D games")
+check(gl(["opengl32.dll"], ["Direct3DCreate9", "D3D11CreateDevice", "SDL_RENDER_DRIVER"]) == "opengl32.dll", "SDL built into the program")
+
 print("\(passed) checks passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
