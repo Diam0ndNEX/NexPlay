@@ -882,25 +882,8 @@ struct GamePanelView: View {
     }
 
     /// 11.0.0 (ScreenEffects.swift).
-    @ViewBuilder private var effectsSection: some View {
-        NexMenuSection("Screen Effects") {
-            NexMenuChipsRow(title: "Effect", detail: "Drawn over the game; it costs the game no speed", symbol: "tv",
-                            choices: ScreenEffect.allCases.map { NexMenuChoice(value: $0.rawValue, title: $0.title) },
-                            selected: model.options.effect) { value in
-                model.previewEffects { $0.effect = value }
-                model.commitEffects()
-            }
-            if !model.options.effect.isEmpty {
-                effectSlider("Strength", symbol: "circle.lefthalf.filled", value: model.options.effectStrength) { value in model.previewEffects { $0.effectStrength = value } }
-            }
-            effectSlider("Warm Colours", symbol: "sunset.fill", value: model.options.warmth) { value in model.previewEffects { $0.warmth = value } }
-            effectSlider("Dim", symbol: "moon.fill", value: model.options.dimming) { value in model.previewEffects { $0.dimming = value } }
-        }
-    }
-
-    private func effectSlider(_ title: String, symbol: String, value: Double, change: @escaping (Double) -> Void) -> some View {
-        NexMenuSliderRow(title: title, symbol: symbol, value: value, range: 0...1, step: 0.05,
-                         text: value <= 0.001 ? "Off" : "\(Int((value * 100).rounded()))%", change: change, commit: { model.commitEffects() })
+    private var effectsSection: some View {
+        ScreenEffectsSection(options: model.options, preview: { edit in model.previewEffects(edit) }, commit: { model.commitEffects() })
     }
 
     /// 8.11.0: what Windows games have in BCD's menu (Picture: aspect and scaling, magnifier, filter, screen turn).

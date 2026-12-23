@@ -204,6 +204,8 @@ struct WindowsPanelView: View {
     var controls: Controls? = nil
     /// 8.3.1: BCD's in-game menu (engine builds, while a game runs).
     var bcd: BCDPart? = nil
+    /// 11.1.0: macros and screen effects.
+    var extras: EngineExtras? = nil
 
     @State private var copied = false
     @State private var styleChoice: ControlsStyle??
@@ -235,6 +237,7 @@ struct WindowsPanelView: View {
     ]
 
     private static let presetsPage = "nex.presets"
+    private static let macrosPage = "nex.macros"
 
     private var windowsLog: [String] {
         AppLog.shared.text.split(separator: "\n").filter { $0.contains("windows") || $0.contains("jit:") }.suffix(80).map(String.init)
@@ -245,6 +248,7 @@ struct WindowsPanelView: View {
     private var pageTitle: String? {
         guard let last = pages.last else { return nil }
         if last == Self.presetsPage { return "Layout Preset" }
+        if last == Self.macrosPage { return "Macros" }
         return bcd?.pageTitle(last) ?? "Windows"
     }
 
@@ -255,6 +259,9 @@ struct WindowsPanelView: View {
                       question: $question, close: onClose) {
             if pages.last == Self.presetsPage {
                 presetsPage
+            } else if pages.last == Self.macrosPage, let extras {
+                EngineExtrasMacros(extras: extras) { onClose() }
+                NexMenuNote(text: "Records the NexPlay Pad's buttons. PC Controls and game controllers go straight to Windows and aren't recorded.")
             } else if !pages.isEmpty, let bcd {
                 bcd.content(tab, $pages, $question)
             } else {
@@ -327,6 +334,7 @@ struct WindowsPanelView: View {
             }
         }
         if let bcd { bcd.content("display", $pages, $question) }
+        if let extras { EngineExtrasDisplay(extras: extras) }
     }
 
     @ViewBuilder private var controlsTab: some View {
@@ -345,6 +353,7 @@ struct WindowsPanelView: View {
                 }
                 NexMenuRow(title: "Layout Preset", detail: "Replaces the touch layout of the game's Controls Style",
                            symbol: "square.on.square", accessory: .chevron) { pages.append(Self.presetsPage) }
+                if extras != nil { EngineExtrasMacroRow { pages.append(Self.macrosPage) } }
             }
         }
         if let bcd {

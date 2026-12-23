@@ -85,12 +85,16 @@ struct NativePanelSetup {
     var quickSave: (() -> Void)?
     var saveState: (() -> Void)?
     var loadState: ((SaveStateInfo) -> Void)?
+    /// 11.1.0: macros and screen effects.
+    var extras: EngineExtras?
 }
 
 struct NativeGamePanel: View {
     let setup: NativePanelSetup
 
     @State private var tab = "game"
+    /// 11.1.0: "macros" while that page is open.
+    @State private var page: String?
     @State private var question: NexMenuQuestion?
     @State private var paused: Bool
     @State private var speed: Int
@@ -124,15 +128,25 @@ struct NativeGamePanel: View {
 
     var body: some View {
         NexInGameMenu(eyebrow: setup.game.engine.badge, title: setup.game.name, symbol: setup.game.engine.symbol,
-                      tint: setup.game.engine.accent, tabs: tabs, tab: $tab, question: $question, status: status,
-                      close: setup.close) {
-            switch tab {
-            case "display": displayTab
-            case "controls": controlsTab
-            case "tools": toolsTab
-            default: gameTab
+                      tint: setup.game.engine.accent, tabs: tabs, tab: $tab,
+                      pageTitle: page == nil ? nil : "Macros", back: page == nil ? nil : { page = nil },
+                      question: $question, status: status, close: setup.close) {
+            if page != nil, let extras = setup.extras {
+                EngineExtrasMacros(extras: extras) {
+                    // A macro needs a running game.
+                    if paused { setup.setPaused?(false) }
+                    setup.close()
+                }
+            } else {
+                switch tab {
+                case "display": displayTab
+                case "controls": controlsTab
+                case "tools": toolsTab
+                default: gameTab
+                }
             }
         }
+        .onChange(of: tab) { _, _ in page = nil }
         .sheet(isPresented: $showControllerMap) {
             ControllerMapView(gameID: setup.game.id, gameName: setup.game.name)
         }
@@ -305,6 +319,7 @@ struct NativeGamePanel: View {
                 }
             }
         }
+        if let extras = setup.extras { EngineExtrasDisplay(extras: extras) }
     }
 
     // MARK: Controls
@@ -326,6 +341,9 @@ struct NativeGamePanel: View {
                     status = "Controls reset"
                 }
             }
+        }
+        if setup.extras != nil {
+            NexMenuSection("Macros") { EngineExtrasMacroRow { page = "macros" } }
         }
         NexMenuSection("Layouts") {
             NexMenuRow(title: "What Each Button Does", detail: "The key behind every on-screen button",

@@ -464,7 +464,17 @@ final class WindowsLaunchController: UIViewController {
             pad.isHidden = true
         }
         if let panelButton { view.bringSubviewToFront(panelButton) }
+        extras.applyEffects()
     }
+
+    /// 11.1.0: macros and screen effects (EngineExtras.swift). Macros hear the NexPlay Pad; PC Controls and
+    /// controllers go straight into the Windows engine.
+    private lazy var extras = EngineExtras(game: game, name: "windows", surface: { [weak self] in self?.view },
+                                           below: { [weak self] in
+                                               guard let self else { return nil }
+                                               return self.pad.superview == nil ? self.panelButton : self.pad
+                                           },
+                                           press: { key, down in NexWindowsPadInput.key(key, down) })
 
     private func configurePad() {
         padReady = true
@@ -474,7 +484,10 @@ final class WindowsLaunchController: UIViewController {
         pad.frame = view.bounds
         pad.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         pad.setProfile(prefs.display(LayoutStore.load(for: game)))
-        pad.onKey = { key, down in NexWindowsPadInput.key(key, down) }
+        pad.onKey = { [weak self] key, down in
+            self?.extras.heard(key, down)
+            NexWindowsPadInput.key(key, down)
+        }
         pad.onAction = { [weak self] action, down in self?.padAction(action, down) }
         pad.onSave = { profile in LayoutStore.save(prefs.stored(profile), for: gameID) }
         pad.onReset = {
@@ -631,6 +644,7 @@ final class WindowsLaunchController: UIViewController {
             },
             onPreset: { [weak self] preset in self?.applyPreset(preset) }
         )
+        panel.extras = extras
         if let session, session.isRunning {
             let bridge = NexBCDMenuBridge()
             menuBridge = bridge
@@ -756,6 +770,7 @@ final class WindowsLaunchController: UIViewController {
             }
         }
         #if NEXPLAY_WINDOWS
+        extras.shutdown()
         pad.releaseAll()
         NexWindowsPadInput.releaseAll()
         #endif

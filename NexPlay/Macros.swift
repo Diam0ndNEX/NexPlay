@@ -3,7 +3,9 @@ import UIKit
 
 // 11.0.0: macros: record what the on-screen buttons, a controller and the PC keyboard press, play it back once or in a
 // loop (grinding, long menus, a combo). Everything goes through KeyRouter, so a macro presses exactly what the buttons
-// press. Web-view engines only: the other cores have their own input. Saved in Macros/<game id>.json.
+// press.
+// 11.1.0: every engine: XP/VX/Ace, 2000/2003 and Windows games use the same MacroRunner through EngineExtras.
+// Saved in Macros/<game id>.json.
 
 enum MacroStore {
     static let folder: URL = {
@@ -26,8 +28,16 @@ enum MacroStore {
     static func delete(_ id: UUID) { try? FileManager.default.removeItem(at: url(id)) }
 }
 
+/// Records and plays macros for one running game, whatever the engine: `press` sends a key into the game, `heard` is
+/// called for every key the player presses, `surface` is the view the red pill sits on.
 @MainActor
-final class MacroFeature: PlayerFeature {
+final class MacroRunner {
+    private let gameID: UUID
+    private let surface: () -> UIView?
+    private let press: (PadKey, Bool) -> Void
+    private let toast: (String) -> Void
+    private let log: (String) -> Void
+
     private var recorder: MacroRecorder?
     private var player: Task<Void, Never>?
     /// Keys the running macro holds down.
@@ -35,8 +45,13 @@ final class MacroFeature: PlayerFeature {
     private weak var pill: UIButton?
     private var observer: NSObjectProtocol?
 
-    override init(context: PlayerContext) {
-        super.init(context: context)
+    init(gameID: UUID, surface: @escaping () -> UIView?, press: @escaping (PadKey, Bool) -> Void,
+         toast: @escaping (String) -> Void, log: @escaping (String) -> Void) {
+        self.gameID = gameID
+        self.surface = surface
+        self.press = press
+        self.toast = toast
+        self.log = log
         observer = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.stop() }
         }
@@ -45,9 +60,8 @@ final class MacroFeature: PlayerFeature {
     var isRecording: Bool { recorder != nil }
     var isPlaying: Bool { player != nil }
 
-    override func shutdown() {
+    func shutdown() {
         recorder = nil
-        context.keyRouter?.onPress = nil
         stopPlaying()
         pill?.removeFromSuperview()
         if let observer { NotificationCenter.default.removeObserver(observer) }
@@ -57,34 +71,32 @@ final class MacroFeature: PlayerFeature {
     // MARK: Record
 
     func startRecording() {
-        guard let router = context.keyRouter else { return }
         stopPlaying()
         recorder = MacroRecorder()
-        router.onPress = { [weak self] key, down in
-            guard let self, self.recorder != nil else { return }
-            self.recorder?.add(keyCode: key.keyCode, down: down, time: CACurrentMediaTime())
-            if self.recorder?.isFull == true { self.stop() }
-        }
         showPill("Recording. Tap to stop", symbol: "record.circle", color: .systemRed)
-        context.gameLog.add("macro: recording")
+        log("macro: recording")
+    }
+
+    func heard(_ key: PadKey, _ down: Bool) {
+        guard recorder != nil else { return }
+        recorder?.add(keyCode: key.keyCode, down: down, time: CACurrentMediaTime())
+        if recorder?.isFull == true { stop() }
     }
 
     private func finishRecording() {
         guard var recording = recorder else { return }
         recorder = nil
-        context.keyRouter?.onPress = nil
         let steps = recording.finish(time: CACurrentMediaTime())
         guard !steps.isEmpty else {
-            context.toast("Nothing was pressed, so no macro was saved")
+            toast("Nothing was pressed, so no macro was saved")
             return
         }
-        let id = context.game().id
-        var list = MacroStore.load(id)
+        var list = MacroStore.load(gameID)
         let macro = GameMacro(name: "Macro \(list.count + 1)", steps: steps)
         list.append(macro)
-        MacroStore.save(list, for: id)
-        context.gameLog.add("macro: saved \(macro.name), \(macro.presses) presses, \(String(format: "%.1f", macro.duration)) s")
-        context.toast("\(macro.name) saved: \(macro.presses) presses")
+        MacroStore.save(list, for: gameID)
+        log("macro: saved \(macro.name), \(macro.presses) presses, \(String(format: "%.1f", macro.duration)) s")
+        toast("\(macro.name) saved: \(macro.presses) presses")
     }
 
     // MARK: Play
@@ -93,6 +105,7 @@ final class MacroFeature: PlayerFeature {
         stop()
         guard !macro.steps.isEmpty else { return }
         showPill(macro.loops ? "\(macro.name) repeats. Tap to stop" : "\(macro.name). Tap to stop", symbol: "stop.circle.fill", color: .systemIndigo)
+        log("macro: playing \(macro.name)")
         let speed = max(0.25, macro.speed)
         player = Task { @MainActor [weak self] in
             repeat {
@@ -101,25 +114,26 @@ final class MacroFeature: PlayerFeature {
                     let wait = step.at / speed - (CACurrentMediaTime() - begin)
                     if wait > 0.001 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
                     guard !Task.isCancelled, let self else { return }
-                    self.press(step.keyCode, step.down)
+                    self.send(step.keyCode, step.down)
                 }
                 // A breath between rounds, so a loop of one tap doesn't flood the game.
                 try? await Task.sleep(nanoseconds: 120_000_000)
             } while macro.loops && !Task.isCancelled
             guard !Task.isCancelled else { return }
+            self?.log("macro: finished \(macro.name)")
             self?.stopPlaying()
         }
     }
 
-    private func press(_ keyCode: Int, _ down: Bool) {
+    private func send(_ keyCode: Int, _ down: Bool) {
         if down { held.insert(keyCode) } else { held.remove(keyCode) }
-        context.keyRouter?.press(PadKey.fromKeyCode(keyCode), down)
+        press(PadKey.fromKeyCode(keyCode), down)
     }
 
     private func stopPlaying() {
         player?.cancel()
         player = nil
-        for keyCode in held { context.keyRouter?.press(PadKey.fromKeyCode(keyCode), false) }
+        for keyCode in held { press(PadKey.fromKeyCode(keyCode), false) }
         held = []
         if !isRecording { pill?.removeFromSuperview() }
     }
@@ -136,7 +150,7 @@ final class MacroFeature: PlayerFeature {
 
     private func showPill(_ text: String, symbol: String, color: UIColor) {
         pill?.removeFromSuperview()
-        guard let host = context.webView?.superview else { return }
+        guard let host = surface() else { return }
         var config = UIButton.Configuration.filled()
         config.title = text
         config.image = UIImage(systemName: symbol)
@@ -153,6 +167,36 @@ final class MacroFeature: PlayerFeature {
             button.topAnchor.constraint(equalTo: host.safeAreaLayoutGuide.topAnchor, constant: 8),
         ])
         pill = button
+    }
+}
+
+/// Web-view games: every press goes through KeyRouter.
+@MainActor
+final class MacroFeature: PlayerFeature {
+    private var runner: MacroRunner?
+
+    private func ready() -> MacroRunner {
+        if let runner { return runner }
+        let context = self.context
+        let made = MacroRunner(gameID: context.game().id, surface: { context.webView?.superview },
+                               press: { key, down in context.keyRouter?.press(key, down) },
+                               toast: { context.toast($0) }, log: { context.gameLog.add($0) })
+        runner = made
+        return made
+    }
+
+    func startRecording() {
+        let runner = ready()
+        context.keyRouter?.onPress = { [weak runner] key, down in runner?.heard(key, down) }
+        runner.startRecording()
+    }
+
+    func play(_ macro: GameMacro) { ready().play(macro) }
+
+    override func shutdown() {
+        context.keyRouter?.onPress = nil
+        runner?.shutdown()
+        runner = nil
     }
 }
 

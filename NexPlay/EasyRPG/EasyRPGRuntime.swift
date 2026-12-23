@@ -304,7 +304,7 @@ final class EasyRPGViewController: UIViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(controllerChanged),
                                                name: .GCControllerDidDisconnect, object: nil)
         let manager = PhysicalControllerManager(gameID: game.id)
-        manager.onKey = { [weak self] key, down in self?.press(key, down) }
+        manager.onKey = { [weak self] key, down in self?.pressed(key, down) }
         manager.onAction = { [weak self] action, down in self?.handleAction(action, down) }
         manager.start()
         controllers = manager
@@ -358,6 +358,7 @@ final class EasyRPGViewController: UIViewController {
     func shutdown() {
         guard !shutDown else { return }
         shutDown = true
+        extras.shutdown()
         loop.stop()
         displayLink?.invalidate()
         displayLink = nil
@@ -523,7 +524,7 @@ final class EasyRPGViewController: UIViewController {
         pad.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         NativePad.wire(pad, game: game) { [weak self] in self }
         pad.isHidden = !game.gamepad
-        pad.onKey = { [weak self] key, down in self?.press(key, down) }
+        pad.onKey = { [weak self] key, down in self?.pressed(key, down) }
         pad.onAction = { [weak self] action, down in self?.handleAction(action, down) }
         pad.onEditingChanged = { [weak self] editing in self?.editingChanged(editing) }
         view.addSubview(pad)
@@ -543,7 +544,18 @@ final class EasyRPGViewController: UIViewController {
             menuButton.widthAnchor.constraint(equalToConstant: 40),
             menuButton.heightAnchor.constraint(equalToConstant: 40),
         ])
+        extras.applyEffects()
         if game.statsOverlay == true { showHUD(true) }
+    }
+
+    /// 11.1.0: macros and screen effects (EngineExtras.swift).
+    private lazy var extras = EngineExtras(game: game, name: "easyrpg", surface: { [weak self] in self?.view },
+                                           below: { [weak self] in self?.pad },
+                                           press: { [weak self] key, down in self?.press(key, down) })
+
+    private func pressed(_ key: PadKey, _ down: Bool) {
+        extras.heard(key, down)
+        press(key, down)
     }
 
     /// A key from the touch controls or a controller, as EasyRPG's joypad: arrows and W/A/S/D move, Z/Enter/Space
@@ -581,13 +593,13 @@ final class EasyRPGViewController: UIViewController {
         case .gamePanel, .showKeyboard:
             if down { openPanel() }
         case .scrollUp:
-            press(.pageUp, down)
+            pressed(.pageUp, down)
         case .scrollDown:
-            press(.pageDown, down)
+            pressed(.pageDown, down)
         case .quickSave, .quickLoad, .mouseLeft, .mouseRight:
             if down { AppLog.log("easyrpg: \(action.title) is not available for RPG Maker 2000/2003 games") }
         default:
-            if let key = action.padKey { press(key, down) }
+            if let key = action.padKey { pressed(key, down) }
         }
     }
 
@@ -678,6 +690,7 @@ final class EasyRPGViewController: UIViewController {
             guard let self else { return }
             NativePad.resetLayout(self.pad, game: self.game)
         }
+        setup.extras = extras
         setup.exit = { [weak self] in self?.closePanel { self?.close() } }
         let controller = NexMenuHostingController(rootView: NativeGamePanel(setup: setup))
         panelController = controller
