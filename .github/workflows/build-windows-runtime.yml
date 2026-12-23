@@ -37,6 +37,10 @@ on:
         description: "Only build this part and keep it (llvm, opengl, base, dxc, icu, wine-pe), next to a running build"
         type: string
         default: ""
+      mac:
+        description: "Which Mac"
+        type: string
+        default: "macos-15"
       then_build:
         description: "Branch of NexPlay to test-build with the new engine (empty = none)"
         type: string
@@ -44,7 +48,7 @@ on:
 
 # One engine build at a time: two would overwrite each other's caches.
 concurrency:
-  group: windows-runtime-${{ github.event.inputs.only_part }}
+  group: windows-runtime-${{ github.event.inputs.only_part }}-${{ github.event.inputs.mac }}
 
 permissions:
   contents: write
@@ -92,6 +96,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
           ONLY: ${{ github.event.inputs.only_part }}
+          MAC: ${{ github.event.inputs.mac }}
         run: |
           KEYS=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100&key=nexplay-" --paginate --jq '.actions_caches[].key' || true)
           export KEYS
@@ -108,7 +113,7 @@ jobs:
           }
           done = any(key.startswith("nexplay-bcd-%s-ok-" % tag) for key in keys)
           parts = [] if done else [{"part": name, "paths": "\n".join(files) + "\n",
-                                         "os": "ubuntu-latest" if name in ("dxc", "icu", "wine-pe") else "macos-15"} for name, files in paths.items()
+                                         "os": "ubuntu-latest" if name in ("dxc", "icu", "wine-pe") else (os.environ.get("MAC") or "macos-15")} for name, files in paths.items()
                                    if "nexplay-part-%s-%s" % (name, tag) not in keys and os.environ.get("ONLY") in ("", None, name)]
           print("parts=" + json.dumps(parts))
           PY
@@ -222,7 +227,7 @@ jobs:
   runtime:
     needs: [prepare, part]
     if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.needed == 'true' && github.event.inputs.only_part == ''
-    runs-on: macos-15
+    runs-on: ${{ github.event.inputs.mac || 'macos-15' }}
     timeout-minutes: 360
     env:
       BCD_TAG: ${{ needs.prepare.outputs.tag }}
