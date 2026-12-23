@@ -49,7 +49,7 @@ enum LibraryTransfer {
 
     /// Settings that make sense on another device (no bookmarks, pairing state, or things already seen).
     static var settingKeys: [String] {
-        let all = SettingsKey.all + SettingsKey.playerKeys + SettingsKey.backgroundKeys + SettingsKey.audioKeys
+        let all = SettingsKey.all + SettingsKey.playerKeys + SettingsKey.padLookKeys + SettingsKey.backgroundKeys + SettingsKey.audioKeys
             + SettingsKey.powerKeys + SettingsKey.hudKeys + SettingsKey.controllerKeys + SettingsKey.keyboardKeys
             + SettingsKey.journalKeys + SettingsKey.homeKeys + SettingsKey.libraryViewKeys
             + [SettingsKey.colorProfile, SettingsKey.colorProfileSeed, SettingsKey.trophyDates]

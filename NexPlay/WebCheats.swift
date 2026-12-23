@@ -405,8 +405,8 @@ struct WebCheatView: View {
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
-                            .background(tab == item ? NexStyle.accent : Color.white.opacity(0.1), in: Capsule())
-                            .foregroundStyle(tab == item ? Color.white : Color.primary)
+                            .background(tab == item ? NexColor.accent : NexColor.dark(.surfaceRaised), in: Capsule())
+                            .foregroundStyle(tab == item ? Color.white : NexColor.dark(.text))
                         }
                         .buttonStyle(.plain)
                     }
@@ -459,22 +459,21 @@ struct WebCheatSourcesTab: View {
         if model.sources.isEmpty {
             VStack(spacing: 12) {
                 Spacer()
-                Image(systemName: model.hasMemory ? "memorychip" : "questionmark.folder").font(.largeTitle).foregroundStyle(.secondary)
-                Text(emptyText).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 24)
+                Image(systemName: model.hasMemory ? "memorychip" : "questionmark.folder").font(.largeTitle).foregroundStyle(NexColor.dark(.textSoft))
+                Text(emptyText).font(.subheadline).foregroundStyle(NexColor.dark(.textSoft)).multilineTextAlignment(.center).padding(.horizontal, 24)
                 Spacer()
             }
         } else {
-            List(model.sources) { source in
+            NexList { ForEach(model.sources) { source in
                 NavigationLink {
                     WebCheatRowsView(model: model, title: source.title, source: source.id, path: [])
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(source.title).font(.body.weight(.semibold))
-                        if let note = source.note { Text(note).font(.caption).foregroundStyle(.secondary) }
+                        if let note = source.note { Text(note).font(.caption).foregroundStyle(NexColor.dark(.textSoft)) }
                     }
                 }
-            }
-            .listStyle(.plain)
+            } }
         }
     }
 
@@ -531,13 +530,13 @@ struct WebCheatRowsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(NexColor.dark(.textSoft))
                 TextField("Search by name or value", text: $search)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
             .padding(10)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            .background(NexColor.dark(.surfaceRaised), in: RoundedRectangle(cornerRadius: 12))
             .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -547,7 +546,7 @@ struct WebCheatRowsView: View {
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
-                                .background(kind == item ? NexStyle.accent.opacity(0.85) : Color.white.opacity(0.08), in: Capsule())
+                                .background(kind == item ? NexColor.accent : NexColor.dark(.surfaceRaised), in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
@@ -565,13 +564,12 @@ struct WebCheatRowsView: View {
             }
             if shown.isEmpty {
                 Spacer()
-                Text(rows.isEmpty ? "Nothing here yet." : "Nothing matches.").font(.subheadline).foregroundStyle(.secondary)
+                Text(rows.isEmpty ? "Nothing here yet." : "Nothing matches.").font(.subheadline).foregroundStyle(NexColor.dark(.textSoft))
                 Spacer()
             } else {
-                List(shown) { row in
+                NexList { ForEach(shown) { row in
                     WebCheatRowView(model: model, row: row) { Task { await load() } }
-                }
-                .listStyle(.plain)
+                } }
                 .refreshable { await load() }
             }
         }
@@ -610,7 +608,7 @@ struct WebCheatRowView: View {
                     HStack(spacing: 10) {
                         title
                         Spacer(minLength: 8)
-                        Text(row.v).font(.caption).lineLimit(1).foregroundStyle(NexStyle.accent)
+                        Text(row.v).font(.caption).lineLimit(1).foregroundStyle(NexColor.accentSoft)
                     }
                 }
             } else {
@@ -640,7 +638,7 @@ struct WebCheatRowView: View {
                 Text(row.n).font(.body).lineLimit(2)
                 if row.l { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.orange) }
             }
-            Text(row.typeTitle).font(.caption2).foregroundStyle(.secondary)
+            Text(row.typeTitle).font(.caption2).foregroundStyle(NexColor.dark(.textSoft))
         }
     }
 
@@ -676,11 +674,11 @@ struct WebCheatRowView: View {
             }
         } else if row.e {
             Button { editing = true } label: {
-                Text(row.v.isEmpty ? "(empty)" : row.v).font(.callout).lineLimit(1).foregroundStyle(NexStyle.accent)
+                Text(row.v.isEmpty ? "(empty)" : row.v).font(.callout).lineLimit(1).foregroundStyle(NexColor.accentSoft)
             }
             .buttonStyle(.borderless)
         } else {
-            Text(row.v).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(row.v).font(.caption).foregroundStyle(NexColor.dark(.textSoft)).lineLimit(1)
         }
     }
 
@@ -732,10 +730,10 @@ struct WebCheatScanTab: View {
         VStack(spacing: 8) {
             if memory {
                 Text("\(model.memoryMB) MB of game memory. Scan for a number you see (gold, HP), change it in the game, scan again.")
-                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
+                    .font(.caption).foregroundStyle(NexColor.dark(.textSoft)).padding(.horizontal, 16)
             } else {
                 Text("Searches every value the game keeps in its scripts and saved data.")
-                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
+                    .font(.caption).foregroundStyle(NexColor.dark(.textSoft)).padding(.horizontal, 16)
             }
             HStack(spacing: 8) {
                 TextField(count == nil || mode.needsValue ? "Value" : "No value needed", text: $value)
@@ -743,7 +741,7 @@ struct WebCheatScanTab: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .padding(10)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                    .background(NexColor.dark(.surfaceRaised), in: RoundedRectangle(cornerRadius: 12))
                 if memory && count == nil {
                     Picker("Type", selection: $type) {
                         ForEach(Self.types, id: \.0) { item in Text(item.1).tag(item.0) }
@@ -783,19 +781,18 @@ struct WebCheatScanTab: View {
                     } label: { Text("New Scan") }
                     .buttonStyle(.bordered)
                 }
-                if let count { Text("\(count) found").font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
+                if let count { Text("\(count) found").font(.footnote.monospacedDigit()).foregroundStyle(NexColor.dark(.textSoft)) }
             }
             .disabled(model.busy)
             if rows.isEmpty {
                 Spacer()
-                Text(count == nil ? help : "No matches.").font(.footnote).foregroundStyle(.secondary)
+                Text(count == nil ? help : "No matches.").font(.footnote).foregroundStyle(NexColor.dark(.textSoft))
                     .multilineTextAlignment(.center).padding(.horizontal, 24)
                 Spacer()
             } else {
-                List(rows) { row in
+                NexList { ForEach(rows) { row in
                     WebCheatRowView(model: model, row: row) {}
-                }
-                .listStyle(.plain)
+                } }
             }
         }
         .padding(.top, 4)
@@ -829,13 +826,12 @@ struct WebCheatLockedTab: View {
             if model.locks.isEmpty {
                 Spacer()
                 Text("Nothing is locked. Use ⋯ › Lock Value on any number to freeze it.")
-                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 24)
+                    .font(.footnote).foregroundStyle(NexColor.dark(.textSoft)).multilineTextAlignment(.center).padding(.horizontal, 24)
                 Spacer()
             } else {
-                List(model.locks) { row in
+                NexList { ForEach(model.locks) { row in
                     WebCheatRowView(model: model, row: row) {}
-                }
-                .listStyle(.plain)
+                } }
                 Button(role: .destructive) { Task { await model.unlockAll() } } label: {
                     Label("Unlock All", systemImage: "lock.open")
                 }
@@ -851,7 +847,7 @@ struct WebCheatToolsTab: View {
     @ObservedObject var model: WebCheatModel
 
     var body: some View {
-        List {
+        NexList {
             if model.passageCount > 0 {
                 NavigationLink {
                     WebCheatPassagesView(model: model)
@@ -865,12 +861,11 @@ struct WebCheatToolsTab: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(tool.title).font(.body.weight(.semibold))
-                        Text(tool.detail).font(.caption).foregroundStyle(.secondary)
+                        Text(tool.detail).font(.caption).foregroundStyle(NexColor.dark(.textSoft))
                     }
                 }
             }
         }
-        .listStyle(.plain)
     }
 }
 
@@ -880,10 +875,9 @@ struct WebCheatPassagesView: View {
     @State private var search = ""
 
     var body: some View {
-        List(names.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }, id: \.self) { name in
+        NexList { ForEach(names.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }, id: \.self) { name in
             Button(name) { Task { await model.tool("goto", name) } }
-        }
-        .listStyle(.plain)
+        } }
         .searchable(text: $search)
         .navigationTitle("Go to Passage")
         .navigationBarTitleDisplayMode(.inline)
@@ -902,12 +896,12 @@ struct WebCheatValueSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.headline).lineLimit(2)
-            Text(note).font(.caption).foregroundStyle(.secondary)
+            Text(note).font(.caption).foregroundStyle(NexColor.dark(.textSoft))
             TextField("Value", text: $text)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .padding(10)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                .background(NexColor.dark(.surfaceRaised), in: RoundedRectangle(cornerRadius: 10))
             HStack {
                 Button("Cancel") { dismiss() }
                 Spacer()

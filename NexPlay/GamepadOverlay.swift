@@ -8,10 +8,6 @@ import UIKit
 // the code is NexPlay's own.
 
 enum PadStyle {
-    static let fill = UIColor(white: 0.1, alpha: 0.78)
-    static let border = UIColor(white: 1, alpha: 0.22)
-    static let knob = UIColor(red: 0.36, green: 0.25, blue: 0.6, alpha: 1)
-    static let knobRing = UIColor(red: 0.6, green: 0.48, blue: 0.9, alpha: 1)
     static let editYellow = UIColor(red: 0.98, green: 0.8, blue: 0.12, alpha: 1)
 
     static func color(_ raw: String?) -> UIColor? {
@@ -39,22 +35,25 @@ final class ControlView: UIView {
     }
 
     private let label = UILabel()
-    private let knob = UIView()
-    private let ticks = CAShapeLayer()
+    private let icon = UIImageView()
+    /// 11.1.0: the picture of the control (PadSkin.swift): plate, D-pad cross, stick, glow.
+    private let art = PadArtView()
     private let dash = CAShapeLayer()
     private let moveIcon = UIImageView()
-    private var arrows: [Int: UILabel] = [:]
     private var pressed = false
     private var activeDirections: Set<Int> = []
     private var trackedTouch: UITouch?
+    /// 11.1.0 Slide Between Buttons: the button this finger moved on to.
+    private weak var slid: ControlView?
+    /// Finds the button under a point of the overlay; nil when sliding is off.
+    var buttonAt: ((CGPoint) -> ControlView?)?
 
     init(item: ControlItem) {
         self.item = item
         super.init(frame: .zero)
         isMultipleTouchEnabled = false
-        layer.borderWidth = 1.5
-        layer.borderColor = PadStyle.border.cgColor
         isAccessibilityElement = true
+        addSubview(art)
 
         label.textColor = .white
         label.textAlignment = .center
@@ -62,31 +61,9 @@ final class ControlView: UIView {
         label.minimumScaleFactor = 0.4
         label.isUserInteractionEnabled = false
         addSubview(label)
-
-        ticks.strokeColor = UIColor(white: 1, alpha: 0.28).cgColor
-        ticks.lineWidth = 2
-        ticks.lineCap = .round
-        layer.addSublayer(ticks)
-
-        if item.action == .dpad {
-            let symbols: [(Int, String)] = [(38, "▲"), (40, "▼"), (37, "◀"), (39, "▶")]
-            for (code, symbol) in symbols {
-                let arrow = UILabel()
-                arrow.text = symbol
-                arrow.textColor = UIColor(white: 1, alpha: 0.6)
-                arrow.font = .systemFont(ofSize: 20)
-                arrow.textAlignment = .center
-                addSubview(arrow)
-                arrows[code] = arrow
-            }
-        }
-        if item.action == .joystick {
-            knob.backgroundColor = PadStyle.knob
-            knob.layer.borderColor = PadStyle.knobRing.cgColor
-            knob.layer.borderWidth = 3
-            knob.isUserInteractionEnabled = false
-            addSubview(knob)
-        }
+        icon.contentMode = .scaleAspectFit
+        icon.isUserInteractionEnabled = false
+        addSubview(icon)
 
         dash.fillColor = UIColor(red: 0.98, green: 0.8, blue: 0.12, alpha: 0.07).cgColor
         dash.strokeColor = PadStyle.editYellow.cgColor
@@ -108,16 +85,18 @@ final class ControlView: UIView {
 
     func apply(_ newItem: ControlItem) {
         item = newItem
-        label.text = item.action.isDirectional ? "" : item.displayLabel
-        accessibilityLabel = item.action.isDirectional ? item.action.title : item.displayLabel
+        let symbol = item.symbolName
+        label.text = item.action.isDirectional || symbol != nil ? "" : item.displayLabel
+        icon.image = symbol.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(weight: .bold)) }
+        accessibilityLabel = item.action.isDirectional || symbol != nil ? item.action.title : item.displayLabel
         alpha = CGFloat(item.opacity)
         isHidden = item.hidden
+        art.set(kind: item.action == .dpad ? .dpad : (item.action == .joystick ? .stick : .button), skin: PadSkin.current,
+                tint: PadStyle.color(item.color))
+        label.textColor = art.ink
+        icon.tintColor = art.ink
         updateLook()
         setNeedsLayout()
-    }
-
-    private var baseFill: UIColor {
-        PadStyle.color(item.color)?.withAlphaComponent(0.82) ?? PadStyle.fill
     }
 
     private func updateLook() {
@@ -125,50 +104,32 @@ final class ControlView: UIView {
         dash.isHidden = !editingFrame
         moveIcon.isHidden = !editingFrame
         label.alpha = editingFrame ? 0.45 : 1
-        knob.alpha = editingFrame ? 0.5 : 1
-        backgroundColor = pressed ? baseFill.withAlphaComponent(1).blended(with: .white, amount: 0.25) : baseFill
-        layer.borderColor = (isEditing && isSelected) ? UIColor.white.cgColor : PadStyle.border.cgColor
-        layer.borderWidth = (isEditing && isSelected) ? 2.5 : 1.5
+        icon.alpha = label.alpha
+        art.alpha = editingFrame ? 0.6 : 1
+        art.setPressed(pressed)
+        art.setSelected(isEditing && isSelected)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let side = bounds.width
-        layer.cornerRadius = side / 2
+        art.frame = bounds
         label.frame = bounds.insetBy(dx: side * 0.12, dy: side * 0.12)
         label.font = NexFont.ui(max(12, min(26, side * 0.3)))
+        icon.frame = bounds.insetBy(dx: side * 0.3, dy: side * 0.3)
         let c = CGPoint(x: bounds.midX, y: bounds.midY)
-        if item.action == .dpad {
-            let size: CGFloat = 36
-            let r = side / 2 - 26
-            arrows[38]?.frame = CGRect(x: c.x - size / 2, y: c.y - r - size / 2, width: size, height: size)
-            arrows[40]?.frame = CGRect(x: c.x - size / 2, y: c.y + r - size / 2, width: size, height: size)
-            arrows[37]?.frame = CGRect(x: c.x - r - size / 2, y: c.y - size / 2, width: size, height: size)
-            arrows[39]?.frame = CGRect(x: c.x + r - size / 2, y: c.y - size / 2, width: size, height: size)
-        }
-        if item.action == .joystick {
-            let path = UIBezierPath()
-            let outer = side / 2 - 8
-            let inner = outer - side * 0.1
-            for angle in [0.0, Double.pi / 2, Double.pi, Double.pi * 1.5] {
-                let dx = CGFloat(cos(angle)), dy = CGFloat(sin(angle))
-                path.move(to: CGPoint(x: c.x + dx * inner, y: c.y + dy * inner))
-                path.addLine(to: CGPoint(x: c.x + dx * outer, y: c.y + dy * outer))
-            }
-            ticks.path = path.cgPath
-            if trackedTouch == nil {
-                let k = side * 0.44
-                knob.frame = CGRect(x: c.x - k / 2, y: c.y - k / 2, width: k, height: k)
-                knob.layer.cornerRadius = k / 2
-            }
-        } else {
-            ticks.path = nil
-        }
+        if trackedTouch == nil { art.moveKnob(to: nil) }
         let inset: CGFloat = -6
         dash.frame = bounds
         dash.path = UIBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), cornerRadius: side * 0.28).cgPath
-        let icon = side * 0.36
-        moveIcon.frame = CGRect(x: c.x - icon / 2, y: c.y - icon / 2, width: icon, height: icon)
+        let mark = side * 0.36
+        moveIcon.frame = CGRect(x: c.x - mark / 2, y: c.y - mark / 2, width: mark, height: mark)
+    }
+
+    /// 11.1.0: small buttons take touches a little outside their picture (up to a 56-point square).
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let grow = isEditing || item.action.isDirectional ? 0 : min(12, max(0, (56 - bounds.width) / 2))
+        return bounds.insetBy(dx: -grow, dy: -grow).contains(point)
     }
 
     // MARK: - Play touches
@@ -197,7 +158,21 @@ final class ControlView: UIView {
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard !isEditing, let touch = trackedTouch, touches.contains(touch) else { return }
-        if item.action.isDirectional { updateDirections(touch.location(in: self)) }
+        if item.action.isDirectional {
+            updateDirections(touch.location(in: self))
+        } else if let buttonAt, let parent = superview {
+            slide(to: buttonAt(touch.location(in: parent)))
+        }
+    }
+
+    /// The thumb rolled off this button: it lets go, and the one under the thumb is pressed. Between two buttons the
+    /// last one stays down.
+    private func slide(to target: ControlView?) {
+        let current = slid ?? self
+        guard let target, target !== current, !target.isTracking || target === self else { return }
+        current.setPressed(false)
+        target.setPressed(true)
+        slid = target === self ? nil : target
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -211,6 +186,8 @@ final class ControlView: UIView {
 
     func release() {
         trackedTouch = nil
+        slid?.setPressed(false)
+        slid = nil
         if item.action.isDirectional {
             updateDirections(nil)
             UIView.animate(withDuration: 0.12) {
@@ -246,9 +223,9 @@ final class ControlView: UIView {
             let dy = p.y - bounds.midY
             let distance = hypot(dx, dy)
             if item.action == .joystick {
-                let limit = bounds.width / 2 - knob.bounds.width / 4
+                let limit = bounds.width * 0.36
                 let scale = distance > limit && distance > 0 ? limit / distance : 1
-                knob.center = CGPoint(x: bounds.midX + dx * scale, y: bounds.midY + dy * scale)
+                art.moveKnob(to: CGPoint(x: bounds.midX + dx * scale, y: bounds.midY + dy * scale))
             }
             if distance > bounds.width * 0.12 {
                 let angle = atan2(-dy, dx)
@@ -276,20 +253,7 @@ final class ControlView: UIView {
         for code in activeDirections.subtracting(want) { if let k = keys[code] { onKey?(k, false) } }
         for code in want.subtracting(activeDirections) { if let k = keys[code] { onKey?(k, true) } }
         activeDirections = want
-        for (code, arrow) in arrows {
-            arrow.textColor = UIColor(white: 1, alpha: want.contains(code) ? 1 : 0.6)
-        }
-    }
-}
-
-private extension UIColor {
-    func blended(with other: UIColor, amount: CGFloat) -> UIColor {
-        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
-        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
-        getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
-        other.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
-        return UIColor(red: r1 + (r2 - r1) * amount, green: g1 + (g2 - g1) * amount,
-                       blue: b1 + (b2 - b1) * amount, alpha: a1)
+        art.setDirections(want)
     }
 }
 
@@ -328,6 +292,11 @@ final class GamepadOverlayView: UIView {
     private var startProfile: LayoutProfile?
     private let addButton = UIButton(type: .system)
     private let resetButton = UIButton(type: .system)
+    /// 11.1.0
+    private let undoButton = UIButton(type: .system)
+    private let copyButton = UIButton(type: .system)
+    private let guides = CAShapeLayer()
+    private var undoStack: [LayoutProfile] = []
     private let deleteBadge = UIButton(type: .system)
     private let resizeGrip = UIButton(type: .system)
     private let hint = UILabel()
@@ -339,9 +308,12 @@ final class GamepadOverlayView: UIView {
         backgroundColor = .clear
         buildEditChrome()
         configureHaptics()
+        NotificationCenter.default.addObserver(self, selector: #selector(padLookChanged), name: PadSkin.changed, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func padLookChanged() { if !isEditing { skinChanged() } }
 
     func configureHaptics() {
         let defaults = UserDefaults.standard
@@ -363,6 +335,12 @@ final class GamepadOverlayView: UIView {
 
     private var area: CGRect { bounds.inset(by: safeAreaInsets) }
 
+    /// 11.1.0: a look picked in the in-game menu shows at once.
+    func skinChanged() {
+        shownLandscape = nil
+        setNeedsLayout()
+    }
+
     func setProfile(_ newProfile: LayoutProfile) {
         profile = newProfile
         shownLandscape = nil
@@ -383,6 +361,9 @@ final class GamepadOverlayView: UIView {
             control.onKey = { [weak self] key, down in self?.onKey?(key, down) }
             control.onAction = { [weak self] action, down in self?.onAction?(action, down) }
             control.onPress = { [weak self] in self?.haptic?.impactOccurred() }
+            if !isEditing && UserDefaults.standard.bool(forKey: SettingsKey.padSlide) {
+                control.buttonAt = { [weak self] point in self?.button(at: point) }
+            }
             control.isEditing = isEditing
             control.isSelected = item.id == selectedID
             if isEditing { addEditGestures(to: control) }
@@ -410,6 +391,11 @@ final class GamepadOverlayView: UIView {
             control.transform = transform
         }
         layoutEditChrome()
+    }
+
+    /// The visible plain button at a point (Slide Between Buttons).
+    private func button(at point: CGPoint) -> ControlView? {
+        views.values.first { !$0.isHidden && !$0.item.action.isDirectional && $0.frame.contains(point) }
     }
 
     func releaseAll() {
@@ -458,6 +444,16 @@ final class GamepadOverlayView: UIView {
         circle(resetButton, symbol: "arrow.counterclockwise", color: UIColor(red: 0.95, green: 0.55, blue: 0.2, alpha: 1), size: 56)
         resetButton.accessibilityLabel = "Reset layout"
         resetButton.addTarget(self, action: #selector(resetTapped), for: .touchUpInside)
+        circle(undoButton, symbol: "arrow.uturn.backward", color: UIColor(white: 0.24, alpha: 0.95), size: 56)
+        undoButton.accessibilityLabel = "Undo"
+        undoButton.addTarget(self, action: #selector(undoTapped), for: .touchUpInside)
+        circle(copyButton, symbol: "plus.square.on.square", color: UIColor(white: 0.24, alpha: 0.95), size: 56)
+        copyButton.accessibilityLabel = "Duplicate the selected control"
+        copyButton.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
+        guides.strokeColor = PadStyle.editYellow.withAlphaComponent(0.8).cgColor
+        guides.lineWidth = 1
+        guides.lineDashPattern = [4, 4]
+        layer.addSublayer(guides)
         circle(deleteBadge, symbol: "xmark", color: UIColor(red: 0.9, green: 0.22, blue: 0.24, alpha: 1), size: 30)
         deleteBadge.layer.borderColor = UIColor.white.cgColor
         deleteBadge.layer.borderWidth = 2
@@ -477,25 +473,33 @@ final class GamepadOverlayView: UIView {
         hint.isUserInteractionEnabled = false
         hint.text = "Drag to move · tap to select · tap again to edit"
 
-        [hint, addButton, resetButton, deleteBadge, resizeGrip].forEach { addSubview($0) }
+        [hint, addButton, resetButton, undoButton, copyButton, deleteBadge, resizeGrip].forEach { addSubview($0) }
         let tap = UITapGestureRecognizer(target: self, action: #selector(backgroundTapped(_:)))
         tap.cancelsTouchesInView = false
         addGestureRecognizer(tap)
     }
 
     private func bringEditChromeToFront() {
-        [hint, addButton, resetButton, deleteBadge, resizeGrip].forEach { bringSubviewToFront($0) }
+        [hint, addButton, resetButton, undoButton, copyButton, deleteBadge, resizeGrip].forEach { bringSubviewToFront($0) }
     }
 
     private func layoutEditChrome() {
         let rect = area
         let size: CGFloat = 56
-        let gap: CGFloat = 16
+        let gap: CGFloat = 12
         // 11.0.0: on a wide screen the control bar covers the top, so these sit at the bottom, between the pads.
         let wide = rect.width > rect.height
         let top = wide ? rect.maxY - size - 12 : rect.minY + 10
-        addButton.frame = CGRect(x: rect.midX - size - gap / 2, y: top, width: size, height: size)
-        resetButton.frame = CGRect(x: rect.midX + gap / 2, y: top, width: size, height: size)
+        let row = [undoButton, addButton, copyButton, resetButton]
+        let width = CGFloat(row.count) * size + CGFloat(row.count - 1) * gap
+        for (index, button) in row.enumerated() {
+            button.frame = CGRect(x: rect.midX - width / 2 + CGFloat(index) * (size + gap), y: top, width: size, height: size)
+        }
+        undoButton.isEnabled = !undoStack.isEmpty
+        undoButton.alpha = undoStack.isEmpty ? 0.4 : 1
+        copyButton.isEnabled = selectedID != nil
+        copyButton.alpha = selectedID == nil ? 0.4 : 1
+        guides.frame = bounds
         hint.frame = CGRect(x: rect.midX - 180, y: wide ? top - 38 : top + size + 6, width: 360, height: 32)
 
         if isEditing, let id = selectedID, let control = views[id] {
@@ -521,6 +525,9 @@ final class GamepadOverlayView: UIView {
         backgroundColor = UIColor(white: 0, alpha: 0.28)
         addButton.isHidden = false
         resetButton.isHidden = false
+        undoButton.isHidden = false
+        copyButton.isHidden = false
+        undoStack = []
         hint.isHidden = false
         addButton.menu = addMenu()
         rebuild()
@@ -535,6 +542,10 @@ final class GamepadOverlayView: UIView {
         backgroundColor = .clear
         addButton.isHidden = true
         resetButton.isHidden = true
+        undoButton.isHidden = true
+        copyButton.isHidden = true
+        guides.path = nil
+        undoStack = []
         deleteBadge.isHidden = true
         resizeGrip.isHidden = true
         hint.isHidden = true
@@ -560,6 +571,60 @@ final class GamepadOverlayView: UIView {
         profile.setItems(items, landscape: isLandscape)
         views[id]?.apply(items[index])
         setNeedsLayout()
+    }
+
+    /// Call before a change; a drag or a resize counts as one step.
+    private func remember() {
+        undoStack.append(profile)
+        if undoStack.count > 40 { undoStack.removeFirst() }
+    }
+
+    @objc private func undoTapped() {
+        guard let last = undoStack.popLast() else { return }
+        profile = last
+        selectedID = nil
+        rebuild()
+        setNeedsLayout()
+        addButton.menu = addMenu()
+        selection.selectionChanged()
+    }
+
+    @objc private func copyTapped() {
+        guard let id = selectedID, var item = currentItems.first(where: { $0.id == id }),
+              currentItems.count < LayoutProfile.maxControls else { return }
+        remember()
+        item.id = UUID()
+        item.x = item.x > 0.85 ? item.x - 0.08 : item.x + 0.08
+        var items = currentItems
+        items.append(item)
+        profile.setItems(items, landscape: isLandscape)
+        selectedID = item.id
+        rebuild()
+        setNeedsLayout()
+        addButton.menu = addMenu()
+        haptic?.impactOccurred()
+    }
+
+    /// While dragging: the control snaps to the middle of the screen and to the rows and columns of the others, and a line
+    /// shows what it lines up with.
+    private func snapped(_ point: CGPoint, id: UUID, in rect: CGRect) -> CGPoint {
+        let reach: CGFloat = 7
+        var result = point
+        let path = UIBezierPath()
+        let others = views.filter { $0.key != id && !$0.value.isHidden }.map { CGPoint(x: $0.value.frame.midX, y: $0.value.frame.midY) }
+        let columns = others.map(\.x) + [rect.midX], rows = others.map(\.y) + [rect.midY]
+        if let x = columns.min(by: { abs($0 - point.x) < abs($1 - point.x) }), abs(x - point.x) < reach {
+            result.x = x
+            path.move(to: CGPoint(x: x, y: rect.minY))
+            path.addLine(to: CGPoint(x: x, y: rect.maxY))
+        }
+        if let y = rows.min(by: { abs($0 - point.y) < abs($1 - point.y) }), abs(y - point.y) < reach {
+            result.y = y
+            path.move(to: CGPoint(x: rect.minX, y: y))
+            path.addLine(to: CGPoint(x: rect.maxX, y: y))
+        }
+        guides.path = path.isEmpty ? nil : path.cgPath
+        return result
     }
 
     private func select(_ id: UUID?) {
@@ -591,12 +656,13 @@ final class GamepadOverlayView: UIView {
         guard let item = currentItems.first(where: { $0.id == id }) else { return }
         onEditItem?(item) { [weak self] result in
             guard let self else { return }
+            self.remember()
             if let result {
                 self.change(id) { $0 = result }
                 self.views[id]?.removeFromSuperview()
                 self.rebuild()
             } else {
-                self.remove(id)
+                self.remove(id, keepUndo: false)
             }
             self.setNeedsLayout()
         }
@@ -605,17 +671,17 @@ final class GamepadOverlayView: UIView {
     @objc private func dragControl(_ gesture: UIPanGestureRecognizer) {
         guard let control = gesture.view as? ControlView else { return }
         let id = control.item.id
-        if gesture.state == .began { select(id) }
+        if gesture.state == .began {
+            remember()
+            select(id)
+        }
         let rect = area
         guard rect.width > 0, rect.height > 0 else { return }
-        let point = gesture.location(in: self)
+        let point = snapped(gesture.location(in: self), id: id, in: rect)
+        if gesture.state == .ended || gesture.state == .cancelled { guides.path = nil }
         let spot = PadPlacement.position(of: point, in: rect)
         var x = spot.x
         var y = spot.y
-        if gesture.state == .ended || gesture.state == .cancelled {
-            x = (x * 80).rounded() / 80
-            y = (y * 80).rounded() / 80
-        }
         x = min(max(x, 0), 1)
         y = min(max(y, 0), 1)
         change(id) { $0.x = x; $0.y = y }
@@ -623,7 +689,10 @@ final class GamepadOverlayView: UIView {
 
     @objc private func resizeDrag(_ gesture: UIPanGestureRecognizer) {
         guard let id = selectedID, let control = views[id] else { return }
-        if gesture.state == .began { resizeStart = control.item.size }
+        if gesture.state == .began {
+            remember()
+            resizeStart = control.item.size
+        }
         let point = gesture.location(in: self)
         let center = CGPoint(x: control.frame.midX, y: control.frame.midY)
         let distance = Double(max(abs(point.x - center.x), abs(point.y - center.y)))
@@ -636,7 +705,8 @@ final class GamepadOverlayView: UIView {
         remove(id)
     }
 
-    private func remove(_ id: UUID) {
+    private func remove(_ id: UUID, keepUndo: Bool = true) {
+        if keepUndo { remember() }
         var items = currentItems
         items.removeAll { $0.id == id }
         profile.setItems(items, landscape: isLandscape)
@@ -648,7 +718,9 @@ final class GamepadOverlayView: UIView {
 
     @objc private func resetTapped() {
         let reset = { [weak self] in
-            guard let self, let fresh = self.onReset?() else { return }
+            guard let self else { return }
+            self.remember()
+            guard let fresh = self.onReset?() else { return }
             self.profile = fresh
             self.selectedID = nil
             self.rebuild()
@@ -708,6 +780,7 @@ final class GamepadOverlayView: UIView {
     /// Edit mode: replaces both orientations with a preset (Done saves it, the reset arrow undoes it).
     private func usePreset(_ preset: LayoutPreset) {
         guard let fresh = onPreset?(preset) else { return }
+        remember()
         profile = fresh
         selectedID = nil
         rebuild()
@@ -727,6 +800,7 @@ final class GamepadOverlayView: UIView {
 
     private func add(_ action: ControlAction, keyCode: Int?, label: String?) {
         guard currentItems.count < LayoutProfile.maxControls else { return }
+        remember()
         let size: Double = action.isDirectional ? 150 : 62
         var item = ControlItem(action: action, keyCode: keyCode, x: 0.5, y: 0.5, size: size, label: label)
         if action == .key { item.color = ControlColor.red.rawValue }

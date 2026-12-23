@@ -39,6 +39,12 @@ enum CoverCache {
     /// Posted with the game's id when its cover changed, so cards on screen load it again.
     static let changed = Notification.Name("NexPlay.coverChanged")
 
+    /// 11.1.0: while a game runs its memory matters more: the pictures come back from the disk cache afterwards.
+    static func letGo() {
+        cache.removeAllObjects()
+        HeroCache.letGo()
+    }
+
     static func forget(_ game: Game) {
         cache.removeObject(forKey: game.id.uuidString as NSString)
         CoverDisk.forget(game.id)

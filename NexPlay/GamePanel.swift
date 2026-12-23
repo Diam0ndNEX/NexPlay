@@ -965,6 +965,7 @@ struct GamePanelView: View {
                        accessory: .chevron) { model.editControls() }
             NexMenuRow(title: "Layout Preset", detail: "Replaces the touch layout of the game's Controls Style",
                        symbol: "square.on.square", accessory: .chevron) { page = "presets" }
+            NexMenuCustomRow { PadSkinPicker() }
             NexMenuRow(title: "Extras", detail: "Key bar, radial menu, turbo, gyro, aim zone, gestures, magnifier, Pencil",
                        symbol: "sparkles", accessory: .chevron) { model.openExtras() }
             NexMenuRow(title: "Macros", detail: "Record button presses and play them back, once or in a loop",

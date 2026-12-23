@@ -65,6 +65,7 @@ enum HeroCache {
         return image
     }
 
+    static func letGo() { cache.removeAllObjects() }
     static func forget(_ id: UUID) { cache.removeObject(forKey: id.uuidString as NSString) }
 }
 

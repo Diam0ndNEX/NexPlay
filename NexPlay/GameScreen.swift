@@ -15,6 +15,8 @@ struct GameScreen: UIViewControllerRepresentable {
         // 11.0.0: break reminder, daily goal, and play time for the Ruby core (its player never counted any).
         // Nothing behind the game moves while it runs.
         DispatchQueue.main.async { BackgroundMotion.shared.covered = true }
+        // 11.1.0: after the loading screen has its picture.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { if BackgroundMotion.shared.covered { CoverCache.letGo() } }
         SessionCare.shared.begin(game, store: store, countsTime: GameRuntimes.kind(for: game) == .ruby)
         // 10.2.0: games that read their files from disk get their mods copied in (and taken out again when they are
         // turned off).

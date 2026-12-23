@@ -330,6 +330,7 @@ struct NativeGamePanel: View {
                 controlsHidden = !value
                 setup.setControlsHidden(!value)
             }
+            NexMenuCustomRow { PadSkinPicker() }
             NexMenuRow(title: "Edit Touch Controls", detail: "Move, resize, add and change buttons",
                        symbol: "slider.horizontal.below.square.and.square.filled", accessory: .chevron) {
                 setup.editControls()

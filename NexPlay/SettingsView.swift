@@ -89,7 +89,7 @@ enum NexSettingsPage: String, CaseIterable, Identifiable, Hashable {
             return ["Colour Profile", "Custom Colour", "Dark Mode", "Theme", "Animated Background", "Background Theme",
                     "Library View", "Card Size", "Title Under the Cover", "Edit Home", "Pixel Font", "App Icon"]
         case .controls:
-            return ["Virtual Gamepad Size", "Virtual Gamepad Opacity", "Control Type", "Joystick", "D-Pad",
+            return ["Button Look", "Slide Between Buttons", "Virtual Gamepad Size", "Virtual Gamepad Opacity", "Control Type", "Joystick", "D-Pad",
                     "Reset Default Touch Layout", "Control Bar Opacity", "Control Bar Size", "Drawer Direction",
                     "Glass Effect", "Auto-Hide Controls", "Show Fast Forward Button", "Show Screenshot Button",
                     "Show Keyboard Button", "Reset Control Bar Position", "Haptic Feedback", "Haptic Strength",
@@ -434,7 +434,7 @@ struct SettingsView: View {
 
     private func resetDefaults() {
         let defaults = UserDefaults.standard
-        var keys: [String] = SettingsKey.all + SettingsKey.playerKeys + SettingsKey.backgroundKeys + SettingsKey.jitKeys
+        var keys: [String] = SettingsKey.all + SettingsKey.playerKeys + SettingsKey.padLookKeys + SettingsKey.backgroundKeys + SettingsKey.jitKeys
         keys += SettingsKey.audioKeys + SettingsKey.journalKeys + SettingsKey.homeKeys + SettingsKey.libraryViewKeys + [SettingsKey.spotlightGames]
         keys += SettingsKey.powerKeys + SettingsKey.hudKeys + SettingsKey.controllerKeys + SettingsKey.keyboardKeys
         keys += [SettingsKey.translationEnabled, SettingsKey.machineTranslation, SettingsKey.cheatEnglish, SettingsKey.colorProfile, SettingsKey.colorProfileSeed]
@@ -741,9 +741,19 @@ struct ControlsSettings: View {
 
     @State private var showControllerMap = false
     @State private var message: String?
+    @AppStorage(SettingsKey.padSlide) private var padSlide = false
 
     var body: some View {
         NexForm {
+            Section {
+                PadSkinPicker()
+                Toggle(isOn: $padSlide) {
+                    SettingLabel("Slide Between Buttons", "Roll your thumb from one button to the next without lifting it.")
+                }
+            } header: {
+                SettingsHeader(title: "Button Look", symbol: "paintbrush.fill", color: .purple)
+            }
+
             Section {
                 ValueSlider(title: "Size", value: $padScale, range: 0.6...1.6) { String(format: "%.1f×", $0) }
                 ValueSlider(title: "Opacity", value: $padOpacity, range: 0.2...1, format: percent)

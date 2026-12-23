@@ -351,6 +351,7 @@ struct WindowsPanelView: View {
                     onClose()
                     controls.onEdit()
                 }
+                NexMenuCustomRow { PadSkinPicker() }
                 NexMenuRow(title: "Layout Preset", detail: "Replaces the touch layout of the game's Controls Style",
                            symbol: "square.on.square", accessory: .chevron) { pages.append(Self.presetsPage) }
                 if extras != nil { EngineExtrasMacroRow { pages.append(Self.macrosPage) } }
