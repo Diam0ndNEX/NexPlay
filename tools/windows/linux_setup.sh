@@ -34,7 +34,7 @@ if "nexplay: host" not in text:
 PY
 fi
 # Only Wine's tools and Windows files are built here: its configure must not ask for the Linux desktop's libraries.
-printf 'with_x=no\nwith_freetype=no\n' > "$ROOT/.nexplay-linux-bin/config.site"
+printf 'with_x=no\nwith_freetype=no\nenable_winscard=yes\n' > "$ROOT/.nexplay-linux-bin/config.site"
 if [ -n "${GITHUB_PATH:-}" ]; then
   echo "$ROOT/.nexplay-linux-bin" >> "$GITHUB_PATH"
   { echo "MINGW_OK=1"; echo "JOBS=$(nproc)"; echo "CONFIG_SITE=$ROOT/.nexplay-linux-bin/config.site"; } >> "$GITHUB_ENV"
