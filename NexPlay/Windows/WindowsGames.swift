@@ -403,6 +403,7 @@ final class WindowsLaunchController: UIViewController {
         var arguments = game.runOptions.map { $0.argumentList.joined(separator: " ") }
         if installer == nil {
             DotNetOnWindows.prepare(game: game, program: program, windowsPath: paths.windows)
+            NWJSOnWindows.prepare(game: game, program: program, windowsPath: paths.windows)
             if game.isGodotDesktop {
                 arguments = GodotOnWindows.prepare(game: game, windowsPath: paths.windows, arguments: arguments)
             } else {
@@ -934,6 +935,38 @@ enum DotNetOnWindows {
             added.append(line.name)
         }
         if !added.isEmpty { AppLog.log("windows: \(game.name): .NET \(version.map(String.init) ?? "game"), set \(added.joined(separator: ", "))") }
+    }
+}
+
+/// 12.1.0: games in NW.js (RPG Maker MV/MZ and other HTML5 games with their Windows program): a whole Chromium. Seen with
+/// Karryn's Prison on the owner's iPad: closed after 24 seconds, runs at 60 frames per second with these. Lines the owner
+/// set win.
+enum NWJSOnWindows {
+    private static let lines: [(name: String, value: String)] = [
+        // One process instead of five or more: each had its own copy of the Windows libraries in the memory for translated
+        // code, which ran out ("[jit-pool] EXHAUSTED"). Both switches are NW.js's own way to a single process.
+        ("NW_PRE_ARGS", "--single-process --disable-crash-handler=true --disable-accelerated-video-decode"),
+        // nw.dll alone has 200 MB: it runs from its file instead of a copy.
+        ("MADEIRA_X64_IMAGE_NOCOPY", "1"),
+        // V8 asks for 8 GB of addresses to find an aligned 4 GB inside, and keeps those ("Failed to reserve memory for new
+        // V8 Isolate").
+        ("MADEIRA_JUMBO_HALF", "1"),
+        // Every web worker takes 4 GB of addresses, and about five fit. Games and mods start as many as there are cores
+        // (Karryn's Prison's FastCutIns: 9, and the game closed).
+        ("MADEIRA_CPU_COUNT", "4"),
+    ]
+
+    static func prepare(game: Game, program: String, windowsPath: String) {
+        let folder = Paths.folder(for: game).appendingPathComponent(program).deletingLastPathComponent()
+        let names = Set(((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).map { $0.lowercased() })
+        guard names.contains("nw.dll") else { return }
+        let profile = GameProfile(windowsPath: windowsPath)
+        var added: [String] = []
+        for line in lines where profile.get("env." + line.name) == nil {
+            profile.set("env." + line.name, line.value)
+            added.append(line.name)
+        }
+        if !added.isEmpty { AppLog.log("windows: \(game.name): NW.js game, set \(added.joined(separator: ", "))") }
     }
 }
 
