@@ -693,6 +693,10 @@ final class WindowsLaunchController: UIViewController {
             let bridge = NexBCDMenuBridge()
             menuBridge = bridge
             panel.bcd = bridge.part
+            panel.onFullScreen = { [weak self] in
+                self?.closePanel()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self?.pressFullScreen() }
+            }
         }
         #endif
         #if NEXPLAY_WINDOWS
@@ -704,6 +708,22 @@ final class WindowsLaunchController: UIViewController {
         while let next = top.presentedViewController { top = next }
         top.present(host, animated: true)
     }
+
+    #if NEXPLAY_WINDOWS
+    /// 12.1.4: the key a game itself uses for full screen: F4 in RPG Maker MV and MZ (seen on the iPad with Karryn's
+    /// Prison: title bar and scroll bar gone), Alt+Enter in most others.
+    private func pressFullScreen() {
+        let program = WindowsGameFiles.program(for: game) ?? ""
+        let folder = Paths.folder(for: game).appendingPathComponent(program).deletingLastPathComponent()
+        let isNWJS = FileManager.default.fileExists(atPath: folder.appendingPathComponent("nw.dll").path)
+        let keys: [Int32] = isNWJS ? [0x73] : [0x12, 0x0D]
+        for key in keys { winios_post_key(key, 1) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            for key in keys.reversed() { winios_post_key(key, 0) }
+        }
+        AppLog.log("windows: full screen asked for with \(isNWJS ? "F4" : "Alt+Enter")")
+    }
+    #endif
 
     /// X, the dim or Resume: closes BCD's menu too.
     private func closePanel() {

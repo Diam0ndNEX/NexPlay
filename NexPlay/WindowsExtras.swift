@@ -211,6 +211,8 @@ struct WindowsPanelView: View {
     var bcd: BCDPart? = nil
     /// 11.1.0: macros and screen effects.
     var extras: EngineExtras? = nil
+    /// 12.1.4: presses the game's own key for full screen.
+    var onFullScreen: (() -> Void)? = nil
 
     @State private var copied = false
     @State private var styleChoice: ControlsStyle??
@@ -292,6 +294,11 @@ struct WindowsPanelView: View {
             if let controls {
                 QuickButton(title: "Controls", symbol: "slider.horizontal.below.square.and.square.filled", tint: .teal,
                             enabled: true) { controls.onEdit() }
+            }
+            if let onFullScreen {
+                QuickButton(title: "Full Screen", symbol: "arrow.up.left.and.arrow.down.right", tint: .blue, enabled: true) {
+                    onFullScreen()
+                }
             }
             QuickButton(title: "Quit", symbol: "xmark.circle.fill", tint: NexColor.danger, enabled: true) {
                 question = NexMenuQuestion(title: "Quit the game?",
