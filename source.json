@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "12.1.4",
-      "versionDate": "2026-12-23T18:48:44Z",
-      "versionDescription": "12.1.4: Full Screen button in the panel of Windows games (F4 for NW.js games, Alt+Enter for others). Built with engine 40 (main/0003, wine/0002). 12.1.3 checked on the iPad: Karryn's Prison loads a save, map and menu at 60 fps, CPU 5-9 %, 2.8-3.1 GB, FastCutIns' Default Mode runs through.",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-433-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 564028358,
+      "version": "12.2.1",
+      "versionDate": "2026-12-23T20:51:34Z",
+      "versionDescription": "12.2.1: Windows games get the real bold and italic faces of Arial, Verdana, Georgia, Times New Roman, Courier New and Trebuchet MS from iOS (nexplay_seed_font_faces, WineProcessBridge.m; before: only Arial Bold). Looking for words that stay blank in a dialog of Karryn's Prison's mod and on Chop Chop's buttons: tools/tests/fonttest measures every face with GDI and DirectWrite, not run on the iPad yet.",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-435-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 562446627,
       "versions": [
+        {
+          "version": "12.2.1",
+          "buildVersion": "298",
+          "date": "2026-12-23T20:51:34Z",
+          "localizedDescription": "12.2.1: Windows games get the real bold and italic faces of Arial, Verdana, Georgia, Times New Roman, Courier New and Trebuchet MS from iOS (nexplay_seed_font_faces, WineProcessBridge.m; before: only Arial Bold). Looking for words that stay blank in a dialog of Karryn's Prison's mod and on Chop Chop's buttons: tools/tests/fonttest measures every face with GDI and DirectWrite, not run on the iPad yet.",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-435-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 562446627,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "12.1.4",
           "buildVersion": "296",
@@ -146,15 +155,6 @@
           "localizedDescription": "10.5.13: Karryn's Prison now boots and plays (10.5.12 log: game ≈ 400 MB), but CGs vanished after a few minutes again. Log: PIXI texture cleanup every minute and one webgl: context lost at 06:37; FastCutIns sheets are PIXI.Assets ImageBitmap textures, and WebKit uploads an ImageBitmap blank the second time (10.4.1 saw the same). pixiKeep now turns every such texture that is cleaned up or lost with the context into PIXI's URL form of ImageBitmapResource: the bitmap is closed (frees memory) and the next draw fetches the picture into a fresh bitmap, whose first upload works. Log lines pixi: N…",
           "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-377-mkxp/NexPlay-mkxp-unsigned.ipa",
           "size": 471299253,
-          "minOSVersion": "18.0"
-        },
-        {
-          "version": "10.5.12",
-          "buildVersion": "271",
-          "date": "2026-12-09T05:22:15Z",
-          "localizedDescription": "10.5.12: the FastCutIns rebuild finished in 10.5.11 (cache saved after ~7 minutes), then the game loaded every converted sprite sheet at once (649+ sheets of ~2048×1024, ~4.6 GB decoded) on top of 1.27 GB of pose pictures, and the web process ran out of memory, again after each reload. Cause: Karryn's Prison's option \"Smoother CG Loading\" (ConfigManager.remSmootherCGLoading) makes DKTools preload every pose picture and FastCutIns call loadAllSpriteSheets; without it sheets load per pose when shown. rpgSpeedups now holds such options off (getter returns false, game log line). Overlay: web…",
-          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-376-mkxp/NexPlay-mkxp-unsigned.ipa",
-          "size": 471295291,
           "minOSVersion": "18.0"
         }
       ],
