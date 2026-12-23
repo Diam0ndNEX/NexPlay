@@ -49,9 +49,13 @@ final class TestLink: ObservableObject {
         let on = UserDefaults.standard.bool(forKey: SettingsKey.testLink)
         if !watching {
             watching = true
-            // iOS closes the port while NexPlay is in the background.
+            // iOS closes the port while NexPlay is in the background. Closed there, opened when it comes back: closing and
+            // opening in one go (11.2.0) found the port still taken at every launch.
+            NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+                Task { @MainActor in TestLink.shared.stop() }
+            }
             NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-                Task { @MainActor in TestLink.shared.restart() }
+                Task { @MainActor in TestLink.shared.apply() }
             }
         }
         if on { start() } else { stop() }
@@ -63,12 +67,6 @@ final class TestLink: ObservableObject {
         AppLog.log("test link: all browsers removed")
     }
 
-    private func restart() {
-        guard UserDefaults.standard.bool(forKey: SettingsKey.testLink) else { return }
-        stop()
-        start()
-    }
-
     private func start() {
         guard listener == nil, let port = NWEndpoint.Port(rawValue: TestLink.port) else { return }
         let parameters = NWParameters.tcp
@@ -76,9 +74,10 @@ final class TestLink: ObservableObject {
         parameters.prohibitedInterfaceTypes = [.cellular]
         do {
             let made = try NWListener(using: parameters, on: port)
-            made.stateUpdateHandler = { state in
+            made.stateUpdateHandler = { [weak made] state in
                 Task { @MainActor in
                     let link = TestLink.shared
+                    guard let made, link.listener === made else { return }
                     switch state {
                     case .ready:
                         link.running = true
@@ -87,13 +86,17 @@ final class TestLink: ObservableObject {
                         link.running = false
                         link.problem = error.localizedDescription
                         link.listener = nil
+                        AppLog.log("test link: \(error.localizedDescription), trying again")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                            if UIApplication.shared.applicationState != .background { TestLink.shared.apply() }
+                        }
                     default: break
                     }
                 }
             }
             made.newConnectionHandler = { connection in LinkConnection(connection).start() }
-            made.start(queue: DispatchQueue(label: "nexplay.testlink"))
             listener = made
+            made.start(queue: DispatchQueue(label: "nexplay.testlink"))
             AppLog.log("test link: on, port \(TestLink.port)")
         } catch {
             problem = error.localizedDescription

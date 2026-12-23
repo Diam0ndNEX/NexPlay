@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**11.2.2: Test Link didn't answer after a new start of NexPlay (port opened twice within a moment, the second time "in use", never tried again). It closes when NexPlay goes to the background, opens when it comes back, and tries again every 2 s when the port is taken. 11.2.1's picture of Windows games confirmed on the iPad (`layers` way).**
+
 **11.2.1: first run of Test Link on the owner's iPad (11.2.0): pairing, status, games, logs and keys work (Cave Story started from the link, JIT on by itself in 2 s, new game played with `z`). The picture of Windows games was black with only the touch controls: `drawHierarchy` of the see-through controls window painted over the game. Windows over the game are drawn by their layers now, with the system's own screen picture as fallback; `?way=` picks one way to compare. Status lists the windows and `jitTestPassed` (`jit` is false once the helper has left, although the engine keeps its JIT memory). Log view shows the newest lines.**
 
 **Tools only, 2026-12-23: app builds on macos-15 (Xcode 26.3) failed on StikJIT's interface ("'DDIPaths' is not a member type of enum 'StikJIT.StikJIT'": module and type share a name; Xcode 26.3 also can't read the release's new Module::Name spelling). `tools/jit/unqualify_interface.py` writes plain names, only when Xcode can't read the original. Both workflows ask for the other Mac type by themselves until one is free.**
