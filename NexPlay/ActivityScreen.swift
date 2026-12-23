@@ -211,7 +211,9 @@ struct ActivityScreen: View {
             heading("Time of Day", detail: top > 0 ? "mostly around \(String(format: "%02d:00", best))" : nil)
             if top > 0 {
                 Chart(Array(hours.enumerated()), id: \.offset) { hour, seconds in
-                    BarMark(x: .value("Hour", hour), y: .value("Minutes", seconds / 60), width: .ratio(0.7))
+                    // 12.0.0: a BarMark has no width on a number axis with .ratio, so no bar was ever drawn.
+                    RectangleMark(xStart: .value("From", Double(hour) - 0.35), xEnd: .value("To", Double(hour) + 0.35),
+                                  yStart: .value("Zero", 0.0), yEnd: .value("Minutes", seconds / 60))
                         .foregroundStyle(hour == best ? NexColor.accentSoft : NexColor.accent.opacity(0.55))
                         .cornerRadius(3)
                 }
@@ -233,8 +235,9 @@ struct ActivityScreen: View {
 
     private func heatCard(_ summary: PlaySummary) -> some View {
         let weeks = JournalMath.heatWeeks(26, perDay: summary.perDay, now: Date(), calendar: .current)
+        let days = summary.perDay.filter { $0.value >= 60 }.count
         return VStack(alignment: .leading, spacing: 14) {
-            heading("Last Six Months", detail: "\(summary.perDay.filter { $0.value >= 60 }.count) days played")
+            heading("Last Six Months", detail: days == 1 ? "1 day played" : "\(days) days played")
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 4) {
                     ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
