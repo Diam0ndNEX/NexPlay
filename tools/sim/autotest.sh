@@ -69,6 +69,8 @@ while IFS=$'\t' read -r ID ENGINE NAME; do
   fi
   restart "$ID"
   A0="$(size_of "$APPLOG")"
+  # 11.1.0: the Ruby core needs longer for its first picture (9 s showed VX Ace black).
+  case "$ENGINE" in rpgXP|rpgVX|rpgVXAce) [ "$SECONDS_PER_GAME" -lt 25 ] && sleep $((25 - SECONDS_PER_GAME));; esac
   sleep "$SECONDS_PER_GAME"
   SHOT="$WORK/shot.png"
   if xcrun simctl io "$UDID" screenshot "$SHOT" >/dev/null 2>&1; then

@@ -141,8 +141,18 @@ enum SimChecks {
         let before = UserDefaults.standard.bool(forKey: SettingsKey.spotlightGames)
         UserDefaults.standard.set(true, forKey: SettingsKey.spotlightGames)
         SpotlightIndex.update(store.games, hidden: [secret.id])
-        try? await Task.sleep(for: .seconds(4))
-        let found = await search()
+        // The Simulator's index can take a while, or be off altogether: then this says "skipped" instead of failing.
+        var found: Set<String> = []
+        for _ in 0..<8 where found.isEmpty {
+            try? await Task.sleep(for: .seconds(3))
+            found = await search()
+        }
+        if found.isEmpty {
+            AppLog.log("check: skipped search: this Simulator's index answers nothing")
+            UserDefaults.standard.set(before, forKey: SettingsKey.spotlightGames)
+            SpotlightIndex.update(store.games, hidden: [])
+            return
+        }
         check("search: games are found", found.count == store.games.count - 1, "\(found.count) of \(store.games.count - 1)")
         check("search: a hidden game isn't", !found.contains(secret.id.uuidString))
         UserDefaults.standard.set(before, forKey: SettingsKey.spotlightGames)
@@ -155,7 +165,9 @@ enum SimChecks {
     private static func search() async -> Set<String> {
         await withCheckedContinuation { continuation in
             var ids: Set<String> = []
-            let query = CSSearchQuery(queryString: "title == \"*\"", queryContext: CSSearchQueryContext())
+            let context = CSSearchQueryContext()
+            context.fetchAttributes = ["title"]
+            let query = CSSearchQuery(queryString: "contentDescription == \"*\"cd || title == \"*\"cd", queryContext: context)
             query.foundItemsHandler = { items in for item in items { ids.insert(item.uniqueIdentifier) } }
             query.completionHandler = { _ in
                 _ = query

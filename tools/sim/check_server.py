@@ -6,6 +6,7 @@ Usage: check_server.py [port]"""
 import io
 import os
 import re
+import socket
 import sys
 import time
 import zipfile
@@ -61,7 +62,9 @@ class Handler(BaseHTTPRequestHandler):
         for at in range(start, len(data), step):
             if self.path == '/drops.zip' and not dropped and at > len(data) // 2:
                 dropped.append(1)
-                self.connection.close()
+                # shutdown, not close: the handler keeps other references to the socket, and the app would wait for ever.
+                self.connection.shutdown(socket.SHUT_RDWR)
+                self.close_connection = True
                 return
             self.wfile.write(data[at:at + step])
             time.sleep(0.05)

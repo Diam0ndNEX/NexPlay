@@ -137,6 +137,8 @@ struct GameDetailView: View {
         .fontDesign(.rounded)
         .foregroundStyle(NexColor.dark(.text))
         .environment(\.colorScheme, .dark)
+        // The page is always dark; a light app left a dark clock on it.
+        .preferredColorScheme(.dark)
         .background { pageShortcuts }
         .task { await refresh() }
         .modifier(ArtTintReader(game: game, tint: $tint))

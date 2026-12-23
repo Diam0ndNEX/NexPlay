@@ -195,6 +195,8 @@ struct NexHomeView<Menu: View>: View {
     @State private var heroID: UUID?
     @State private var tint: Color?
     @State private var scrolled = false
+    /// In light mode iOS draws a dark clock, which the picture would swallow.
+    @Environment(\.colorScheme) private var scheme
 
     private var current: Game? { model.hero.first { $0.id == heroID } ?? model.hero.first }
     private var cover: CGFloat { regular ? 156 : 124 }
@@ -230,7 +232,7 @@ struct NexHomeView<Menu: View>: View {
             .background(alignment: .top) { glow }
             // The status bar stays readable over what scrolls under it.
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > 30 } action: { _, now in scrolled = now }
-            .overlay(alignment: .top) { NexTopScrim(inset: top, below: 74, shown: scrolled) }
+            .overlay(alignment: .top) { NexTopScrim(inset: top, below: scrolled ? 74 : 6, shown: scrolled || (scheme == .light && !model.hero.isEmpty)) }
             // Pinned above the page, not inside the hero: there the hero took the taps meant for Search and Edit
             // (11.0.0 test run), and now both stay in reach while scrolling.
             .overlay(alignment: .top) { header.padding(.top, 6) }

@@ -486,6 +486,7 @@ final class CheatsFeature: PlayerFeature {
         guard game.engine.isRPGMaker else { return }
         let model = CheatEngineModel(feature: self, game: game)
         let host = NexCard.controller(CheatEngineView(model: model))
+        host.overrideUserInterfaceStyle = .dark
         context.evaluate("window.__nex && window.__nex.pause()")
         model.onClose = { [weak self] in self?.context.evaluate("window.__nex && window.__nex.resume()") }
         context.present(host)

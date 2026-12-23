@@ -305,11 +305,16 @@ struct SettingsView: View {
             .padding(.top, 10)
         NexRowGroup {
             HStack(spacing: 14) {
-                Image(systemName: "gamecontroller.fill")
-                    .font(.title2)
-                    .foregroundStyle(.white)
-                    .frame(width: 48, height: 48)
-                    .background(NexColor.accentGradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Group {
+                    if let icon = AppIconImage.image {
+                        Image(uiImage: icon).resizable()
+                    } else {
+                        Image(systemName: "gamecontroller.fill").font(.title2).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity).background(NexColor.accentGradient)
+                    }
+                }
+                .frame(width: 48, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("NexPlay").nexDisplay(20).foregroundStyle(NexColor.text)
                     Text("\(version) · \(platform)").font(NexType.caption).foregroundStyle(NexColor.textSoft)

@@ -211,7 +211,11 @@ final class LinkDownloader: NSObject, URLSessionDownloadDelegate {
             var fileName = Paths.safeName(downloadTask.response?.suggestedFilename ?? name)
             let mime = (response?.mimeType ?? "").lowercased()
             let ext = (fileName as NSString).pathExtension.lowercased()
-            if mime.hasPrefix("text/html") && !["html", "htm"].contains(ext) { throw LinkError.webPage }
+            // 11.1.0: iOS names a page "something.html" by itself, so the name says nothing: only a link to an .html file, or a
+            // server that sends the page as a file, is a game. Every other page was imported as one.
+            let asked = (downloadTask.originalRequest?.url?.pathExtension ?? "").lowercased()
+            let sentAsFile = (response?.value(forHTTPHeaderField: "Content-Disposition") ?? "").lowercased().contains("filename")
+            if mime.hasPrefix("text/html") && !["html", "htm"].contains(asked) && !sentAsFile { throw LinkError.webPage }
             if ext.isEmpty, mime.contains("zip") { fileName += ".zip" }
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LinkImport-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

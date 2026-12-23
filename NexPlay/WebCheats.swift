@@ -117,6 +117,9 @@ final class WebCheatsFeature: PlayerFeature {
         context.gameLog.add("cheats: opening the cheat engine")
         let model = WebCheatModel(feature: self)
         let host = UIHostingController(rootView: WebCheatView(model: model))
+        // Always dark, also when the app is light.
+        host.overrideUserInterfaceStyle = .dark
+        host.view.backgroundColor = UIColor(NexColor.dark(.ground))
         host.modalPresentationStyle = .pageSheet
         if let sheet = host.sheetPresentationController {
             sheet.detents = [.medium(), .large()]
@@ -370,6 +373,7 @@ struct WebCheatView: View {
                 tabStrip
                 content
             }
+            .background(NexColor.dark(.ground).ignoresSafeArea())
             .overlay(alignment: .bottom) { statusBar }
             .navigationTitle(model.engine.isEmpty ? "Cheat Engine" : "\(model.engine) Cheats")
             .navigationBarTitleDisplayMode(.inline)

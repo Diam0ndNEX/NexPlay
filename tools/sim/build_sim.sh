@@ -148,12 +148,9 @@ FRESH_TEST_GAMES=0
 if [ -n "${MOBAI_SIM_UDID:-}" ] && [ "${NEXPLAY_SIM_TESTGAMES:-1}" = "1" ]; then
   put_test_games || echo "::warning::The test games could not be put into the simulator"
 fi
-# 9.8.0: the UI tour (tools/sim/UITour): a screenshot of every main screen, printed like the autotest's.
-run_tour() {
-  local dir="$ROOT/build/tour"
-  rm -rf "$dir"; mkdir -p "$dir"
-  touch "$ROOT/build/tour-start"; sleep 1
-  # 11.0.0: when the app log says the main thread is stuck, take a stack sample at once (where is it stuck?).
+# 11.0.0: when the app log says the main thread is stuck, take a stack sample at once (where is it stuck?).
+watch_freezes() { # folder for the samples
+  local dir="$1"
   ( last=""; taken=0
     while [ $taken -lt 3 ]; do
       sleep 2
@@ -166,12 +163,20 @@ run_tour() {
         if [ -n "$pid" ]; then
           sample "$pid" 2 -file "$dir/stack.txt" >/dev/null 2>&1
           echo "[tour] main thread stuck, stack sample:"
-          awk '/Call graph:/{on=1} /Total number in stack/{exit} on' "$dir/stack.txt" | head -140 | cut -c1-210 | sed 's/^/[tour]   /'
+          awk '/Call graph:/{on=1} /Total number in stack/{exit} on' "$dir/stack.txt" | sed 's/^[ +!:|]*//' | head -260 | cut -c1-170 | sed 's/^/[tour]   /'
           taken=$((taken + 1))
         fi
       fi
       last="${now:-0}"
-    done ) &
+    done )
+}
+
+# 9.8.0: the UI tour (tools/sim/UITour): a screenshot of every main screen, printed like the autotest's.
+run_tour() {
+  local dir="$ROOT/build/tour"
+  rm -rf "$dir"; mkdir -p "$dir"
+  touch "$ROOT/build/tour-start"; sleep 1
+  watch_freezes "$dir" &
   local watcher=$!
   local seen
   seen="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' NexPlay/WhatsNewView.swift | head -1)"
@@ -239,13 +244,15 @@ if [ "$FRESH_TEST_GAMES" = "1" ] && [ "${NEXPLAY_SIM_AUTOTEST:-1}" = "1" ]; then
     python3 tools/sim/check_server.py 8791 > build/check-server.txt 2>&1 &
     CHECK_SERVER=$!
     sleep 1
+    mkdir -p build/checks; watch_freezes "$ROOT/build/checks" &
+    CHECK_WATCH=$!
     CHECK_LOG="$(xcrun simctl get_app_container "$MOBAI_SIM_UDID" com.nexplay.app data)/Library/Caches/NexPlay-app.log"
     xcrun simctl terminate "$MOBAI_SIM_UDID" com.nexplay.app >/dev/null 2>&1 || true
     xcrun simctl launch "$MOBAI_SIM_UDID" com.nexplay.app -NexChecks http://127.0.0.1:8791 >/dev/null || true
     for _ in $(seq 1 90); do sleep 2; grep -q "check: finished" "$CHECK_LOG" 2>/dev/null && break; done
     grep -E "check:|download|CRASH" "$CHECK_LOG" | tail -n 60 | sed 's/^/[checks] /'
     grep "\[server\]" build/check-server.txt | tail -n 12 | sed 's/^/[checks] /'
-    kill $CHECK_SERVER 2>/dev/null || true
+    kill $CHECK_SERVER $CHECK_WATCH 2>/dev/null || true
     xcrun simctl terminate "$MOBAI_SIM_UDID" com.nexplay.app >/dev/null 2>&1 || true
     echo "::endgroup::"
   fi
