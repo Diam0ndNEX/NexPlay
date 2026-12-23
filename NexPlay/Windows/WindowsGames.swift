@@ -247,6 +247,8 @@ final class WindowsLaunchController: UIViewController {
     private var session: NexWindowsSession?
     /// 8.3.1: BCD's in-game menu while the panel shows it.
     private var menuBridge: NexBCDMenuBridge?
+    /// 12.2.0: full screen by itself and the button for it.
+    private var fullScreen: NexWindowsFullScreen?
     #endif
 
     init(game: Game, store: LibraryStore, onExit: @escaping () -> Void) {
@@ -423,6 +425,10 @@ final class WindowsLaunchController: UIViewController {
         engineWindows.remember()
         let current = session ?? makeSession()
         loading.setStage("Loading game…")
+        let keeper = NexWindowsFullScreen(game: currentGame)
+        keeper.isCovered = { [weak self] in self?.panelHost != nil }
+        keeper.prepare()
+        fullScreen = keeper
         current.play(windowsPath: paths.windows)
         #else
         fail(WindowsEngine.unavailableReason ?? "This build has no Windows engine.", retry: false)
@@ -453,6 +459,7 @@ final class WindowsLaunchController: UIViewController {
         case .started:
             playStart = Date()
             AppLog.log("windows: \(game.name): session running")
+            fullScreen?.start(choice: currentGame.windowsFullScreen)
             UIView.animate(withDuration: 0.35, animations: { self.loading.alpha = 0 }, completion: { _ in
                 self.loading.isHidden = true
             })
@@ -473,6 +480,7 @@ final class WindowsLaunchController: UIViewController {
             NexWindowsHost.dumpEngineLog("session ended")
             WindowsOpenGL.sessionEnded(game)
             engineWindows.hideNew()
+            fullScreen?.stop()
             // 12.1.0: a game that stops right after its start used to vanish without a word (Celeste 64 before 12.1.0).
             if code != 0, seconds < 20, !quitAsked {
                 failClosedByItself(code: Int(code), seconds: Int(seconds))
@@ -693,9 +701,10 @@ final class WindowsLaunchController: UIViewController {
             let bridge = NexBCDMenuBridge()
             menuBridge = bridge
             panel.bcd = bridge.part
+            panel.isFullScreen = fullScreen?.isWindowed == false
             panel.onFullScreen = { [weak self] in
                 self?.closePanel()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self?.pressFullScreen() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self?.toggleFullScreen() }
             }
         }
         #endif
@@ -710,18 +719,13 @@ final class WindowsLaunchController: UIViewController {
     }
 
     #if NEXPLAY_WINDOWS
-    /// 12.1.4: the key a game itself uses for full screen: F4 in RPG Maker MV and MZ (seen on the iPad with Karryn's
-    /// Prison: title bar and scroll bar gone), Alt+Enter in most others.
-    private func pressFullScreen() {
-        let program = WindowsGameFiles.program(for: game) ?? ""
-        let folder = Paths.folder(for: game).appendingPathComponent(program).deletingLastPathComponent()
-        let isNWJS = FileManager.default.fileExists(atPath: folder.appendingPathComponent("nw.dll").path)
-        let keys: [Int32] = isNWJS ? [0x73] : [0x12, 0x0D]
-        for key in keys { winios_post_key(key, 1) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-            for key in keys.reversed() { winios_post_key(key, 0) }
+    /// 12.2.0: switches the game and remembers what it switched to for the next start.
+    private func toggleFullScreen() {
+        fullScreen?.toggle { [weak self] full in
+            guard let self else { return }
+            self.store.mutate(self.game.id) { $0.windowsFullScreen = full }
+            AppLog.log("windows: \(self.game.name): starts \(full ? "in full screen" : "in a window") from now on")
         }
-        AppLog.log("windows: full screen asked for with \(isNWJS ? "F4" : "Alt+Enter")")
     }
     #endif
 
@@ -824,6 +828,8 @@ final class WindowsLaunchController: UIViewController {
         hudTimer = nil
         #if NEXPLAY_WINDOWS
         session?.stopWatching()
+        fullScreen?.stop()
+        fullScreen = nil
         #endif
         if let start = playStart {
             let seconds = Date().timeIntervalSince(start)

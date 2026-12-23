@@ -213,6 +213,7 @@ struct WindowsPanelView: View {
     var extras: EngineExtras? = nil
     /// 12.1.4: presses the game's own key for full screen.
     var onFullScreen: (() -> Void)? = nil
+    var isFullScreen = false
 
     @State private var copied = false
     @State private var styleChoice: ControlsStyle??
@@ -296,7 +297,8 @@ struct WindowsPanelView: View {
                             enabled: true) { controls.onEdit() }
             }
             if let onFullScreen {
-                QuickButton(title: "Full Screen", symbol: "arrow.up.left.and.arrow.down.right", tint: .blue, enabled: true) {
+                QuickButton(title: isFullScreen ? "Window" : "Full Screen",
+                            symbol: isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", tint: .blue, enabled: true) {
                     onFullScreen()
                 }
             }

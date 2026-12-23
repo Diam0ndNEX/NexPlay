@@ -469,6 +469,15 @@ struct GameSettingsView: View {
             if let info = game.windowsInfo {
                 LabeledContent("Outlook", value: info.summary)
             }
+            // 12.2.0: the same choice as the Full Screen button in the game's ⋯ menu.
+            Picker(selection: Binding(
+                get: { game.windowsFullScreen.map { $0 ? "full" : "window" } ?? "auto" },
+                set: { value in store.mutate(gameID) { $0.windowsFullScreen = value == "auto" ? nil : value == "full" } }
+            )) {
+                Text("Automatic").tag("auto")
+                Text("Full Screen").tag("full")
+                Text("Window").tag("window")
+            } label: { Label("Starts In", systemImage: "arrow.up.left.and.arrow.down.right") }
         } header: {
             SettingsHeader(title: "Windows", symbol: "pc", color: .blue)
                 .task {

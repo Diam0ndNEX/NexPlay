@@ -223,5 +223,29 @@ let godotNameKey = Data([9, 9, 0x17, 0, 0, 0]) + Data("application/config/name".
 check(GameNaming.godotName(in: godotNameKey + Data([0x10, 0, 0, 0, 4, 0, 0, 0, 6, 0, 0, 0]) + Data("Marble".utf8) + Data([0, 0, 1])) == "Marble", "Godot name")
 check(GameNaming.godotName(in: godotNameKey + Data([0x10, 0, 0, 0, 4, 0, 0, 0, 200, 0, 0, 0]) + Data("Mar".utf8)) == nil, "cut Godot name")
 
+// Full screen of Windows games (12.2.0)
+do {
+    func run(_ rules: inout FullScreenRules, _ seconds: ClosedRange<Int>, _ windowed: (Int) -> Bool?) -> [Int] {
+        seconds.filter { rules.step(windowed: windowed($0), now: Double($0)) == .press }
+    }
+    var late = FullScreenRules(maxPresses: 14)
+    check(run(&late, 1...60) { $0 < 10 ? nil : $0 < 31 } == [15, 20, 25, 30], "F4 until the game answers, then never again")
+    var never = FullScreenRules(maxPresses: 3)
+    check(run(&never, 1...110) { _ in true }.count == 3, "a game without the key gets three tries")
+    var full = FullScreenRules(maxPresses: 14)
+    check(run(&full, 1...110) { _ in false }.isEmpty, "a game in full screen is left alone")
+    var reload = FullScreenRules(maxPresses: 14)
+    check(run(&reload, 1...110) { $0 < 7 || (20..<26).contains($0) || $0 > 60 } == [6, 25], "one return is a reload, the second the player's wish")
+    var patience = FullScreenRules(maxPresses: 14)
+    check(run(&patience, 1...300) { $0 < 125 ? nil : true }.isEmpty, "no key after two minutes")
+    func window(_ w: Int, _ h: Int, _ program: String, bar: Bool = true, visible: Bool = true) -> FullScreenRules.Window {
+        FullScreenRules.Window(hasTitleBar: bar, width: w, height: h, visible: visible, program: program)
+    }
+    let game = "c:\\nexplay\\id\\game.exe"
+    let list = [window(1160, 800, "c:\\windows\\explorer.exe", bar: false), window(200, 100, game, bar: false), window(1100, 780, game), window(1160, 800, game, bar: false, visible: false)]
+    check(FullScreenRules.main(of: list, screenWidth: 1160, screenHeight: 800)?.hasTitleBar == true, "the game's own main window")
+    check(FullScreenRules.main(of: [window(300, 200, game)], screenWidth: 1160, screenHeight: 800) == nil, "a small message is no game window")
+}
+
 print("\(passed) checks passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

@@ -199,6 +199,8 @@ struct Game: Identifiable, Codable, Hashable {
     var controlsStyle: ControlsStyle?
     /// 7.12.0: arguments, environment and language for the game's runtime.
     var runOptions: RunOptions?
+    /// 12.2.0: a Windows game starts in full screen; nil = Automatic (NW.js games do).
+    var windowsFullScreen: Bool?
 
     // 11.0.0: all optional, so old libraries still load.
     /// 1...5 stars; nil = not rated.
