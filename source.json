@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "11.2.0",
-      "versionDate": "2026-12-23T11:32:51Z",
-      "versionDescription": "11.2.0: Test Link (owner: \"can you make something that lets you do everything by yourself\"): Settings › Diagnostics › Test Link opens a page on port 8300 in the home network. From there a browser the owner allowed on the device sees NexPlay's screen, starts and quits games, presses keys in every engine, reads all logs, adds a game from a link, turns on JIT and sets Run Options environment lines. Off by default; key per browser (only its hash is kept), local addresses only, not over mobile data, no deleting, no settings, no hidden games. TestLink.swift, Core/LinkRequest.swift (tested).",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-398-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 521923630,
+      "version": "11.2.1",
+      "versionDate": "2026-12-23T11:50:04Z",
+      "versionDescription": "11.2.1: first run of Test Link on the owner's iPad (11.2.0): pairing, status, games, logs and keys work (Cave Story started from the link, JIT on by itself in 2 s, new game played with z). The picture of Windows games was black with only the touch controls: drawHierarchy of the see-through controls window painted over the game. Windows over the game are drawn by their layers now, with the system's own screen picture as fallback; ?way= picks one way to compare. Status lists the windows and jitTestPassed (jit is false once the helper has left, although the engine keeps its JIT memory). Log…",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-399-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 521931875,
       "versions": [
+        {
+          "version": "11.2.1",
+          "buildVersion": "283",
+          "date": "2026-12-23T11:50:04Z",
+          "localizedDescription": "11.2.1: first run of Test Link on the owner's iPad (11.2.0): pairing, status, games, logs and keys work (Cave Story started from the link, JIT on by itself in 2 s, new game played with z). The picture of Windows games was black with only the touch controls: drawHierarchy of the see-through controls window painted over the game. Windows over the game are drawn by their layers now, with the system's own screen picture as fallback; ?way= picks one way to compare. Status lists the windows and jitTestPassed (jit is false once the helper has left, although the engine keeps its JIT memory). Log…",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-399-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 521931875,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "11.2.0",
           "buildVersion": "282",
