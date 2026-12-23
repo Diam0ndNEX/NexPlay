@@ -23,9 +23,9 @@ enum LinkError: LocalizedError {
 }
 
 extension LibraryStore {
-    /// Downloads every link in `text`, one after the other, and imports each file. 11.0.0: several links at once, and
-    /// links pasted while something else downloads or imports wait their turn instead of being refused.
-    func importFromLink(_ text: String) async {
+    /// Downloads every link in `text` and imports each file when it is there. 11.1.0: up to three at the same time, next
+    /// to a running import (DownloadCenter); before, everything ran one after the other.
+    func importFromLink(_ text: String) {
         let links = LinkNormalizer.links(in: text)
         guard !links.isEmpty else {
             importMessage = LinkError.badLink.errorDescription
@@ -40,88 +40,128 @@ extension LibraryStore {
             // 10.0.0: share links of Google Drive, Dropbox, OneDrive and GitHub become their direct download links.
             let url = LinkNormalizer.direct(link)
             if url != link { AppLog.log("download link: \(link.host ?? "") share link → direct download") }
-            if !linkQueue.contains(url) { linkQueue.append(url) }
+            downloads.add(url)
         }
         if !refused.isEmpty { importMessage = Set(refused).sorted().joined(separator: "\n\n") }
-        if isImporting {
-            if !linkQueue.isEmpty { AppLog.log("download: \(linkQueue.count) link(s) wait for the current import") }
+    }
+}
+
+/// One link being downloaded, waiting or failed.
+@MainActor
+final class DownloadItem: ObservableObject, Identifiable {
+    enum State: Equatable { case waiting, running, failed(String) }
+
+    let id = UUID()
+    let url: URL
+    @Published var name: String
+    @Published var state: State = .waiting
+    @Published var detail = "Waiting"
+    /// nil = the server didn't say how big the file is.
+    @Published var fraction: Double?
+    var resume: Data?
+    var task: URLSessionTask?
+    var cancelled = false
+
+    init(url: URL) {
+        self.url = url
+        let last = url.lastPathComponent
+        name = last.isEmpty || last == "/" ? (url.host ?? "Download") : last
+    }
+}
+
+/// 11.1.0: the downloads. Three run at the same time; a finished file goes to the import queue, a failed one stays in the
+/// list with Try Again. Nothing here publishes through the library store.
+@MainActor
+final class DownloadCenter: ObservableObject {
+    static let limit = 3
+    @Published private(set) var items: [DownloadItem] = []
+    /// Imports a finished file (deletes the copy itself).
+    var finished: (URL) -> Void = { _ in }
+
+    func add(_ url: URL) {
+        // The same link again: only when the first try failed.
+        if let old = items.first(where: { $0.url == url }) {
+            if case .failed = old.state { retry(old) }
             return
         }
-        await runLinkQueue()
+        items.append(DownloadItem(url: url))
+        fill()
     }
 
-    /// The waiting links, until none is left. Called again when an import ends (`runQueue`).
-    func runLinkQueue() async {
-        guard !isDownloading else { return }
-        var failures: [String] = []
-        while !linkQueue.isEmpty, !isImporting {
-            let url = linkQueue.removeFirst()
-            if let problem = await downloadAndImport(url, waiting: linkQueue.count) { failures.append(problem) }
-        }
-        if !failures.isEmpty {
-            let text = failures.joined(separator: "\n\n")
-            importMessage = importMessage.map { $0 + "\n\n" + text } ?? text
+    func retry(_ item: DownloadItem) {
+        guard case .failed = item.state else { return }
+        item.state = .waiting
+        item.detail = "Waiting"
+        item.cancelled = false
+        fill()
+    }
+
+    func remove(_ item: DownloadItem) {
+        item.cancelled = true
+        item.task?.cancel()
+        items.removeAll { $0.id == item.id }
+        fill()
+    }
+
+    private func fill() {
+        let running = items.filter { $0.state == .running }.count
+        for item in items.filter({ $0.state == .waiting }).prefix(max(0, Self.limit - running)) {
+            item.state = .running
+            item.detail = "Connecting…"
+            Task { await run(item) }
         }
     }
 
-    /// Returns what went wrong, or nil.
-    private func downloadAndImport(_ url: URL, waiting: Int) async -> String? {
-        isImporting = true
-        isDownloading = true
-        importProgress = ImportProgress(stage: .downloading, detail: url.host ?? "", fraction: nil, item: 1, itemCount: 1 + waiting,
-                                        itemName: url.lastPathComponent)
-        // 10.0.0: speed and time left next to the size.
+    private func run(_ item: DownloadItem) async {
         let meter = DownloadMeter()
-        let progress: (Int64, Int64, String) -> Void = { [weak self] done, total, name in
+        let progress: (Int64, Int64, String) -> Void = { [weak item] done, total, name in
             Task { @MainActor in
-                guard let self, self.isImporting else { return }
+                guard let item, item.state == .running else { return }
+                if item.name != name { item.name = name }
+                // The text changes at most twice a second; the server's packets come far more often.
+                guard let pace = meter.next(done: done, total: total) else { return }
                 let size = ByteCountFormatter.string(fromByteCount: done, countStyle: .file)
-                let pace = meter.describe(done: done, total: total)
                 if total > 0 {
-                    let whole = ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
-                    self.importProgress.detail = "\(name) · \(size) of \(whole)" + pace
-                    self.importProgress.fraction = min(1, Double(done) / Double(total))
+                    item.detail = "\(size) of \(ByteCountFormatter.string(fromByteCount: total, countStyle: .file))" + pace
+                    item.fraction = min(1, Double(done) / Double(total))
                 } else {
-                    self.importProgress.detail = "\(name) · \(size)" + pace
+                    item.detail = size + pace
                 }
             }
         }
-        do {
-            // 11.0.0: a connection that drops goes on where it stopped, up to five times.
-            var resume: Data?
-            var tries = 0
-            var file: URL?
-            while file == nil {
-                do {
-                    file = try await LinkDownloader.download(url, resume: resume, progress: progress) { [weak self] task in
-                        Task { @MainActor in self?.downloadTask = task }
+        // 11.0.0: a connection that drops goes on where it stopped, up to five times.
+        var tries = 0
+        while !item.cancelled {
+            do {
+                let file = try await LinkDownloader.download(item.url, resume: item.resume, progress: progress) { [weak item] task in
+                    Task { @MainActor in
+                        item?.task = task
+                        if item?.cancelled == true { task.cancel() }
                     }
-                } catch let error as URLError where LinkDownloader.canRetry(error) && tries < 5 {
-                    tries += 1
-                    resume = error.downloadTaskResumeData
-                    AppLog.log("download: connection lost (\(error.localizedDescription)), try \(tries), \(resume == nil ? "from the start" : "going on")")
-                    importProgress.detail = "Connection lost, trying again…"
-                    try await Task.sleep(nanoseconds: UInt64(tries) * 2_000_000_000)
                 }
+                AppLog.log("downloaded \(file.lastPathComponent) from \(item.url.host ?? "a link")")
+                items.removeAll { $0.id == item.id }
+                fill()
+                if item.cancelled { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) } else { finished(file) }
+                return
+            } catch {
+                item.task = nil
+                if item.cancelled { return }
+                if let lost = error as? URLError, LinkDownloader.canRetry(lost), tries < 5 {
+                    tries += 1
+                    item.resume = lost.downloadTaskResumeData
+                    item.detail = "Connection lost, trying again…"
+                    AppLog.log("download: connection lost (\(lost.localizedDescription)), try \(tries), \(item.resume == nil ? "from the start" : "going on")")
+                    try? await Task.sleep(nanoseconds: UInt64(tries) * 2_000_000_000)
+                    continue
+                }
+                AppLog.log("download failed for \(item.url.host ?? "a link"): \(error.localizedDescription)")
+                item.resume = (error as? URLError)?.downloadTaskResumeData
+                item.state = .failed(error.localizedDescription)
+                item.detail = error.localizedDescription
+                fill()
+                return
             }
-            downloadTask = nil
-            isDownloading = false
-            isImporting = false
-            guard let file else { return nil }
-            AppLog.log("downloaded \(file.lastPathComponent) from \(url.host ?? "a link")")
-            // The downloaded copy is deleted by the import queue when it is done with it.
-            await importItems([file])
-            return nil
-        } catch {
-            downloadTask = nil
-            isDownloading = false
-            isImporting = false
-            // Items picked while the download ran start now.
-            await runQueue()
-            let ns = error as NSError
-            if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return "The download was cancelled." }
-            AppLog.log("download failed for \(url.host ?? "a link"): \(error.localizedDescription)")
-            return "Couldn't download from \(url.host ?? "the link"): \(error.localizedDescription)"
         }
     }
 }
@@ -203,10 +243,15 @@ final class DownloadMeter {
     private var speed: Double = 0
     private var text = ""
 
-    func describe(done: Int64, total: Int64) -> String {
+    /// nil = the last text is less than half a second old (the first and last bytes always count).
+    func next(done: Int64, total: Int64) -> String? {
+        guard Date().timeIntervalSince(lastTime) >= 0.5 || (total > 0 && done >= total) else { return nil }
+        return describe(done: done, total: total)
+    }
+
+    private func describe(done: Int64, total: Int64) -> String {
         let now = Date()
-        let elapsed = now.timeIntervalSince(lastTime)
-        guard elapsed >= 0.5 else { return text }
+        let elapsed = max(0.05, now.timeIntervalSince(lastTime))
         let current = Double(max(0, done - lastBytes)) / elapsed
         speed = speed == 0 ? current : speed * 0.7 + current * 0.3
         lastTime = now

@@ -5,6 +5,8 @@ import SwiftUI
 extension SettingsKey {
     static let libraryGrouping = "libraryGrouping"    // LibraryGrouping raw value
     static let libraryCardSize = "libraryCardSize"    // LibraryCardSize raw value
+    /// Not in a Reset list: an order made by hand is the player's work, like tags.
+    static let libraryCustomOrder = "libraryCustomOrder"
     static let libraryViewKeys: [String] = [libraryGrouping, libraryCardSize]
 }
 
@@ -297,5 +299,69 @@ struct TagChip: View {
         }
         .buttonStyle(PressScaleStyle())
         .disabled(action == nil)
+    }
+}
+
+// MARK: - Arrange by Hand (11.1.0)
+
+/// Every game in a list to drag into an order of one's own; Library › Sort › My Order shows it.
+struct ArrangeGamesView: View {
+    @State private var games: [Game]
+    let saved: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    init(games: [Game], saved: @escaping () -> Void) {
+        _games = State(initialValue: games)
+        self.saved = saved
+    }
+
+    var body: some View {
+        NavigationStack {
+            NexList {
+                Section {
+                    ForEach(games) { game in
+                        HStack(spacing: 12) {
+                            CoverView(game: game, compact: true).frame(width: 42, height: 42)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(game.name).font(NexType.label).foregroundStyle(NexColor.text).lineLimit(1)
+                                Text(game.engine.badge).font(NexType.caption).foregroundStyle(NexColor.textSoft)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .contextMenu {
+                            Button { move(game, toTop: true) } label: { Label("Move to Top", systemImage: "arrow.up.to.line") }
+                            Button { move(game, toTop: false) } label: { Label("Move to Bottom", systemImage: "arrow.down.to.line") }
+                        }
+                    }
+                    .onMove { from, to in games.move(fromOffsets: from, toOffset: to) }
+                } footer: {
+                    Text("Drag the handles. Games you add later appear at the top.")
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .background(NexColor.ground.ignoresSafeArea())
+            .navigationTitle("My Order")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        GameOrder.save(games.map(\.id))
+                        saved()
+                        NexHaptics.success()
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+        }
+    }
+
+    private func move(_ game: Game, toTop: Bool) {
+        guard let index = games.firstIndex(where: { $0.id == game.id }) else { return }
+        withAnimation {
+            let item = games.remove(at: index)
+            games.insert(item, at: toTop ? 0 : games.count)
+        }
     }
 }

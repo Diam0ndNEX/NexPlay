@@ -440,6 +440,9 @@ struct LibraryView: View {
     @ObservedObject private var journal = PlayJournal.shared
     @State private var showHomeEditor = false
     @State private var showPalette = false
+    /// 11.1.0: the page to put the games in an order of one's own.
+    @State private var arranging = false
+    @AppStorage(SettingsKey.libraryCustomOrder) private var customOrder = ""
     /// What the command palette chose, run once it has closed.
     @State private var paletteChoice: PaletteChoice?
     @State private var tagging: TagRequest?
@@ -495,6 +498,7 @@ struct LibraryView: View {
     }
 
     private var visible: [Game] {
+        _ = customOrder  // redraws after Arrange by Hand
         var list = store.games.filter(isVisible)
         switch filter {
         case .all: break
@@ -697,12 +701,15 @@ struct LibraryView: View {
             Button("Cancel", role: .cancel) {}
             Button("Download") {
                 let link = linkText
-                Task { await store.importFromLink(link) }
+                store.importFromLink(link)
             }
         } message: {
             Text("Paste one or more download links to ZIP, 7z, RAR, HTML or SWF files. Google Drive, Dropbox, OneDrive and GitHub share links work too.")
         }
         .sheet(isPresented: $showHomeEditor) { HomeEditor() }
+        .sheet(isPresented: $arranging) {
+            ArrangeGamesView(games: LibrarySortOrder.custom.sort(store.games.filter(isVisible), sizes: [:])) { sortRaw = LibrarySortOrder.custom.rawValue }
+        }
         .sheet(isPresented: $showSetupCenter) {
             NavigationStack {
                 SetupCenterView()
@@ -881,10 +888,13 @@ struct LibraryView: View {
             .padding(.trailing, 18)
             .padding(.bottom, 74)
         }
-        if store.isImporting {
-            ImportCardHost(meter: store.importMeter) { store.cancelImport() }
-                .padding(.bottom, selecting ? 76 : 136)
+        VStack(spacing: 10) {
+            DownloadsCard(center: store.downloads)
+            if store.isImporting {
+                ImportCardHost(meter: store.importMeter) { store.cancelImport() }
+            }
         }
+        .padding(.bottom, selecting ? 76 : 136)
     }
 
     private func runPaletteChoice() {
@@ -1470,6 +1480,8 @@ struct LibraryView: View {
                     ForEach(LibrarySortOrder.allCases) { Text($0.title).tag($0.rawValue) }
                 }
                 .pickerStyle(.menu)
+                Button { arranging = true } label: { Label("Arrange by Hand…", systemImage: "hand.draw") }
+                    .disabled(store.games.isEmpty)
                 Picker("Layout", selection: $layout) {
                     Label("Grid", systemImage: "square.grid.2x2").tag("grid")
                     Label("List", systemImage: "list.bullet").tag("list")

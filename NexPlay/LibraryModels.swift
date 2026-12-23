@@ -26,8 +26,42 @@ extension SettingsKey {
     ]
 }
 
+/// 11.1.0: the order made in Arrange by Hand: game ids separated by commas (`libraryCustomOrder`).
+enum GameOrder {
+    static func load() -> [UUID] {
+        (UserDefaults.standard.string(forKey: SettingsKey.libraryCustomOrder) ?? "").split(separator: ",").compactMap { UUID(uuidString: String($0)) }
+    }
+
+    /// `ids` are the games that were on the page. Hidden games weren't: they keep their place after the game before them.
+    static func save(_ ids: [UUID]) {
+        let shown = Set(ids)
+        var result = ids
+        var previous: UUID?
+        for id in load() {
+            if !shown.contains(id) {
+                if let previous, let index = result.firstIndex(of: previous) { result.insert(id, at: index + 1) } else { result.insert(id, at: 0) }
+            }
+            previous = id
+        }
+        UserDefaults.standard.set(result.map(\.uuidString).joined(separator: ","), forKey: SettingsKey.libraryCustomOrder)
+    }
+
+    /// Games added since the order was made come first, the newest on top.
+    static func sort(_ games: [Game]) -> [Game] {
+        let places = Dictionary(load().enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        return games.sorted { a, b in
+            switch (places[a.id], places[b.id]) {
+            case let (x?, y?): return x < y
+            case (nil, nil): return a.addedAt > b.addedAt
+            case (nil, _): return true
+            case (_, nil): return false
+            }
+        }
+    }
+}
+
 enum LibrarySortOrder: String, CaseIterable, Identifiable {
-    case titleAZ, titleZA, addedNewest, addedOldest, playedRecent, playedLeastRecent, mostPlayed, leastPlayed, largest, smallest
+    case titleAZ, titleZA, addedNewest, addedOldest, playedRecent, playedLeastRecent, mostPlayed, leastPlayed, largest, smallest, custom
 
     var id: String { rawValue }
 
@@ -43,6 +77,7 @@ enum LibrarySortOrder: String, CaseIterable, Identifiable {
         case .leastPlayed: return "Least Played"
         case .largest: return "Largest"
         case .smallest: return "Smallest"
+        case .custom: return "My Order"
         }
     }
 
@@ -61,6 +96,7 @@ enum LibrarySortOrder: String, CaseIterable, Identifiable {
         case .leastPlayed: return games.sorted { $0.playSeconds < $1.playSeconds }
         case .largest: return games.sorted { (sizes[$0.id] ?? 0) > (sizes[$1.id] ?? 0) }
         case .smallest: return games.sorted { (sizes[$0.id] ?? 0) < (sizes[$1.id] ?? 0) }
+        case .custom: return GameOrder.sort(games)
         }
     }
 }

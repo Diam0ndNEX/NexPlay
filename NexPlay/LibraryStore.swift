@@ -245,12 +245,14 @@ final class LibraryStore: ObservableObject {
         set { importMeter.progress = newValue }
     }
     private var importCancel: ImportCancel?
-    /// A download from a link (LinkImport.swift), cancelled with the import card's X.
-    var downloadTask: URLSessionTask?
-    /// True while a link download runs (the queue waits for it).
-    var isDownloading = false
-    /// 11.0.0: links waiting to be downloaded.
-    var linkQueue: [URL] = []
+    /// 11.1.0: link downloads (LinkImport.swift) run next to imports; a finished one joins the import queue.
+    lazy var downloads: DownloadCenter = {
+        let center = DownloadCenter()
+        center.finished = { [weak self] file in
+            Task { @MainActor in await self?.importItems([file]) }
+        }
+        return center
+    }()
     /// 8.19.0: items picked while another import runs wait here instead of being dropped.
     private var importQueue: [ImportJob] = []
     private var queueRunning = false
@@ -260,11 +262,6 @@ final class LibraryStore: ObservableObject {
 
     func cancelImport() {
         importCancel?.cancel()
-        downloadTask?.cancel()
-        if !linkQueue.isEmpty {
-            AppLog.log("download: cancelled, \(linkQueue.count) waiting link(s) dropped")
-            linkQueue = []
-        }
         if !importQueue.isEmpty {
             AppLog.log("import: cancelled, \(importQueue.count) waiting item(s) dropped")
             for job in importQueue { ([job.url] + job.parts).forEach { Self.removeTemporary($0) } }
@@ -344,7 +341,7 @@ final class LibraryStore: ObservableObject {
 
     private func enqueue(_ jobs: [ImportJob]) {
         guard !jobs.isEmpty else { return }
-        if queueRunning || isDownloading {
+        if queueRunning {
             AppLog.log("import: \(jobs.count) item(s) queued behind the current import")
         }
         importQueue += jobs
@@ -352,10 +349,9 @@ final class LibraryStore: ObservableObject {
         if queueRunning { importProgress.itemCount = runTotal }
     }
 
-    /// Runs the queue unless it is already running (a link download that is still running starts it when done).
+    /// Runs the queue unless it is already running.
     func runQueue() async {
         guard !queueRunning, !importQueue.isEmpty else { return }
-        if isDownloading { return }
         queueRunning = true
         isImporting = true
         let cancel = ImportCancel()
@@ -392,9 +388,6 @@ final class LibraryStore: ObservableObject {
         if !importQueue.isEmpty {
             runTotal = importQueue.count
             Task { await self.runQueue() }
-        } else if !linkQueue.isEmpty, !isDownloading {
-            // Links pasted while this import ran.
-            Task { await self.runLinkQueue() }
         }
     }
 
