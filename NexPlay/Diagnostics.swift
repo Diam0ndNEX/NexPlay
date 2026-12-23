@@ -252,6 +252,7 @@ struct DiagnosticsView: View {
         let address = DeviceInfo.hasEntitlement(Entitlement.extendedVA)
         return NexForm {
             DeviceTestSection()
+            TestLinkSection()
             SelfTestSection(results: $selfTest)
 
             Section {

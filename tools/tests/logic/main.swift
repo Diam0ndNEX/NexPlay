@@ -178,5 +178,21 @@ check(turned.count == 43 && Array(turned[12..<20]) == [10, 7, 0, 1, 10, 7, 1, 1]
 check(sum16(Array(turned[0..<20])) == 0xffff && sum16(Array(turned[12..<20]) + [0, 6, 0, 23] + Array(turned[20...])) == 0xffff, "checksums still right")
 check(LoopbackPacket.turnedAround(Data([0x60] + [UInt8](repeating: 0, count: 39))) == nil && LoopbackPacket.turnedAround(Data([0x45])) == nil, "only whole IPv4 packets")
 
+// 11.2.0: Test Link.
+func link(_ text: String) -> LinkRequest? { if case .done(let r) = LinkRequest.parse(Data(text.utf8)) { return r }; return nil }
+let asked = link("POST /api/keys?find=a%20b+c&x HTTP/1.1\r\nHost: 10.0.0.9:8300\r\nContent-Length: 4\r\nX-Nex-Key: abc\r\n\r\nbodyX")
+check(asked?.path == "/api/keys" && asked?.query["find"] == "a b c" && asked?.query["x"] == "" && asked?.headers["x-nex-key"] == "abc" && asked?.body == Data("body".utf8), "request read")
+check(asked?.hostIsDevice == true && link("GET / HTTP/1.1\r\nHost: evil.example:8300\r\n\r\n")?.hostIsDevice == false && link("GET / HTTP/1.1\r\n\r\n")?.hostIsDevice == false, "only the device's own address")
+if case .more = LinkRequest.parse(Data("POST / HTTP/1.1\r\nContent-Length: 9\r\n\r\nabc".utf8)) { check(true, "waits for the body") } else { check(false, "waits for the body") }
+for bad in ["nonsense\r\n\r\n", "POST / HTTP/1.1\r\nContent-Length: 99999999\r\n\r\n", "POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n", "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n", String(repeating: "a", count: 20_000)] {
+    if case .bad = LinkRequest.parse(Data(bad.utf8)) { check(true, "refused") } else { check(false, "refused: \(bad.prefix(40))") }
+}
+check(["10.0.0.4", "192.168.1.2", "172.20.0.1", "169.254.3.3", "127.0.0.1", "fe80::1%en0", "fd12::3", "::ffff:10.0.0.4", "::1"].allSatisfy(LinkRequest.isLocalAddress), "home network")
+check(!["8.8.8.8", "172.32.0.1", "192.169.1.1", "2001:db8::1", "::ffff:8.8.8.8", "", "fdhost"].contains(where: LinkRequest.isLocalAddress), "nobody else")
+check(LinkRequest.steps(["z", "LEFT:500", "wait:1000", "f12", "5"]) == [.init(code: 90, milliseconds: 80), .init(code: 37, milliseconds: 500), .init(code: 0, milliseconds: 1000), .init(code: 123, milliseconds: 80), .init(code: 53, milliseconds: 80)], "keys")
+check([[], ["zz"], ["left:0"], ["left:99999"], ["ü"], ["f13"], ["a:1:2"]].allSatisfy { LinkRequest.steps($0) == nil }, "wrong keys")
+check(LinkRequest.same("ab", "ab") && !LinkRequest.same("ab", "ac") && !LinkRequest.same("", ""), "keys compared")
+check(LinkRequest.isEnvironmentName("MADEIRA_D3D9_X64") && !LinkRequest.isEnvironmentName("A B") && !LinkRequest.isEnvironmentName(""), "environment names")
+
 print("\(passed) checks passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

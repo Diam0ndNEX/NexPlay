@@ -474,7 +474,8 @@ jobs:
   # GitHub drops a job that waited 15 minutes for a Mac. Ask again, for the other kind.
   again:
     needs: [prepare, runtime]
-    if: always() && needs.runtime.result == 'cancelled' && github.event.inputs.tries != '0'
+    # GitHub calls a job that never got a Mac cancelled in one place and failed in another: the step below looks itself.
+    if: always() && needs.runtime.result != 'success' && needs.runtime.result != 'skipped' && github.event.inputs.tries != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

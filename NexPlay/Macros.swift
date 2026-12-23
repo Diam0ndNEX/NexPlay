@@ -193,6 +193,12 @@ final class MacroFeature: PlayerFeature {
 
     func play(_ macro: GameMacro) { ready().play(macro) }
 
+    /// 11.2.0: Test Link presses keys the same way.
+    override func didFinishLoad() {
+        let context = self.context
+        TestLinkGame.press = { [weak context] key, down in context?.keyRouter?.press(key, down) }
+    }
+
     override func shutdown() {
         context.keyRouter?.onPress = nil
         runner?.shutdown()

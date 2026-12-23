@@ -171,6 +171,7 @@ struct NexPlayApp: App {
                     OrientationManager.unlock()
                     // 8.2.2: player order, player lights and rumble for every engine.
                     NexControllerHub.shared.start()
+                    TestLink.shared.apply()
                     #if targetEnvironment(simulator)
                     // 9.7.1: Simulator builds import the test games build_sim.sh put in Documents/NexPlayTestGames.
                     await SimTestGames.importPending(into: store)
