@@ -96,7 +96,55 @@ jobs:
           echo "No Mac free: started again on the other kind" >> "$GITHUB_STEP_SUMMARY"
           gh run cancel ${{ github.run_id }} -R "$R"
 
+  # Is there a finished test build of exactly this code (docs and workflows aside)? Then that one is released, in a
+  # minute and without a Mac, and nothing is built again.
+  reuse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+      TAG: build-${{ github.run_number }}-mkxp
+      IPA: NexPlay-mkxp-unsigned
+    steps:
+      - uses: actions/checkout@v4
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (inputs.release && inputs.mkxp && !inputs.clean))
+      - name: Look for a finished build of this code
+        id: find
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (inputs.release && inputs.mkxp && !inputs.clean))
+        run: |
+          gh api "repos/$R/actions/artifacts?name=$IPA&per_page=20" \
+            -q '.artifacts[]|select(.expired==false)|(.workflow_run.id|tostring)+" "+.workflow_run.head_sha' > /tmp/builds || true
+          while read -r id sha; do
+            [ "$(gh api "repos/$R/actions/runs/$id" -q '.conclusion+" "+.path')" = "success .github/workflows/build.yml" ] || continue
+            git fetch -q --depth 1 origin "$sha" || continue
+            if git diff --quiet "$sha" HEAD -- . ':!docs' ':!.github' ':!*.md'; then
+              gh run download "$id" -R "$R" -n "$IPA" -D ready || continue
+              echo "run=$id" >> "$GITHUB_OUTPUT"
+              echo "Same code as the test build $id: released without building again" | tee -a "$GITHUB_STEP_SUMMARY"
+              break
+            fi
+          done < /tmp/builds
+      - name: Release notes
+        if: steps.find.outputs.run != ''
+        run: python3 tools/ci/release_notes.py build/release-notes.md
+      - uses: softprops/action-gh-release@v2
+        if: steps.find.outputs.run != ''
+        with:
+          body_path: build/release-notes.md
+          tag_name: ${{ env.TAG }}
+          name: NexPlay build ${{ github.run_number }} (XP/VX/Ace core)
+          files: ready/${{ env.IPA }}.ipa
+      - name: Add this build to the FlareStore source
+        if: steps.find.outputs.run != ''
+        continue-on-error: true
+        run: bash tools/source/publish_source.sh "$TAG" "ready/$IPA.ipa"
+
   build:
+    needs: reuse
+    if: needs.reuse.outputs.run == ''
     runs-on: ${{ inputs.mac || 'macos-latest' }}
     timeout-minutes: 90
     env:
