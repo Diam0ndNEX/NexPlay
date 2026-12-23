@@ -337,7 +337,8 @@ struct LibraryEntry: Codable, Identifiable {
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
-    var displayMode: DisplayMode { display.flatMap(DisplayMode.init(rawValue:)) ?? .fit }
+    /// NexPlay 12.1.0: Aspect unless chosen (was Fit): a game in a window that isn't shaped like the screen was stretched.
+    var displayMode: DisplayMode { display.flatMap(DisplayMode.init(rawValue:)) ?? .aspect }
 
     var launchArguments: String {
         if desktop == true { return "/desktop=shell,\(resolution) C:\\windows\\system32\\services.exe" }

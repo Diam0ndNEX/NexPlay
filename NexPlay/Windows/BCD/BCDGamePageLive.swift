@@ -338,7 +338,7 @@ import UniformTypeIdentifiers
                                + Self.iPadResolutionHint),
             BCDGameSetting(id: "scaling", title: "Scaling",
                            kind: .choice(DisplayMode.allCases.map { BCDGameChoice(value: $0.rawValue, label: Self.scaling[$0.rawValue] ?? $0.label) }),
-                           value: entry.displayMode.rawValue, defaultValue: DisplayMode.fit.rawValue,
+                           value: entry.displayMode.rawValue, defaultValue: DisplayMode.aspect.rawValue,
                            note: "Fit shows the whole picture, with bars where its shape differs from the screen's. Fill and crop covers the screen. Stretch fills it and bends the shape. The game's own shape fits what the game really draws, so a 4:3 picture stays 4:3."),
             BCDGameSetting(id: "orientation", title: "Screen orientation", kind: .choice(orientations), value: entry.orientationLock ?? "", defaultValue: "",
                            note: "How the screen turns while this game runs. Landscape keeps it in landscape however you hold the device, lying down, say; it goes back to following the device when the game ends. Settings has the choice for every game."),

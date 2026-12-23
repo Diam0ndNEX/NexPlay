@@ -319,8 +319,9 @@ final class TestLink: ObservableObject {
         case "engine": file = documents.appendingPathComponent("bcd-log.txt")
         case "session": file = TestLink.newest(in: documents.appendingPathComponent("logs"))
         case "unity": file = TestLink.unityLog(documents.appendingPathComponent("wine/drive_c/users"))
+        case "own": file = TestLink.ownLog([documents.appendingPathComponent("wine/drive_c/users"), NexPlaySession.game.map { Paths.folder(for: $0) }].compactMap { $0 })
         case "report": return Answer(type: "text/plain; charset=utf-8", body: Data(DeviceInfo.report().utf8))
-        default: return .problem("app, game, previousgame, engine, session, unity or report")
+        default: return .problem("app, game, previousgame, engine, session, unity, own or report")
         }
         guard let file, let text = TestLink.tail(file, bytes: 4_000_000) else { return .problem("That log is empty.", status: 404) }
         var lines = text.split(separator: "\n", omittingEmptySubsequences: true)
@@ -333,6 +334,25 @@ final class TestLink: ObservableObject {
         }
         let count = min(max(Int(query["lines"] ?? "") ?? 200, 1), 5000)
         return Answer(type: "text/plain; charset=utf-8", body: Data(lines.suffix(count).joined(separator: "\n").utf8))
+    }
+
+    /// 12.1.0: the newest log a game wrote in the last hour, on the Windows drive or in its own folder.
+    private static func ownLog(_ roots: [URL]) -> URL? {
+        var best: (file: URL, date: Date)?
+        for root in roots {
+            guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
+                                                              options: [.skipsHiddenFiles]) else { continue }
+            for case let url as URL in walker {
+                if walker.level > 8 { walker.skipDescendants() }
+                let name = url.lastPathComponent.lowercased()
+                guard name.hasSuffix(".log") || (name.hasSuffix(".txt") && (name.contains("log") || name.contains("error") || name.contains("crash"))),
+                      let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
+                      let date = values.contentModificationDate, (values.fileSize ?? 0) > 0,
+                      Date().timeIntervalSince(date) < 3600, date > (best?.date ?? .distantPast) else { continue }
+                best = (url, date)
+            }
+        }
+        return best?.file
     }
 
     /// The newest Player.log a Unity game wrote on the Windows drive (users/<name>/AppData/LocalLow/<maker>/<game>).
