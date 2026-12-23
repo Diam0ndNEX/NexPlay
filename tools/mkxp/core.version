@@ -1,7 +1,7 @@
 # The mkxp-z engine release that tools/fetch_mkxp_core.sh downloads, from
 # github.com/mateo-m/mkxp-z-apple-mobile (the core Empo uses). The release notes give the sha256.
 # EMPO_COMMIT pins the Empo files the build borrows (GameCore.h, the bridge and the framework scripts).
-MKXP_CORE_VERSION=v27
-MKXP_CORE_SHA256=448835224f73692c8cbaf99872f14d99dcd0dd152c8234055840c798a71ee047
+MKXP_CORE_VERSION=v40
+MKXP_CORE_SHA256=4fb595a172d208efc71190fbe1f2069721082bf4323908b79872c5509e198b5c
 MKXP_CORE_ASSET=mkxp-z-ios.tar.gz
-EMPO_COMMIT=add67f49aef08e1e60a85b29de55ebbc263e4ad4
+EMPO_COMMIT=b1514e21a66bf5d8a7fa69d639d552b810d84258

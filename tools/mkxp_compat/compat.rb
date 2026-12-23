@@ -706,8 +706,10 @@ begin
       end
     end
   end
+  # 11.1.0: core v40 sorts them itself (MKXPSaveFS.windows_glob, folder by folder, sort: false respected).
+  NEX_CORE_GLOB = defined?(MKXPSaveFS) && MKXPSaveFS.respond_to?(:windows_glob, true) unless defined?(NEX_CORE_GLOB)
   class << Dir
-    unless method_defined?(:nex_glob_orig)
+    unless NEX_CORE_GLOB || method_defined?(:nex_glob_orig)
       alias_method :nex_glob_orig, :glob
       alias_method :nex_aref_orig, :[]
       def glob(pattern, *rest, &block)

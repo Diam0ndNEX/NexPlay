@@ -9,6 +9,7 @@
 #if NEXPLAY_MKXP
 import UIKit
 import Darwin
+import AVFAudio
 
 /// The gamecore_* functions, looked up with dlsym so the app links without the core.
 private struct GameCoreSymbols {
@@ -38,6 +39,8 @@ private struct GameCoreSymbols {
     let injectKey: KeyEvent
     let requestPause: Void0?
     let requestResume: Void0?
+    /// 11.1.0 (core v40): starts the sound again after iOS stopped it for a call.
+    let restartAudio: Void0?
     // Optional launch steps (Empo's GameCore.h order). A core without one just skips it.
     let setDebugLogPath: SetPath?
     let setSetting: SetSetting?
@@ -83,6 +86,7 @@ private struct GameCoreSymbols {
             setGamePath: setPath, runApp: run, injectKey: key,
             requestPause: symbol("gamecore_requestPause", Void0.self),
             requestResume: symbol("gamecore_requestResume", Void0.self),
+            restartAudio: symbol("gamecore_restartAudio", Void0.self),
             setDebugLogPath: symbol("gamecore_setDebugLogPath", SetPath.self),
             setSetting: symbol("gamecore_setSetting", SetSetting.self),
             applySessionConfig: symbol("gamecore_applySessionConfig", ApplyConfig.self),
@@ -257,6 +261,9 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
         // core's event loop (on the MAIN thread) waits for the game thread to stop at its next frame. A paused game
         // never gets there, so the main thread waited forever: no touches, no menu, no HUD after coming back.
         // The game is resumed before the app leaves the screen.
+        // 11.1.0 (core v40): a call stops the sound; the core starts it again once the session is ours.
+        NotificationCenter.default.addObserver(self, selector: #selector(audioInterrupted(_:)),
+                                               name: AVAudioSession.interruptionNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resumeBeforeBackground),
                                                name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resumeBeforeBackground),
@@ -371,7 +378,12 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
         // save shows which file it read and what the engine fixed in it.
         core.setSaveEventCallback?({ event, detail, _ in
             let text = detail.map { String(cString: $0) } ?? ""
-            AppLog.log(event == 1 ? "mkxp: the core repaired a save value: \(text)" : "mkxp: game loaded save \(text)")
+            switch event {
+            case 0: AppLog.log("mkxp: game loaded save \(text)")
+            case 1: AppLog.log("mkxp: the core repaired a save value: \(text)")
+            case 4: AppLog.log("mkxp: Windows function the core doesn't have: \(text)")
+            default: AppLog.log("mkxp: core event \(event): \(text)")
+            }
         }, box)
         core.setTerminatedCallback?({ userdata in
             guard let userdata = userdata else { return }
@@ -535,7 +547,7 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
         // 8.14.0: wired like the web player (presets, Edit Button page, reset, global size and opacity).
         NativePad.wire(overlay, game: game) { [weak host] in host }
         overlay.isHidden = !game.gamepad
-        overlay.onKey = { [weak self] key, down in self?.send(key, down) }
+        overlay.onKey = { [weak self] key, down in self?.pressed(key, down) }
         overlay.onAction = { [weak self] action, down in self?.handleAction(action, down) }
         overlay.onEditingChanged = { [weak self] editing in self?.editingChanged(editing) }
         host.view.addSubview(overlay)
@@ -551,9 +563,10 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
         controlsWindow = window
         self.host = host
         self.overlay = overlay
+        extras.applyEffects()
 
         let manager = PhysicalControllerManager(gameID: game.id)
-        manager.onKey = { [weak self] key, down in self?.send(key, down) }
+        manager.onKey = { [weak self] key, down in self?.pressed(key, down) }
         manager.onAction = { [weak self] action, down in self?.handleAction(action, down) }
         manager.start()
         controllers = manager
@@ -650,6 +663,7 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
             NativePad.resetLayout(overlay, game: self.game)
         }
         setup.type = { [weak self] text in self?.typeText(text) }
+        setup.extras = extras
         setup.exit = { exit(0) }
         // 9.9.0: save states. The game must run to answer, so these close the menu and resume first.
         setup.states = { [weak self] in
@@ -711,9 +725,9 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
         case .gamePanel:
             if down { openPanel() }
         case .scrollUp:
-            send(.pageUp, down)
+            pressed(.pageUp, down)
         case .scrollDown:
-            send(.pageDown, down)
+            pressed(.pageDown, down)
         case .showKeyboard:
             if down { openPanel() }
         case .quickSave:
@@ -723,7 +737,7 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
         case .mouseLeft, .mouseRight:
             if down { AppLog.log("mkxp: \(action.title) is not available for XP/VX/VX Ace games") }
         default:
-            if let key = action.padKey { send(key, down) }
+            if let key = action.padKey { pressed(key, down) }
         }
     }
 
@@ -992,6 +1006,18 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [core] in core.injectKey(scancode, 0) }
     }
 
+    @objc nonisolated private func audioInterrupted(_ note: Notification) {
+        let raw = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue ?? 0
+        guard AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+        // The note can arrive on another thread; the core wants the main one.
+        Task { @MainActor [weak self] in
+            guard let restart = self?.core.restartAudio else { return }
+            NexAudioSession.configure(reason: "mkxp interruption ended")
+            restart()
+            AppLog.log("mkxp: sound started again after an interruption")
+        }
+    }
+
     @objc private func resumeBeforeBackground() {
         guard paused, canPause else { return }
         AppLog.log("mkxp: app leaving the screen, the game is resumed so it can't lock up")
@@ -1020,6 +1046,17 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
 
     /// DOM keyCode to SDL scancode, the keys GameCore.h expects.
     private var sentLogged = 0
+
+    /// 11.1.0: macros and screen effects (EngineExtras.swift). The layer sits in the window of the touch controls.
+    private lazy var extras = EngineExtras(game: game, name: "mkxp", surface: { [weak self] in self?.host?.view },
+                                           below: { [weak self] in self?.overlay },
+                                           press: { [weak self] key, down in self?.send(key, down) })
+
+    /// A key from the touch controls or a controller.
+    private func pressed(_ key: PadKey, _ down: Bool) {
+        extras.heard(key, down)
+        send(key, down)
+    }
 
     private func send(_ key: PadKey, _ down: Bool) {
         let code = key.keyCode
@@ -1068,6 +1105,7 @@ private final class MkxpViewController: UIViewController, RubyPlayerControlling 
     }
 
     func shutdownRuby() {
+        extras.shutdown()
         ScreenRate.set(gameRate: 0)
         // 8.20.1: the heartbeat, the main-thread watchdog and the fps sampler kept running after the game closed.
         heartbeat?.invalidate()
