@@ -1,15 +1,13 @@
-# Paste as .github/workflows/build.yml (NexPlay 10.3.0; replaces the 8.16.1 file).
-# 10.3.0: much faster. The steps between "caches restored" and "IPA ready" are now tools/ci/build_app.sh, so later
-# speed-ups don't need a new workflow file. What makes it fast:
-#  - last run's Xcode build folder is restored and every source file gets a date made from its content
-#    (tools/ci/stable_mtimes.py), so Xcode only compiles the files that changed (a small change: about 1 min instead
-#    of 5+); the release is published before the build folder is saved, so saving doesn't delay the IPA,
-#  - XcodeGen and ldid come from a cache instead of Homebrew,
-#  - StikJIT, the Windows engine and the mkxp core download side by side,
-#  - older build-folder caches are deleted after each run, so they never push out the Windows runtime caches.
-# Run workflow > clean = on builds from scratch (if a build ever acts strangely).
-# Unchanged: a push that only changes *.md / docs/ doesn't build, a newer push cancels an older running build,
-# the XP/VX/Ace core is in every build, package_extras.sh adds the later parts.
+# Paste as .github/workflows/build.yml (NexPlay 11.0.0; replaces the 10.3.0 file).
+# New in 11.0.0:
+#  - a one-minute check on Linux runs beside the Mac build (tools/ci/check.sh: every Swift file parses, the logic tests,
+#    page scripts, versions) and stops the Mac build when it fails,
+#  - when the build fails, its first errors are on the run's summary page, ready to copy (tools/ci/summary.py),
+#  - the release shows what changed (from docs/CHANGELOG.md),
+#  - Run workflow > "Publish" off = a test build: the IPA is attached to the run, no release and no FlareStore update.
+#    A build of another branch is always a test build.
+# Unchanged: last run's build folder is reused, a push that only changes *.md / docs/ doesn't build, a newer push cancels
+# an older running build, the XP/VX/Ace core is in every build. Tune the build in tools/ci/build_app.sh, not here.
 name: Build NexPlay
 
 on:
@@ -28,6 +26,10 @@ on:
         description: "Build from scratch (ignore the saved build folder)"
         type: boolean
         default: false
+      release:
+        description: "Publish: make a release and update FlareStore"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -38,8 +40,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Quick checks (tools/ci/check.sh)
+        run: bash tools/ci/check.sh
+      - name: Stop the Mac build
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} -R "${{ github.repository }}"
+
   build:
     runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.release) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -90,15 +108,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/ci/build_app.sh
 
-      - uses: softprops/action-gh-release@v2
+      - name: Attach the IPA to this run (test build)
+        if: env.PUBLISH != 'true'
+        uses: actions/upload-artifact@v4
         with:
+          name: ${{ env.IPA_NAME }}
+          path: ${{ env.IPA_NAME }}.ipa
+          compression-level: 0
+          retention-days: 7
+
+      - uses: softprops/action-gh-release@v2
+        if: env.PUBLISH == 'true'
+        with:
+          body_path: build/release-notes.md
           tag_name: build-${{ github.run_number }}${{ env.NEXPLAY_MKXP == '1' && '-mkxp' || '' }}
           name: NexPlay build ${{ github.run_number }}${{ env.NEXPLAY_MKXP == '1' && ' (XP/VX/Ace core)' || '' }}
           files: ${{ env.IPA_NAME }}.ipa
 
       # 10.5.7: FlareStore/ESign/Feather/SideStore source on the `source` branch (tools/source/publish_source.sh).
       - name: Add this build to the FlareStore source
-        if: success()
+        if: success() && env.PUBLISH == 'true'
         continue-on-error: true
         run: bash tools/source/publish_source.sh "build-${{ github.run_number }}${{ env.NEXPLAY_MKXP == '1' && '-mkxp' || '' }}" "${{ env.IPA_NAME }}.ipa"
 
