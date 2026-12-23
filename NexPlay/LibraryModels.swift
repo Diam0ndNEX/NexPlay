@@ -333,6 +333,8 @@ final class AppState: ObservableObject {
     @Published var settingsPage: NexSettingsPage?
     /// 11.0.0: a game page to open (Spotlight, Shortcuts).
     @Published var pendingPage: UUID?
+    /// 11.1.0: a widget was tapped.
+    @Published var pendingLink: NexLink?
 
     /// The running app's state, for App Intents.
     static weak var current: AppState?
@@ -341,6 +343,16 @@ final class AppState: ObservableObject {
 }
 
 /// Links that start a game: nexplayapp://play/<game-id>. The game menu copies one for the Shortcuts app.
+/// 11.1.0: what the widgets ask for: nexplayapp://continue, surprise, search, library, activity.
+enum NexLink: String {
+    case resume = "continue", surprise, search, library, activity
+
+    init?(_ url: URL) {
+        guard url.scheme?.lowercased() == PlayLink.scheme, let kind = NexLink(rawValue: (url.host ?? "").lowercased()) else { return nil }
+        self = kind
+    }
+}
+
 enum PlayLink {
     static let scheme = "nexplayapp"
 

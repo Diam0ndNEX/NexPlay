@@ -38,6 +38,7 @@ targets:
       - target: NexPlayJITHelper
       # 8.6.4: BCD's helper memory extension (opt-in: Settings › Windows Games › Memory › Helper Memory).
       - target: NexPlayMemoryHost
+      - target: NexPlayWidgets
       - framework: vendor/StikJIT/StikJIT.xcframework
         embed: true
         link: false
@@ -132,3 +133,24 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
         CLANG_ENABLE_OBJC_ARC: YES
+
+  # 11.1.0: Home Screen and Lock Screen widgets (shortcuts only, no entitlements: see NexPlayWidgets.swift).
+  NexPlayWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: NexPlayWidgets
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nexplay.app.Widgets
+        PRODUCT_NAME: NexPlayWidgets
+        INFOPLIST_FILE: NexPlayWidgets/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        SWIFT_VERSION: "5.0"

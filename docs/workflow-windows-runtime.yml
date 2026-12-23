@@ -1,4 +1,8 @@
-# Paste as .github/workflows/build-windows-runtime.yml (NexPlay 8.0.0; replaces the 7.13.2 file).
+# Paste as .github/workflows/build-windows-runtime.yml (NexPlay 11.1.0; replaces the 8.0.0 file).
+# 11.1.0: stops within a minute when this BCD version has an engine release already ("force" builds it anyway) or when
+# BCD's repository or tag can't be reached; every part runs side by side only when it is really missing; the errors of a
+# failed build are on the run's page; old caches of this workflow are deleted, but no longer the app build's (that made
+# the next NexPlay build start from nothing).
 # Builds BCD's Windows engine (Wine + FEX + DXMT, the Windows DLLs and the static libraries BCD's app code links) and
 # publishes it as a windows-engine-* release. 8.0.0: BCD's app is no longer built here (no BCDCore.framework, no patch
 # script): NexPlay compiles BCD's app code itself (NexPlay/Windows/BCD) and links this engine. Run it by hand
@@ -21,6 +25,14 @@ on:
         description: "BCD tag to build (empty = tools/windows/runtime.version)"
         type: string
         default: ""
+      force:
+        description: "Build even when this version is already released"
+        type: boolean
+        default: false
+
+# One engine build at a time: two would overwrite each other's caches.
+concurrency:
+  group: windows-runtime
 
 permissions:
   contents: write
@@ -31,54 +43,73 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      needed: ${{ steps.tag.outputs.needed }}
+      parts: ${{ steps.parts.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: tools/windows
       - name: Choose the BCD version
         id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ github.event.inputs.force }}
         run: |
           TAG="${{ github.event.inputs.bcd_tag }}"
           if [ -z "$TAG" ]; then TAG=$(tr -d '[:space:]' < tools/windows/runtime.version); fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Building BCD $TAG"
+          if ! git ls-remote --exit-code --tags https://github.com/thebcd69/bcd-games "refs/tags/$TAG" > /dev/null 2>&1; then
+            echo "::error::BCD $TAG can't be reached at github.com/thebcd69/bcd-games (renamed, private, removed, or a wrong tag). The engine release NexPlay already has keeps working."
+            exit 1
+          fi
+          DONE=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[].tag_name' | grep "^windows-engine-$TAG-" | head -1 || true)
+          if [ -n "$DONE" ] && [ "$FORCE" != "true" ]; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo "## Nothing to build" >> "$GITHUB_STEP_SUMMARY"
+            echo "BCD $TAG is already released as \`$DONE\`. Run again with *Build even when...* to make it anew." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Which parts have no cache yet? Only those get a Mac.
+      - name: Look for finished parts
+        id: parts
+        if: steps.tag.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          KEYS=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100&key=nexplay-" --paginate --jq '.actions_caches[].key' || true)
+          export KEYS
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          tag, keys = os.environ["TAG"], os.environ.get("KEYS", "").split()
+          paths = {
+              "llvm": ["bcd/toolchains/llvm-ios-build", "bcd/.nexplay-cache/keys-llvm.json"],
+              "fex-ios": ["bcd/FEX/build-ios", "bcd/.nexplay-cache/keys-fex-ios.json"],
+              "wine-native": ["bcd/wine/build-native", "bcd/.nexplay-cache/keys-wine-native.json"],
+              "gnutls": ["bcd/toolchains/gnutls-ios", "bcd/build/gnutls-ios/obj", "bcd/build/gnutls-ios/src", "bcd/.nexplay-cache/keys-gnutls.json"],
+              "ffmpeg": ["bcd/toolchains/ffmpeg-ios", "bcd/.nexplay-cache/keys-ffmpeg.json"],
+              "opengl": ["bcd/app/Madeira/gl", "bcd/app/Madeira/licenses", "bcd/.nexplay-cache/keys-opengl.json"],
+          }
+          done = any(key.startswith("nexplay-bcd-%s-ok-" % tag) for key in keys)
+          parts = [] if done else [{"part": name, "paths": "\n".join(files) + "\n"} for name, files in paths.items()
+                                   if "nexplay-part-%s-%s" % (name, tag) not in keys]
+          print("parts=" + json.dumps(parts))
+          PY
 
   part:
     needs: prepare
+    if: needs.prepare.outputs.needed == 'true' && needs.prepare.outputs.parts != '[]'
     runs-on: macos-15
     timeout-minutes: 300
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - part: llvm
-            paths: |
-              bcd/toolchains/llvm-ios-build
-              bcd/.nexplay-cache/keys-llvm.json
-          - part: fex-ios
-            paths: |
-              bcd/FEX/build-ios
-              bcd/.nexplay-cache/keys-fex-ios.json
-          - part: wine-native
-            paths: |
-              bcd/wine/build-native
-              bcd/.nexplay-cache/keys-wine-native.json
-          - part: gnutls
-            paths: |
-              bcd/toolchains/gnutls-ios
-              bcd/build/gnutls-ios/obj
-              bcd/build/gnutls-ios/src
-              bcd/.nexplay-cache/keys-gnutls.json
-          - part: ffmpeg
-            paths: |
-              bcd/toolchains/ffmpeg-ios
-              bcd/.nexplay-cache/keys-ffmpeg.json
-          - part: opengl
-            paths: |
-              bcd/app/Madeira/gl
-              bcd/app/Madeira/licenses
-              bcd/.nexplay-cache/keys-opengl.json
+        # [{part, paths}]: only the parts that are missing (an `include` list here would add the others back).
+        include: ${{ fromJSON(needs.prepare.outputs.parts) }}
     env:
       BCD_TAG: ${{ needs.prepare.outputs.tag }}
       NEXPLAY_PART: ${{ matrix.part }}
@@ -145,7 +176,7 @@ jobs:
 
   runtime:
     needs: [prepare, part]
-    if: always() && needs.prepare.result == 'success'
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.needed == 'true'
     runs-on: macos-15
     timeout-minutes: 360
     env:
@@ -320,12 +351,23 @@ jobs:
         run: |
           KEEP_BCD="nexplay-bcd-${BCD_TAG}-ok-${{ github.run_id }}"
           KEEP_CC="nexplay-ccache-${BCD_TAG}-${{ github.run_id }}"
-          gh cache list -R "$GITHUB_REPOSITORY" --key nexplay- --limit 200 --json key -q '.[].key' | while read -r key; do
+          gh cache list -R "$GITHUB_REPOSITORY" --key nexplay- --limit 200 --json key -q '.[].key' | grep -E '^nexplay-(bcd|part|ccache)-' | while read -r key; do
             if [ "$key" != "$KEEP_BCD" ] && [ "$key" != "$KEEP_CC" ]; then
               echo "deleting cache $key"
               gh cache delete "$key" -R "$GITHUB_REPOSITORY" || true
             fi
           done
+
+      - name: What went wrong
+        if: failure() && steps.build.outcome == 'failure'
+        run: |
+          {
+            echo "## The engine didn't build"
+            echo "The first errors (the whole log is the *runtime-logs* file below):"
+            echo '```'
+            grep -nE "(^|[^a-z])(error|fatal error|undefined symbol|FAILED)[: ]" bcd/engine.log | head -25 || tail -n 25 bcd/engine.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload logs
         if: always()

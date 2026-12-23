@@ -613,7 +613,13 @@ struct LibraryView: View {
             guard let game = store.game(id: id), isVisible(game), playing == nil else { return }
             detail = game
         }
+        .onChange(of: appState.pendingLink) { _, link in
+            guard let link else { return }
+            appState.pendingLink = nil
+            follow(link)
+        }
         .task {
+            if let link = appState.pendingLink { appState.pendingLink = nil; follow(link) }
             // Asked for before this screen existed (a Shortcut or Spotlight started NexPlay).
             if let id = appState.pendingPlay { appState.pendingPlay = nil; startFromLink(id) }
             if let id = appState.pendingPage, let game = store.game(id: id), isVisible(game) {
@@ -933,6 +939,28 @@ struct LibraryView: View {
     }
 
     /// A play link, a Shortcut or Siri.
+    /// 11.1.0: a widget's shortcut. A running game is never interrupted.
+    private func follow(_ link: NexLink) {
+        guard playing == nil else { return }
+        if link == .resume {
+            // Hidden games stay out of it, like in Shortcuts.
+            let last = store.games.filter { isVisible($0) && $0.lastPlayed != nil }.max { ($0.lastPlayed ?? .distantPast) < ($1.lastPlayed ?? .distantPast) }
+            if let last { startFromLink(last.id) } else { tab = .library }
+            return
+        }
+        let wait = detail == nil ? 0.0 : 0.6
+        detail = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+            switch link {
+            case .surprise: surprise()
+            case .search: showPalette = true
+            case .library: tab = .library
+            case .activity: tab = .activity
+            case .resume: break
+            }
+        }
+    }
+
     private func startFromLink(_ id: UUID) {
         // Hidden games only start from a link while hidden games are shown.
         guard let game = store.game(id: id), isVisible(game), playing == nil else { return }

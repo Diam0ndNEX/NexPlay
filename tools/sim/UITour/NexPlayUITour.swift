@@ -140,6 +140,30 @@ final class NexPlayUITour: XCTestCase {
 
     // MARK: the tour
 
+    /// 11.1.0: the main screens again in light mode (iPhone) or on the side (iPad), and the screens the long tour skips.
+    func testLook() {
+        app.launchArguments += ["-theme", ProcessInfo.processInfo.environment["NEXPLAY_TOUR_THEME"] ?? "light"]
+        app.launch()
+        wait(8)
+        let ok = app.alerts.buttons["OK"].firstMatch
+        if ok.exists { ok.tap(); wait(1) }
+        tap("Home"); wait(1.5); shot("look-home")
+        tap("Activity"); wait(1.5); shot("look-activity")
+        tap("Library"); wait(1.5); shot("look-library")
+        tap("Sort and view"); wait(1)
+        if tap("Arrange by Hand…") { wait(1.5); shot("look-arrange"); tap("Cancel"); wait(1) } else { tapOutside() }
+        tap("Settings"); wait(1.5); shot("look-settings")
+        let controls = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Controls")).firstMatch
+        if controls.waitForExistence(timeout: 3) { controls.tap(); wait(1.5); shot("look-controls"); back() }
+        if openGame("CommunityLighting") { shot("look-game-page"); back() }
+        // The cheat engine of web games, in a Twine story.
+        if openGame("Bench Twine"), tap("Play") {
+            _ = app.buttons["Game controls"].firstMatch.waitForExistence(timeout: 30)
+            wait(8); shot("look-twine")
+            if barTap("Cheat engine") { wait(2); shot("look-web-cheats"); back() }
+        }
+    }
+
     func testTour() {
         app.launch()
         wait(10) // test games are imported at the first launch

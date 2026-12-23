@@ -174,6 +174,9 @@ struct NexPlayApp: App {
                     #if targetEnvironment(simulator)
                     // 9.7.1: Simulator builds import the test games build_sim.sh put in Documents/NexPlayTestGames.
                     await SimTestGames.importPending(into: store)
+                    if let address = SimChecks.server {
+                        await SimChecks.run(store: store, collections: collections, privacy: privacy, address: address)
+                    }
                     if let id = SimTestGames.autoPlayID {
                         try? await Task.sleep(nanoseconds: 1_500_000_000)
                         AppLog.log("simulator: auto-play \(id.uuidString)")
@@ -219,6 +222,7 @@ struct NexPlayApp: App {
     private func open(_ url: URL) {
         if url.scheme?.lowercased() == PlayLink.scheme {
             if let id = PlayLink.gameID(in: url) { appState.pendingPlay = id }
+            if let link = NexLink(url) { appState.pendingLink = link }
             return
         }
         let scoped = url.startAccessingSecurityScopedResource()

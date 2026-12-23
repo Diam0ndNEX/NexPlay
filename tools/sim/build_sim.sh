@@ -180,6 +180,7 @@ run_tour() {
     -destination "id=$MOBAI_SIM_UDID" -derivedDataPath "$DD" \
     -test-timeouts-enabled YES -default-test-execution-time-allowance 1800 -maximum-test-execution-time-allowance 2400 \
     ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+    -only-testing:NexPlayUITests/NexPlayUITour/${TOUR_TEST:-testTour} \
     "${EXTRA[@]}" 2>&1 | grep --line-buffered -E "\[tour\]|error:|failed|passed|Test Case|Assertion|crash|timed out|TEST (SUCCEEDED|FAILED)"
   kill $watcher 2>/dev/null || true
   # 9.8.3: when NexPlay stopped during the tour, its crash report and the end of the app log.
@@ -218,6 +219,8 @@ run_ipad_tour() {
   MOBAI_SIM_UDID="$(xcrun simctl create NexPad "$type" "$runtime")" || { MOBAI_SIM_UDID="$phone"; return 1; }
   xcrun simctl boot "$MOBAI_SIM_UDID" || true
   put_test_games && TOUR_PREFIX=ipad- TEST_RUNNER_NEXPLAY_TOUR_LANDSCAPE=0 run_tour || ok=1
+  # 11.1.0: the main screens with the iPad on its side.
+  TOUR_TEST=testLook TOUR_PREFIX=side- TEST_RUNNER_NEXPLAY_TOUR_LANDSCAPE=1 TEST_RUNNER_NEXPLAY_TOUR_THEME=dark run_tour || ok=1
   xcrun simctl shutdown "$MOBAI_SIM_UDID" || true
   MOBAI_SIM_UDID="$phone"
   xcrun simctl boot "$phone" || true
@@ -230,9 +233,27 @@ if [ "$FRESH_TEST_GAMES" = "1" ] && [ "${NEXPLAY_SIM_AUTOTEST:-1}" = "1" ]; then
   NEXPLAY_AUTOTEST_MIN_GAMES="$(find "$ROOT/build/sim-testgames" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')" \
     bash tools/sim/autotest.sh "$MOBAI_SIM_UDID" "${NEXPLAY_AUTOTEST_SECONDS:-45}" || echo "::warning::The autotest stopped early"
   echo "::endgroup::"
+  # 11.1.0: whole features checked inside the app (NexPlay/SimChecks.swift): backup and restore, macros, downloads...
+  if [ "${NEXPLAY_SIM_CHECKS:-1}" = "1" ]; then
+    echo "::group::In-app checks"
+    python3 tools/sim/check_server.py 8791 > build/check-server.txt 2>&1 &
+    CHECK_SERVER=$!
+    sleep 1
+    CHECK_LOG="$(xcrun simctl get_app_container "$MOBAI_SIM_UDID" com.nexplay.app data)/Library/Caches/NexPlay-app.log"
+    xcrun simctl terminate "$MOBAI_SIM_UDID" com.nexplay.app >/dev/null 2>&1 || true
+    xcrun simctl launch "$MOBAI_SIM_UDID" com.nexplay.app -NexChecks http://127.0.0.1:8791 >/dev/null || true
+    for _ in $(seq 1 90); do sleep 2; grep -q "check: finished" "$CHECK_LOG" 2>/dev/null && break; done
+    grep -E "check:|download|CRASH" "$CHECK_LOG" | tail -n 60 | sed 's/^/[checks] /'
+    grep "\[server\]" build/check-server.txt | tail -n 12 | sed 's/^/[checks] /'
+    kill $CHECK_SERVER 2>/dev/null || true
+    xcrun simctl terminate "$MOBAI_SIM_UDID" com.nexplay.app >/dev/null 2>&1 || true
+    echo "::endgroup::"
+  fi
   if [ "${NEXPLAY_SIM_TOUR:-1}" = "1" ]; then
     echo "::group::UI tour"
     run_tour || echo "::warning::The UI tour stopped early"
+    # 11.1.0: light mode.
+    TOUR_TEST=testLook TOUR_PREFIX=light- run_tour || echo "::warning::The light mode tour stopped early"
     # 11.0.0: NEXPLAY_TOUR_IPAD=1 also walks the screens on an iPad, on its side.
     if [ "${NEXPLAY_TOUR_IPAD:-0}" = "1" ]; then
       run_ipad_tour || echo "::warning::The iPad tour stopped early"

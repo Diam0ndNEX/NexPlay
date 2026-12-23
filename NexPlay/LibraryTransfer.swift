@@ -7,7 +7,7 @@ import ZIPFoundation
 // rating, tags, notes, cover, controls, macros and collections back. Games are matched by id, else by name and engine.
 //
 //   nexplay-backup.json   version, date
-//   library.json, Collections.json, Journal.jsonl, settings.plist, hidden.json
+//   library.json, Collections.json, journal.json, order.json (11.1.0: My Order), settings.plist, hidden.json
 //   games/<uuid>/save  states  layout.json  extras.json  macros.json  cover.png
 
 enum TransferError: LocalizedError {
@@ -81,6 +81,8 @@ enum LibraryTransfer {
         try plist.write(to: root.appendingPathComponent("settings.plist"))
         try encoder.encode(defaults.stringArray(forKey: SettingsKey.hiddenGames) ?? []).write(to: root.appendingPathComponent("hidden.json"))
 
+        try encoder.encode(GameOrder.load()).write(to: root.appendingPathComponent("order.json"))
+
         for game in games {
             let folder = root.appendingPathComponent("games/\(game.id.uuidString)", isDirectory: true)
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -117,6 +119,7 @@ enum LibraryTransfer {
         let journal: [PlaySession]
         let settings: [String: Any]
         let hidden: [String]
+        let order: [UUID]
     }
 
     /// Call off the main thread.
@@ -136,7 +139,8 @@ enum LibraryTransfer {
             let plist = (try? Data(contentsOf: root.appendingPathComponent("settings.plist")))
                 .flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: Any] } ?? [:]
             return Unpacked(root: root, games: games, collections: read([GameCollection].self, "Collections.json") ?? [],
-                            journal: read([PlaySession].self, "journal.json") ?? [], settings: plist, hidden: read([String].self, "hidden.json") ?? [])
+                            journal: read([PlaySession].self, "journal.json") ?? [], settings: plist, hidden: read([String].self, "hidden.json") ?? [],
+                            order: read([UUID].self, "order.json") ?? [])
         } catch {
             try? fm.removeItem(at: root)
             throw error
@@ -172,6 +176,9 @@ enum LibraryTransfer {
         _ = PlayJournal.shared.merge(sessions)
         collections.merge(backup.collections, ids: here)
         for text in backup.hidden { if let old = UUID(uuidString: text), let id = here[old] { privacy.setHidden(id, true) } }
+        // An order made on this device stays.
+        let order = backup.order.compactMap { here[$0] }
+        if !order.isEmpty, GameOrder.load().isEmpty { GameOrder.save(order) }
         if withSettings {
             let allowed = Set(settingKeys)
             for (key, value) in backup.settings where allowed.contains(key) { UserDefaults.standard.set(value, forKey: key) }
