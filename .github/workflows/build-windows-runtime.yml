@@ -10,8 +10,8 @@
 # (build.yml) then downloads the newest engine release and compiles the Windows engine in.
 #
 # Speed (7.13.2):
-#  - `part` jobs build the slow pieces on five Macs at the same time (LLVM; OpenGL and Vulkan; the DirectX compiler;
-#    Wine's Windows side; GnuTLS, FFmpeg, FEX and ICU together). They only run when no finished build of this version
+#  - `part` jobs build the slow pieces at the same time: LLVM, OpenGL/Vulkan and "base" (GnuTLS, FFmpeg, FEX) on Macs,
+#    everything made of Windows files (the DirectX compiler, ICU, Wine's Windows side) on Linux, where no queue is. They only run when no finished build of this version
 #    exists, and they are only a head start: if one fails, the main job builds that piece itself.
 #  - ccache keeps compiled files between runs, so a rerun only recompiles what changed.
 #  - After a successful run the old caches are deleted, so GitHub's 10 GB cache space isn't filled with copies.
@@ -97,11 +97,13 @@ jobs:
               "llvm": ["bcd/toolchains/llvm-ios-build", "bcd/.nexplay-cache/keys-llvm.json"],
               "opengl": ["bcd/app/Madeira/gl", "bcd/app/Madeira/licenses", "bcd/.nexplay-cache/keys-opengl.json"],
               "dxc": ["bcd/build/dxc-win/out", "bcd/build/dxc-win/out-ec", "bcd/.nexplay-cache/keys-dxc.json"],
-              "wine-pe": ["bcd/wine/build-native", "bcd/wine/build-arm64ec", "bcd/wine/build-aarch64", "bcd/wine/build-i386", "bcd/.nexplay-cache/keys-wine-pe.json"],
-              "base": ["bcd/toolchains/gnutls-ios", "bcd/build/gnutls-ios/obj", "bcd/build/gnutls-ios/src", "bcd/toolchains/ffmpeg-ios", "bcd/FEX/build-ios", "bcd/build/icu-win/out", "bcd/.nexplay-cache/keys-base.json"],
+              "icu": ["bcd/build/icu-win/out", "bcd/.nexplay-cache/keys-icu.json"],
+              "wine-pe": ["bcd/wine/build-arm64ec", "bcd/wine/build-aarch64", "bcd/wine/build-i386", "bcd/.nexplay-cache/keys-wine-pe.json"],
+              "base": ["bcd/toolchains/gnutls-ios", "bcd/build/gnutls-ios/obj", "bcd/build/gnutls-ios/src", "bcd/toolchains/ffmpeg-ios", "bcd/FEX/build-ios", "bcd/.nexplay-cache/keys-base.json"],
           }
           done = any(key.startswith("nexplay-bcd-%s-ok-" % tag) for key in keys)
-          parts = [] if done else [{"part": name, "paths": "\n".join(files) + "\n"} for name, files in paths.items()
+          parts = [] if done else [{"part": name, "paths": "\n".join(files) + "\n",
+                                         "os": "ubuntu-latest" if name in ("dxc", "icu", "wine-pe") else "macos-15"} for name, files in paths.items()
                                    if "nexplay-part-%s-%s" % (name, tag) not in keys]
           print("parts=" + json.dumps(parts))
           PY
@@ -110,7 +112,7 @@ jobs:
     name: part ${{ matrix.part }}
     needs: prepare
     if: needs.prepare.outputs.needed == 'true' && needs.prepare.outputs.parts != '[]'
-    runs-on: macos-15
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     continue-on-error: true
     strategy:
@@ -192,9 +194,18 @@ jobs:
             nexplay-part-${{ matrix.part }}-
           path: ${{ matrix.paths }}
 
+      - name: Windows compiler for Linux
+        if: runner.os == 'Linux' && steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true'
+        run: bash nexplay/tools/windows/linux_setup.sh bcd
+
       - name: Build ${{ matrix.part }}
         if: steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true'
         run: python3 nexplay/tools/windows/run_bcd_ci.py --root bcd --part "$NEXPLAY_PART"
+
+      # Compiled object files are not needed again; without them the Wine folders are a fraction of the size.
+      - name: Drop object files
+        if: matrix.part == 'wine-pe' && steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true' && success()
+        run: find bcd/wine/build-arm64ec bcd/wine/build-aarch64 bcd/wine/build-i386 -name '*.o' -delete
 
       - name: Save ${{ matrix.part }}
         if: steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true' && success()
@@ -290,13 +301,20 @@ jobs:
             bcd/build/dxc-win/out
             bcd/build/dxc-win/out-ec
             bcd/.nexplay-cache/keys-dxc.json
+      - name: Restore part icu
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          key: nexplay-part-icu-${{ env.BCD_TAG }}
+          path: |
+            bcd/build/icu-win/out
+            bcd/.nexplay-cache/keys-icu.json
       - name: Restore part wine-pe
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:
           key: nexplay-part-wine-pe-${{ env.BCD_TAG }}
           path: |
-            bcd/wine/build-native
             bcd/wine/build-arm64ec
             bcd/wine/build-aarch64
             bcd/wine/build-i386
@@ -312,7 +330,6 @@ jobs:
             bcd/build/gnutls-ios/src
             bcd/toolchains/ffmpeg-ios
             bcd/FEX/build-ios
-            bcd/build/icu-win/out
             bcd/.nexplay-cache/keys-base.json
 
       - name: Restore the compiler cache

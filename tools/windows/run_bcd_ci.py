@@ -91,8 +91,8 @@ def truthy(value):
 # Parts the "Build Windows runtime" workflow builds on their own runners at the same time (its `part` jobs), each
 # with only the BCD steps it needs. They are an accelerator only: when a part fails or is skipped, the main job's
 # full replay builds that piece itself (BCD's restore steps miss and its build steps run).
-# 12.0.0: five parts, because GitHub gives this account five Macs at once: the quick ones share a Mac ("base"), and what
-# the main job used to do one after another (the DirectX compiler, Wine's Windows side, KosmicKrisp) got its own.
+# 12.0.0: the quick Mac parts share one Mac ("base"); what the main job did one after another (the DirectX compiler,
+# Wine's Windows side, ICU) is built on Linux at the same time.
 XCODE, BISON = "Select newest Xcode", "Install newer bison (macOS ships an ancient 2.3)"
 MINGW = ["Restore llvm-mingw", "Install ninja/meson and fetch llvm-mingw"]
 PARTS = {
@@ -109,6 +109,9 @@ PARTS = {
         "Build dxcompiler.dll and ship it as dxcompiler-optin.dll", "Save dxcompiler.dll",
         "Restore native ARM64EC dxcompiler.dll", "Build native ARM64EC dxcompiler.dll and ship as dxcompiler-optin.dll",
         "Save native ARM64EC dxcompiler.dll"],
+    "icu": [XCODE] + MINGW + [
+        "Restore ICU (icuuc.dll and icuin.dll, ARM64EC)", "Build ICU and ship it as icuuc-optin.dll and icuin-optin.dll",
+        "Save ICU (icuuc.dll and icuin.dll, ARM64EC)"],
     # Wine 12's configure stops without a PE compiler (Homebrew's llvm) on a Mac.
     "wine-pe": [XCODE, BISON, "Install llvm (need lld/llvm-dlltool for aarch64-windows PE cross target)", "Wine submodule revision", "Work around wine's uncommitted arm64ec_x64_export_iat.c",
                 "Restore native wine tools",
@@ -121,10 +124,10 @@ PARTS = {
              "Save GnuTLS iOS stack", "Restore FFmpeg iOS", "Build FFmpeg for iOS", "Save FFmpeg iOS",
              "FEX submodule revision", "Restore FEX iOS build", "Patch FEX IOS_RPM_GUARD for the system-allocator branch",
              "Guard FEX diagnostic probes for the iOS static-lib target", "Build FEX for iOS",
-             "Verify FEX iOS archives", "Save FEX iOS build"] + MINGW + [
-             "Restore ICU (icuuc.dll and icuin.dll, ARM64EC)", "Build ICU and ship it as icuuc-optin.dll and icuin-optin.dll",
-             "Save ICU (icuuc.dll and icuin.dll, ARM64EC)"],
+             "Verify FEX iOS archives", "Save FEX iOS build"],
 }
+# dxc, icu and wine-pe make Windows files with llvm-mingw: they run on Linux (linux_setup.sh), without these Mac steps.
+MAC_ONLY = {XCODE, BISON, "Install llvm (need lld/llvm-dlltool for aarch64-windows PE cross target)"} | set(MINGW)
 
 
 class Runner:
@@ -528,7 +531,7 @@ def main():
         missing = [n for n in wanted if n not in names]
         if missing:   # an older or newer BCD: the main job builds what these steps would have made
             print("::warning::part %s: this BCD has no step %s" % (args.part, missing))
-        only = [n for n in wanted if n in names]
+        only = [n for n in wanted if n in names and not (sys.platform == "linux" and n in MAC_ONLY)]
     sys.exit(runner.execute(until=args.until, only=only))
 
 

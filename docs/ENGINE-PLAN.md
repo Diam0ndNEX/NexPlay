@@ -19,7 +19,7 @@ Each branch is one commit of tar parts (`tools/windows/pack_source.sh`, `restore
 - Tell the owner before 12.0.0: Wine 12 upgrades the Windows drive in place (registry copy in `.bcd-wine11-backup`), so make a Full Backup first; 11.1.0 stays available as the way back.
 
 ## Build time
-Measured on the 0.1.721 build of 2026-11-26: 52 of 57 minutes on one Mac doing one thing after another (DirectX compiler 14, Wine DLLs 14, ICU 3.5, DXMT 3), after 20 minutes for LLVM when nothing is cached. Since 2026-12-23: five parts side by side (llvm, opengl, dxc, wine-pe, base; five Macs is what the account gets at once), parts of another version are taken over when BCD's own keys still match, the engine is published before the caches are saved, and `then_build` starts a NexPlay test build right after.
+Measured on the 0.1.721 build of 2026-11-26: 52 of 57 minutes on one Mac doing one thing after another (DirectX compiler 14, Wine DLLs 14, ICU 3.5, DXMT 3), after 20 minutes for LLVM when nothing is cached. Since 2026-12-23: the slow parts run side by side; dxc, icu and wine-pe make Windows files and run on Linux (`linux_setup.sh`: no waiting for a Mac), only llvm, opengl, base and the last job need Macs, parts of another version are taken over when BCD's own keys still match, the engine is published before the caches are saved, and `then_build` starts a NexPlay test build right after.
 
 ## Steps
 1. **Build it ourselves.** build-windows-runtime.yml uses `engine-source/<version>`. First run: `force` on, `publish` off (does it build?), then publish and try it on the device against windows-engine-v0.1.721-8, which stays as the fallback.
