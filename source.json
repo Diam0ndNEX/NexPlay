@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "12.1.0",
-      "versionDate": "2026-12-23T14:41:53Z",
-      "versionDescription": "12.1.0: four kinds of Windows games tried on the owner's iPad with 12.0.0 through Test Link, all at 60 frames per second: Unity (Open Project 0.6, Direct3D 11, 64-bit), Otto Matic (OpenGL), LÖVE 11.5 64-bit and 32-bit (OpenGL). Found and changed: a finger worked as a trackpad again although NexPlay had set \"tap where you touch\" once in November, so no menu button could be tapped (now at every start until the player chooses: NexWindowsHost.applyTapPointer); games were called after their .exe (\"nx\", \"love\"), now by the program's version information (WindowsPE.productName) or the folder; Unity…",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-419-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 562414532,
+      "version": "12.1.2",
+      "versionDate": "2026-12-23T17:14:18Z",
+      "versionDescription": "12.1.2: the engine is called NexPlay Engine in Diagnostics, Setup Center and Test Link (WindowsEngine.displayName; BCD stays in Credits). Run Options lines before NexPlay's automatic ones (see the engine entry below). Checked on the owner's iPad with 12.1.0 and only automatic settings: EasyRPG Test suite (title, map, walking), Endless Sky (taps right), Open Surge (own shape); Celeste 64 hung once (engine fix 0002).",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-427-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 564023119,
       "versions": [
+        {
+          "version": "12.1.2",
+          "buildVersion": "294",
+          "date": "2026-12-23T17:14:18Z",
+          "localizedDescription": "12.1.2: the engine is called NexPlay Engine in Diagnostics, Setup Center and Test Link (WindowsEngine.displayName; BCD stays in Credits). Run Options lines before NexPlay's automatic ones (see the engine entry below). Checked on the owner's iPad with 12.1.0 and only automatic settings: EasyRPG Test suite (title, map, walking), Endless Sky (taps right), Open Surge (own shape); Celeste 64 hung once (engine fix 0002).",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-427-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 564023119,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "12.1.0",
           "buildVersion": "292",
@@ -146,15 +155,6 @@
           "localizedDescription": "10.5.10: FlareStore only showed a new build after the repo was removed and added again: raw.githubusercontent.com is cached. Every build now also uploads source.json to its release, and the source URL is https://github.com/Diam0ndNEX/NexPlay/releases/latest/download/source.json (GitHub answers it with an uncached redirect to that release's file). Windows engine releases are no longer marked latest. The old raw URL keeps being updated too.",
           "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-374-mkxp/NexPlay-mkxp-unsigned.ipa",
           "size": 471296967,
-          "minOSVersion": "18.0"
-        },
-        {
-          "version": "10.5.9",
-          "buildVersion": "268",
-          "date": "2026-12-09T04:26:11Z",
-          "localizedDescription": "10.5.9: 10.5.8's boot sampler found it: Karryn's Prison asks MV for 15 383 pose pictures at once at boot (picture cache 15 383 bitmaps, 2D canvases 126 MB at 10 s → 1 501 MB at 17 s, then out of memory). MV 1.6's own lazy path is used for bursts: past the first 300 Bitmap.load calls within 2 s, pictures are only requested (Bitmap.request: nothing decoded, ImageCache may drop them, ImageManager.isReady doesn't wait) and decode the first time they're shown (loadBitmap again, or a sprite/addLoadListener). Bench-tested in WebKit on the MV demo (420 requests, 120 lazy, boot ready, sprite decodes…",
-          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-373-mkxp/NexPlay-mkxp-unsigned.ipa",
-          "size": 471296974,
           "minOSVersion": "18.0"
         }
       ],
