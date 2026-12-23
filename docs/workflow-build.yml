@@ -91,8 +91,8 @@ jobs:
             [ "$S" = "in_progress" ] || [ "$S" = "completed" ] && exit 0
             sleep 10
           done
-          [ "$(gh api "repos/$R/commits/${{ github.ref_name }}" -q .sha)" = "${{ github.sha }}" ] || { echo "a newer commit exists"; exit 0; }
-          gh workflow run build.yml -R "$R" --ref "${{ github.ref_name }}" -f mac="$([ "$MAC" = macos-15 ] && echo macos-latest || echo macos-15)" -f tries=$((TRIES - 1)) -f mkxp="${{ inputs.mkxp == false && github.event_name == 'workflow_dispatch' && 'false' || 'true' }}" -f clean="${{ inputs.clean || 'false' }}" -f release="${{ (github.event_name == 'push' || inputs.release) && 'true' || 'false' }}"
+          # A newer push that builds has cancelled this run already (concurrency); one with [skip ci] must not end the asking.
+          gh workflow run build.yml -R "$R" --ref "${{ github.ref_name }}" -f mac="$([ "$MAC" = macos-15 ] && echo macos-26 || echo macos-15)" -f tries=$((TRIES - 1)) -f mkxp="${{ inputs.mkxp == false && github.event_name == 'workflow_dispatch' && 'false' || 'true' }}" -f clean="${{ inputs.clean || 'false' }}" -f release="${{ (github.event_name == 'push' || inputs.release) && 'true' || 'false' }}"
           echo "No Mac free: started again on the other kind" >> "$GITHUB_STEP_SUMMARY"
           gh run cancel ${{ github.run_id }} -R "$R"
 
