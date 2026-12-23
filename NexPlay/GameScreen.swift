@@ -29,17 +29,22 @@ struct GameScreen: UIViewControllerRepresentable {
         ModInstaller.sync(game: game, install: true, addsOnly: !onDisk)
         let id = game.id
         let exit = onExit
-        return GameRuntimes.runtime(for: game).makeViewController(game: game, store: store, onExit: {
+        let leave: () -> Void = {
             LaunchGuard.end(id)
             SessionCare.shared.end()
             exit()
-        })
+        }
+        // 11.2.0: Test Link's Quit. The Ruby core only ends with NexPlay; Windows games set their own (WindowsLaunchController).
+        TestLinkGame.clear()
+        if GameRuntimes.kind(for: game) != .ruby { TestLinkGame.quit = leave }
+        return GameRuntimes.runtime(for: game).makeViewController(game: game, store: store, onExit: leave)
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 
     static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: ()) {
         SessionCare.shared.end()
+        TestLinkGame.clear()
         DispatchQueue.main.async { BackgroundMotion.shared.covered = false }
         if let player = uiViewController as? PlayerViewController {
             player.shutdown()

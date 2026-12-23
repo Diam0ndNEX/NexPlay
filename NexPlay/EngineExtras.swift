@@ -21,6 +21,7 @@ final class EngineExtras: ObservableObject {
         self.surface = surface
         self.below = below
         options = AssistOptions.load(for: game.id)
+        TestLinkGame.press = press
         macros = MacroRunner(gameID: game.id, surface: surface, press: press,
                              toast: { NexBanner.show($0, symbol: "record.circle") }, log: { AppLog.log("\(name): \($0)") })
     }

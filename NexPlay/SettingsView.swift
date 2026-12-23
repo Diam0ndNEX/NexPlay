@@ -440,12 +440,15 @@ struct SettingsView: View {
     private func resetDefaults() {
         let defaults = UserDefaults.standard
         var keys: [String] = SettingsKey.all + SettingsKey.playerKeys + SettingsKey.padLookKeys + SettingsKey.backgroundKeys + SettingsKey.jitKeys
+        keys += [SettingsKey.testLink]
         keys += SettingsKey.audioKeys + SettingsKey.journalKeys + SettingsKey.homeKeys + SettingsKey.libraryViewKeys + [SettingsKey.spotlightGames]
         keys += SettingsKey.powerKeys + SettingsKey.hudKeys + SettingsKey.controllerKeys + SettingsKey.keyboardKeys
         keys += [SettingsKey.translationEnabled, SettingsKey.machineTranslation, SettingsKey.cheatEnglish, SettingsKey.colorProfile, SettingsKey.colorProfileSeed]
         for key in keys { defaults.removeObject(forKey: key) }
         OrientationManager.unlock()
         NexTheme.shared.reload()
+        TestLink.shared.forgetBrowsers()
+        TestLink.shared.apply()
         AppLog.log("settings reset to defaults")
         // 8.19.0: shown once the confirmation has closed (an alert asked for while it closes can be dropped).
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { message = "Settings are back to their defaults." }

@@ -331,6 +331,7 @@ final class WindowsLaunchController: UIViewController {
         NexWindowsHost.sessionOnScreen = true
         #endif
         OrientationManager.lock(.auto)
+        TestLinkGame.quit = { [weak self] in self?.quitGame() }
         // 11.1.2: asked for JIT first and then showed two restart questions on top of each other.
         if WindowsEngine.ranThisLaunch {
             failNeedsRestart("NexPlay can start one Windows game each time it opens.")
