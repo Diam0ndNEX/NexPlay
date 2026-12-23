@@ -116,3 +116,4 @@ into its own target (only in builds with the Windows engine, see `NexPlayWindows
 - NexPlay's code: `NexPlayBCDHost.swift` (pointer mode at each start, touch controls at the first start),
   `NexPlayPCControls.swift` (default layout), `NexPlayBCDMenu.swift` (values and choices without BCD's name).
 - 2026-12-23 (12.1.0): Library.swift, BCDGamePageLive.swift, GameRecommendationsApply.swift: Aspect is the default for Aspect & scaling (the game's own shape), so windowed games aren't stretched to the screen's.
+- 2026-12-23 (12.1.3): WineProcessBridge.m: `madeira_publish_host_cores` follows the game's MADEIRA_CPU_COUNT.

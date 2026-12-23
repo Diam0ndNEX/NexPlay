@@ -1,0 +1,18 @@
+NexPlay (2026-12-23): with fewer processors reported (MADEIRA_CPU_COUNT) the processor table has fewer cores too.
+
+diff --git a/dlls/ntdll/unix/system.c b/dlls/ntdll/unix/system.c
+index e94993c..3c61fa3 100644
+--- a/dlls/ntdll/unix/system.c
++++ b/dlls/ntdll/unix/system.c
+@@ -1285,6 +1285,11 @@ static NTSTATUS create_logical_proc_info(void)
+     if (sysctlbyname("hw.physicalcpu", &cores_no, &size, NULL, 0))
+         cores_no = lcpu_no;
+ 
++    /* NexPlay (2026-12-23): fewer processors reported (MADEIRA_CPU_COUNT) than there are cores: the table must say the same,
++     * or it lists all cores with empty masks (lcpu_per_core = 0) and programs that count cores still see them. */
++    if (!cores_no || cores_no > lcpu_no) cores_no = lcpu_no;
++    if (!pkgs_no || pkgs_no > cores_no) pkgs_no = 1;
++
+     TRACE("%u logical CPUs from %u physical cores across %u packages\n",
+             lcpu_no, cores_no, pkgs_no);
+ 

@@ -1706,6 +1706,10 @@ static void madeira_publish_host_cores(void)
         ncpu = (sc >= 1 && sc <= 255) ? (int32_t)sc : 1;
     }
     if (ncpu > 255) ncpu = 255;
+    /* NexPlay (2026-12-23): GetSystemInfo reads FEX's number, so a game's MADEIRA_CPU_COUNT has to reach it too. Without this
+     * Chromium still saw every core and PIXI 7 started a web worker for each (Karryn's Prison closed when a save was loaded). */
+    const char *limit = getenv("MADEIRA_CPU_COUNT");
+    if (limit && atoi(limit) > 0 && atoi(limit) < ncpu) ncpu = atoi(limit);
     char buf[16];
     snprintf(buf, sizeof(buf), "%d", ncpu);
     setenv("FEX_MADEIRA_HOST_CORES", buf, 1);

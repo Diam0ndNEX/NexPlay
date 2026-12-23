@@ -952,9 +952,12 @@ enum NWJSOnWindows {
         // V8 asks for 8 GB of addresses to find an aligned 4 GB inside, and keeps those ("Failed to reserve memory for new
         // V8 Isolate").
         ("MADEIRA_JUMBO_HALF", "1"),
-        // Every web worker takes 4 GB of addresses, and about five fit. Games and mods start as many as there are cores
-        // (Karryn's Prison's FastCutIns: 9, and the game closed).
+        // Every web worker takes 4 GB of addresses, and about five fit. PIXI 7 and mods start as many as there are cores
+        // (Karryn's Prison: 9 when a save is loaded, and the game closed).
         ("MADEIRA_CPU_COUNT", "2"),
+        // Memory for JavaScript's compiled code is cleared when it is given back. The next worker got the last one's
+        // ("STALE ON COMMIT") and the game crashed.
+        ("MADEIRA_ALIAS_RELEASE", "1"),
     ]
 
     static func prepare(game: Game, program: String, windowsPath: String) {

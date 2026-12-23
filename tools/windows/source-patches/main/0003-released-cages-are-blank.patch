@@ -1,0 +1,78 @@
+NexPlay (2026-12-23): a cage that is given back is blank, and its code gives back its room in the JIT pool.
+Seen with Karryn's Prison (NW.js): the next web worker found the last one's code (STALE ON COMMIT) and crashed.
+
+diff --git a/build/ntdll-unix/virtual_ios.c b/build/ntdll-unix/virtual_ios.c
+index fe13458..40bd92c 100644
+--- a/build/ntdll-unix/virtual_ios.c
++++ b/build/ntdll-unix/virtual_ios.c
+@@ -39309,6 +39309,48 @@ static uint64_t ios_cage4_grant( uint64_t hint )
+     return got;
+ }
+ 
++/* virtual_mutex held. The program code of a cage that is given back: its executable pages live in slots of the JIT pool, mapped into
++ * the cage (see ios_alias_release_view). The mappings are dropped and the slots go back to the pool: a game starts and ends hundreds
++ * of workers. A slot is cleared when it is handed out again. Returns the bytes given back. */
++static size_t ios_cage4_free_code( const char *base )
++{
++    uintptr_t lo = (uintptr_t)base, hi = lo + IOS_CAGE4_SIZE, rw = (uintptr_t)ios_jit_rw_base_global;
++    char *rx_base = (char *)ios_jit_rx_base_global;
++    void *peb = ios_jit_current_peb();
++    size_t total = 0;
++    int i, j, k;
++
++    if (!rw || !rx_base) return 0;
++    pthread_mutex_lock( &ios_pool_lock );
++    for (i = 0; i < ios_jit_anon_alias_count; i++)
++    {
++        uintptr_t uv = ios_jit_anon_aliases[i].user_va, slot = ios_jit_anon_aliases[i].jit_rw_alias;
++        size_t off;
++
++        if (!uv || uv < lo || uv >= hi || slot < rw || slot - rw >= ios_jit_pool_size_global) continue;
++        off = slot - rw;
++        for (j = 0; j < ios_pool_ledger_count; j++)
++            if (ios_pool_ledger[j].off == off && ios_pool_ledger[j].peb == peb) break;
++        if (j >= ios_pool_ledger_count) continue;
++        /* only a slot that nothing outside the cage uses */
++        for (k = 0; k < ios_jit_anon_alias_count; k++)
++        {
++            uintptr_t other = ios_jit_anon_aliases[k].user_va, at = ios_jit_anon_aliases[k].jit_rw_alias;
++            if (other && (other < lo || other >= hi) && at >= slot && at < slot + ios_pool_ledger[j].size) break;
++        }
++        if (k < ios_jit_anon_alias_count) continue;
++        if (!ios_pool_range_clean( off, ios_pool_ledger[j].size )) continue;
++        if (arm64ec_view) clear_arm64ec_range( rx_base + off, ios_pool_ledger[j].size );
++        if (!ios_pool_free_put( ios_pool_freelist, &ios_pool_free_count, IOS_POOL_FREE_MAX, off, ios_pool_ledger[j].size,
++                                time( NULL ), ios_pool_range_clean )) continue;
++        total += ios_pool_ledger[j].size;
++        ios_pool_ledger[j] = ios_pool_ledger[--ios_pool_ledger_count];
++    }
++    pthread_mutex_unlock( &ios_pool_lock );
++    ios_alias_release_view( base, IOS_CAGE4_SIZE );
++    return total;
++}
++
+ /* virtual_mutex held. NtFreeVirtualMemory(MEM_RELEASE) of a cage's base; 1 when it was one. */
+ static int ios_cage4_release( char *base, SIZE_T *size )
+ {
+@@ -39319,6 +39361,7 @@ static int ios_cage4_release( char *base, SIZE_T *size )
+         if (ios_soft[si].cage == 1 && ios_soft[si].size == IOS_CAGE4_SIZE && ios_soft[si].base == (uint64_t)(uintptr_t)base) break;
+     if (si >= ios_soft_n) return 0;
+     {
++        size_t code = ios_cage4_free_code( base );
+         struct file_view *view = find_view( base, IOS_CAGE4_SIZE );
+         SIZE_T off = 0, freed = 0;
+ 
+@@ -39335,8 +39378,12 @@ static int ios_cage4_release( char *base, SIZE_T *size )
+             }
+             off += run;
+         }
++        /* Blank, as a released view (delete_view, unmap_area): V8 had decommitted its code range itself, which kept the mapping of
++         * the old worker's code ([alias-tomb]), and the next worker found it in its fresh pages ("STALE ON COMMIT") and crashed. */
++        if (view) anon_mmap_fixed( base, IOS_CAGE4_SIZE, PROT_NONE, MAP_NORESERVE );
+         if (said++ < 64)
+-            dprintf( 2, "[cage] released %p, %lu MB were in use (NexPlay)\n", base, (unsigned long)(freed >> 20) );
++            dprintf( 2, "[cage] released %p, %lu MB were in use, %lu KB of code (NexPlay)\n", base,
++                     (unsigned long)(freed >> 20), (unsigned long)(code >> 10) );
+     }
+     if (ios_soft_bits[si]) memset( ios_soft_bits[si], 0, (IOS_CAGE4_SIZE / host_page_size + 63) / 64 * sizeof(uint64_t) );
+     ios_soft[si].size = 0;
