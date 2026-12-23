@@ -17,6 +17,8 @@ bool nexretro_open(const char *core_path, char *error, size_t error_size);
 bool nexretro_load_game(const char *game_path, const char *system_dir, const char *save_dir, char *error, size_t error_size);
 /// One frame of the core.
 void nexretro_run(void);
+/// The player quit inside the game; nexretro_run does nothing any more.
+bool nexretro_finished(void);
 void nexretro_reset(void);
 /// retro_unload_game + retro_deinit (the core stays open for the next game).
 void nexretro_unload(void);

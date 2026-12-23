@@ -35,7 +35,10 @@ typedef int16_t (*retro_input_state_t)(unsigned port, unsigned device, unsigned 
 #define RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY 9
 #define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT 10
 #define RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS 11
+#define RETRO_ENVIRONMENT_SHUTDOWN 7
 #define RETRO_ENVIRONMENT_GET_VARIABLE 15
+#define RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK 21
+#define RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK 22
 #define RETRO_ENVIRONMENT_SET_VARIABLES 16
 #define RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE 17
 #define RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME 18
@@ -75,6 +78,46 @@ static void (*p_reset)(void);
 static char system_dir[1024];
 static char save_dir[1024];
 static char core_name[256];
+
+// 12.1.0: the options the core offers ("Debug Mode; Disabled|Enabled"), each with its default (the first value). EasyRPG
+// compares the answer to GET_VARIABLE without looking whether there is one, so "unknown" stopped NexPlay at every start.
+struct retro_variable { const char *key; const char *value; };
+#define MAX_OPTIONS 64
+
+// 12.1.0: the core's clock only runs when the frontend tells it the time of each frame (it stayed on a black first frame),
+// and its sound comes when the frontend asks for it. Both are called around retro_run on the core's thread.
+struct retro_frame_time_callback { void (*callback)(int64_t usec); int64_t reference; };
+struct retro_audio_callback { void (*callback)(void); void (*set_state)(bool enabled); };
+static struct retro_frame_time_callback frame_time;
+static struct retro_audio_callback sound;
+static volatile bool finished;   // the player quit in the game (title screen > Exit)
+static char option_keys[MAX_OPTIONS][96];
+static char option_values[MAX_OPTIONS][96];
+static unsigned option_count;
+
+static void remember_options(const struct retro_variable *list) {
+    option_count = 0;
+    for (; list && list->key && option_count < MAX_OPTIONS; list++) {
+        const char *value = list->value ? strchr(list->value, ';') : NULL;
+        value = value ? value + 1 : "";
+        while (*value == ' ') value++;
+        size_t length = strcspn(value, "|");
+        if (length >= sizeof(option_values[0])) length = sizeof(option_values[0]) - 1;
+        snprintf(option_keys[option_count], sizeof(option_keys[0]), "%s", list->key);
+        memcpy(option_values[option_count], value, length);
+        option_values[option_count][length] = 0;
+        option_count++;
+    }
+}
+
+static bool default_option(struct retro_variable *asked) {
+    if (!asked || !asked->key) return false;
+    for (unsigned i = 0; i < option_count; i++) {
+        if (strcmp(option_keys[i], asked->key) == 0) { asked->value = option_values[i]; return true; }
+    }
+    asked->value = "";
+    return false;
+}
 static int pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
 static double fps = 60.0;
 static double sample_rate = 44100.0;
@@ -156,6 +199,21 @@ static bool environment(unsigned cmd, void *data) {
     case RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL:
     case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
     case RETRO_ENVIRONMENT_SET_VARIABLES:
+        remember_options(data);
+        return true;
+    case RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK:
+        if (!data) return false;
+        frame_time = *(const struct retro_frame_time_callback *)data;
+        return true;
+    case RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK:
+        if (data) sound = *(const struct retro_audio_callback *)data;
+        else memset(&sound, 0, sizeof(sound));
+        return true;
+    case RETRO_ENVIRONMENT_SHUTDOWN:
+        finished = true;
+        return true;
+    case RETRO_ENVIRONMENT_GET_VARIABLE:
+        return default_option(data);
     case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
     case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
     case RETRO_ENVIRONMENT_SET_GEOMETRY:
@@ -172,7 +230,7 @@ static bool environment(unsigned cmd, void *data) {
         if (data) *(unsigned *)data = 0;   // options through SET_VARIABLES (defaults are used)
         return true;
     default:
-        return false;   // GET_VARIABLE and everything else: the core's defaults
+        return false;
     }
 }
 
@@ -291,6 +349,7 @@ bool nexretro_load_game(const char *game_path, const char *system, const char *s
     pthread_mutex_lock(&log_lock); log_text[0] = 0; pthread_mutex_unlock(&log_lock);
     pthread_mutex_lock(&audio_lock); audio_read_at = 0; audio_count = 0; pthread_mutex_unlock(&audio_lock);
     for (unsigned i = 0; i < 16; i++) buttons[i] = 0;
+    finished = false;
     p_set_environment(environment);
     p_init();
     p_set_video_refresh(video_refresh);
@@ -310,15 +369,24 @@ bool nexretro_load_game(const char *game_path, const char *system, const char *s
     fps = av.timing.fps > 1 ? av.timing.fps : 60.0;
     sample_rate = av.timing.sample_rate > 1000 ? av.timing.sample_rate : 44100.0;
     loaded = true;
+    if (sound.set_state) sound.set_state(true);
     return true;
 }
 
-void nexretro_run(void) { if (loaded) p_run(); }
+void nexretro_run(void) {
+    if (!loaded || finished) return;
+    if (frame_time.callback) frame_time.callback(frame_time.reference > 0 ? frame_time.reference : (int64_t)(1000000.0 / fps));
+    p_run();
+    if (sound.callback && !finished) sound.callback();
+}
+
+bool nexretro_finished(void) { return finished; }
 void nexretro_reset(void) { if (loaded) p_reset(); }
 
 void nexretro_unload(void) {
     if (!loaded) return;
     loaded = false;
+    if (sound.set_state) sound.set_state(false);
     p_unload_game();
     p_deinit();
 }

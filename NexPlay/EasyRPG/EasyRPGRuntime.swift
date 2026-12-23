@@ -203,6 +203,7 @@ final class EasyRPGLoop {
                     nexretro_run()
                     self.noteWork(CACurrentMediaTime() - began)
                 }
+                if nexretro_finished() { break }   // 12.1.0: Exit on the title screen
                 next += interval
                 let wait = next - CACurrentMediaTime()
                 if wait > 0 {
@@ -383,7 +384,9 @@ final class EasyRPGViewController: UIViewController {
     }
 
     private func finished() {
-        if !shutDown { message.isHidden = false }
+        if shutDown { return }
+        // 12.1.0: the player quit inside the game: back to the library.
+        if nexretro_finished() { close() } else { message.isHidden = false }
     }
 
     @objc private func close() {
