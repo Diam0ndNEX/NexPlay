@@ -104,6 +104,7 @@ jobs:
           PY
 
   part:
+    name: part ${{ matrix.part }}
     needs: prepare
     if: needs.prepare.outputs.needed == 'true' && needs.prepare.outputs.parts != '[]'
     runs-on: macos-15
@@ -134,6 +135,11 @@ jobs:
             bcd/toolchains/ffmpeg-ios
             bcd/wine/build-native
             bcd/wine/build-arm64ec
+            bcd/wine/build-aarch64
+            bcd/wine/build-i386
+            bcd/build/dxc-win/out
+            bcd/build/dxc-win/out-ec
+            bcd/build/icu-win/out
             bcd/FEX/build-ios
             bcd/FEX/build-arm64ec
             bcd/FEX/build-wow64
@@ -170,6 +176,18 @@ jobs:
         run: |
           bash nexplay/tools/windows/restore_source.sh engine-source bcd
           rm -rf engine-source
+
+      # 11.2.0: another engine version's part. The build steps compare their own keys (.nexplay-cache/keys-*.json) and keep
+      # what is still the same (LLVM, GnuTLS, FFmpeg hardly ever change), so a new version doesn't start from nothing.
+      - name: Take over the part from another version
+        if: steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          key: nexplay-part-${{ matrix.part }}-${{ needs.prepare.outputs.tag }}
+          restore-keys: |
+            nexplay-part-${{ matrix.part }}-
+          path: ${{ matrix.paths }}
 
       - name: Build ${{ matrix.part }}
         if: steps.done.outputs.cache-matched-key == '' && steps.have.outputs.cache-hit != 'true'
@@ -226,6 +244,11 @@ jobs:
             bcd/toolchains/ffmpeg-ios
             bcd/wine/build-native
             bcd/wine/build-arm64ec
+            bcd/wine/build-aarch64
+            bcd/wine/build-i386
+            bcd/build/dxc-win/out
+            bcd/build/dxc-win/out-ec
+            bcd/build/icu-win/out
             bcd/FEX/build-ios
             bcd/FEX/build-arm64ec
             bcd/FEX/build-wow64
@@ -337,6 +360,11 @@ jobs:
             bcd/toolchains/ffmpeg-ios
             bcd/wine/build-native
             bcd/wine/build-arm64ec
+            bcd/wine/build-aarch64
+            bcd/wine/build-i386
+            bcd/build/dxc-win/out
+            bcd/build/dxc-win/out-ec
+            bcd/build/icu-win/out
             bcd/FEX/build-ios
             bcd/FEX/build-arm64ec
             bcd/FEX/build-wow64

@@ -103,7 +103,8 @@ PARTS = {
                "Build Mesa OSMesa + Zink for iOS", "Save OpenGL libraries"],
     "wine-native": ["Select newest Xcode", "Install newer bison (macOS ships an ancient 2.3)", "Wine submodule revision",
                     "Work around wine's uncommitted arm64ec_x64_export_iat.c", "Restore native wine tools",
-                    "Build native wine (for host-side tools: widl/wrc/wmc)", "Save native wine tools"],
+                    "Build native wine (for host-side tools: widl/wrc/wmc)|"
+                    "Build native wine (for host-side tools: widl/wrc/wmc and nls)", "Save native wine tools"],
     "fex-ios": ["Select newest Xcode", "FEX submodule revision", "Restore FEX iOS build",
                 "Patch FEX IOS_RPM_GUARD for the system-allocator branch",
                 "Guard FEX diagnostic probes for the iOS static-lib target", "Build FEX for iOS",
@@ -507,11 +508,13 @@ def main():
     only = args.only
     if args.part:
         names = [s.get("name") for s in (runner.job.get("steps") or [])]
-        missing = [n for n in PARTS[args.part] if n not in names]
+        # "a|b": the step was renamed between BCD versions (0.1.721 | 0.1.1023); take the one this version has.
+        wanted = [next((x for x in n.split("|") if x in names), n) for n in PARTS[args.part]]
+        missing = [n for n in wanted if n not in names]
         if missing:
             print("::warning::part %s: BCD has no step %s; the main job builds it" % (args.part, missing))
             sys.exit(1)
-        only = PARTS[args.part]
+        only = wanted
     sys.exit(runner.execute(until=args.until, only=only))
 
 
