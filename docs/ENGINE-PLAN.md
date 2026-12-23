@@ -13,9 +13,14 @@
 
 Each branch is one commit of tar parts (`tools/windows/pack_source.sh`, `restore_source.sh`), never merged into main. Clone NexPlay with `--single-branch`, otherwise 680 MB come along. NexPlay/Windows/BCD (the app side) is already NexPlay source.
 
+## State (2026-12-23, 06:45)
+- Branch `engine-1023` = NexPlay 12.0.0: app side merged from 0.1.721 to 0.1.1023 (112 files replaced, 5 merged, 26 new sources), uploads off, scroll wheel in PC Controls, `runtime.version` = v0.1.1023. All of it compiles (run 51257072640); linking only lacked four `madeira_wg_loopback_*` functions, which come from the new engine's `libmadeira_rppairing.a`.
+- Engine 0.1.1023 building: run 51256879854 (publishes `windows-engine-v0.1.1023-*`). When it is there: test build of `engine-1023` (`gh workflow run build.yml --ref engine-1023 -f release=false`), fix what is left, What's New for 12.0.0, merge into main = release.
+- Tell the owner before 12.0.0: Wine 12 upgrades the Windows drive in place (registry copy in `.bcd-wine11-backup`), so make a Full Backup first; 11.1.0 stays available as the way back.
+
 ## Steps
 1. **Build it ourselves.** build-windows-runtime.yml uses `engine-source/<version>`. First run: `force` on, `publish` off (does it build?), then publish and try it on the device against windows-engine-v0.1.721-8, which stays as the fallback.
-2. **JIT without LocalDevVPN.** Own packet tunnel extension (the owner's profile grants packet-tunnel-provider, docs/OWNER-ANSWERS-7.0.md), GPL/MIT code to look at: jkcoxson/LocalDevVPN (check its licence first). Until then accept other loopback VPNs too: `LoopbackProbe` only tries 10.7.0.1.
+2. **JIT without LocalDevVPN.** BCD 0.1.1023 already has a WireGuard answerer (`WireGuardLoopback` in JITNetwork.swift, build/rppairing-ios/src/loopback.rs): the App Store WireGuard app with a loopback profile instead of LocalDevVPN; NexPlay's JITManager and helper have to use it. After that the fully own way: packet tunnel extension (the owner's profile grants packet-tunnel-provider, docs/OWNER-ANSWERS-7.0.md), GPL/MIT code to look at: jkcoxson/LocalDevVPN (check its licence first). Until then accept other loopback VPNs too: `LoopbackProbe` only tries 10.7.0.1.
 3. **Name and trim.** "NexPlay Engine" in the app, the release and the scripts; the Steam/GOG/Epic/Dock parts out of the build; BCD's Credits line stays.
 4. **Newer parts.** Move from 0.1.721 to the saved 0.1.1023 (app side: three-way merge as in 8.20.0). Madeira's last commit (2026-11-12) is older than 0.1.721, so it only matters again when it moves on. Forks with their own fixes to look at: Strike-Kaboom/bcd-games (M5 iPad), AvagHovhannisyann (4 KB pages on 16 KB memory).
 5. **Games.** Fixes from the owner's Device Test ZIPs: general ones, not per game.
