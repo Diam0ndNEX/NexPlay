@@ -19,6 +19,20 @@ fi
 mkdir -p "$ROOT/.nexplay-linux-bin"
 printf '#!/bin/sh\ncase "$*" in *hw.ncpu*|*hw.logicalcpu*|*hw.physicalcpu*) nproc;; *) exit 1;; esac\n' > "$ROOT/.nexplay-linux-bin/sysctl"
 chmod +x "$ROOT/.nexplay-linux-bin/sysctl"
+# Wine builds conhost, services, rpcss, wineboot... for the machine it runs on. On BCD's Macs that is ARM, so say ARM here
+# too when the Windows files are configured (--with-wine-tools); Wine's own tools stay what this machine is.
+if [ -f "$ROOT/wine/configure" ]; then
+  python3 - "$ROOT/wine/configure" <<'PY'
+import re, sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8", errors="surrogateescape").read()
+if "nexplay: host" not in text:
+    text, n = re.subn(r"HOST_ARCH=x86_64 ;;", 'HOST_ARCH=x86_64; test -z "$with_wine_tools" || HOST_ARCH=aarch64 ;; # nexplay: host', text, count=1)
+    if n != 1:
+        sys.exit("Wine's configure looks different: HOST_ARCH not found")
+    open(path, "w", encoding="utf-8", errors="surrogateescape").write(text)
+PY
+fi
 # Only Wine's tools and Windows files are built here: its configure must not ask for the Linux desktop's libraries.
 printf 'with_x=no\nwith_freetype=no\n' > "$ROOT/.nexplay-linux-bin/config.site"
 if [ -n "${GITHUB_PATH:-}" ]; then
