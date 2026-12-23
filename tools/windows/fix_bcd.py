@@ -23,6 +23,13 @@ FIXES = [
      '-DLLVM_BUILD_TESTS=OFF -DLLVM_APPEND_VC_REV=OFF',
      '-DLLVM_BUILD_TESTS=OFF -DHLSL_DISABLE_SOURCE_GENERATION=ON -DLLVM_APPEND_VC_REV=OFF',
      "dxcompiler: committed sources, no clang-format check"),
+    # BCD 0.1.1023: the Vulkan check of the freshly staged 32-bit files also follows d3d10.dll, whose d3d10core.dll and
+    # dxgi.dll are only built by the next step (i386 farm). On BCD's machine older copies were still there. The later step
+    # "Audit Wine 12 PE import closure across all three farms" checks all of it once everything is there.
+    ("build/wine12/stage-single-engine-pe.py",
+     "problems = [p for p in report['issues'] if p['kind'] != 'export' or p['importer'] in pair]",
+     "late = {'d3d9.dll', 'd3d10core.dll', 'd3d11.dll', 'dxgi.dll', 'winemetal.dll'}; problems = [p for p in report['issues'] if (p['kind'] != 'export' or p['importer'] in pair) and not (p['problem'] == 'missing DLL' and str(p['chain'][-1]).lower() in late)]",
+     "Wine staging: DXMT's 32-bit files come one step later"),
 ]
 
 for rel, old, new, what in FIXES:
