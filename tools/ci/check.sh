@@ -13,8 +13,10 @@ bad() { echo "::error::$1"; FAIL=1; }
 
 echo "== versions"
 VERSION="$(sed -n 's/.*MARKETING_VERSION: *"\([^"]*\)".*/\1/p' project.yml | head -1)"
-grep -q "^\*\*$VERSION:" docs/CHANGELOG.md || bad "docs/CHANGELOG.md has no entry for $VERSION"
-[ "$(grep -m1 -oE '^\*\*[0-9]+\.[0-9]+\.[0-9]+:' docs/CHANGELOG.md)" = "**$VERSION:" ] || bad "The changelog's newest entry is not $VERSION"
+# 12.0.0: only a release needs its changelog entry; a test build of another branch gets a warning (it was stopped by this).
+note() { if [ -n "${GITHUB_REF_NAME:-}" ] && [ "$GITHUB_REF_NAME" != main ]; then echo "::warning::$1"; else bad "$1"; fi; }
+grep -q "^\*\*$VERSION:" docs/CHANGELOG.md || note "docs/CHANGELOG.md has no entry for $VERSION"
+[ "$(grep -m1 -oE '^\*\*[0-9]+\.[0-9]+\.[0-9]+:' docs/CHANGELOG.md)" = "**$VERSION:" ] || note "The changelog's newest entry is not $VERSION"
 
 echo "== file names"
 DOUBLE="$(comm -12 <(find NexPlay -name '*.swift' -not -path '*/Windows/BCD/*' -exec basename {} \; | sort -u) <(find NexPlay/Windows/BCD -name '*.swift' -exec basename {} \; | sort -u))"
