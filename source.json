@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "11.1.0",
-      "versionDate": "2026-12-23T04:08:50Z",
-      "versionDescription": "11.1.0: everything 11.0.0 left out (owner: one update instead of several, because Mac runners are scarce). ENGINES: mkxp core v27 → v40 (tools/mkxp/core.version; gamecore_restartAudio after an interruption, save event 4 = missing Windows function; compat.rb leaves Dir sorting to the core when it has MKXPSaveFS.windows_glob; INI functions now come from the core), Godot 4.8 and Ren'Py 8.6.2 added, Ruffle 0.8.0. RenPyRuntime.runtime: 8.4+ games use their own minor, else the next newer (before: always the newest, so adding a runtime moved working games). Bench: MV, MZ, 2048, Tyrano, Godot…",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-384-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 521805399,
+      "version": "11.1.1",
+      "versionDate": "2026-12-23T10:59:41Z",
+      "versionDescription": "11.1.1: first Windows game on the owner's iPad (iCTRL, M5, iPadOS 27.3, 11.1.0): JIT self-test passed, Cave Story (NXEngine-evo 2.6.5-1, SDL 2.0.14, 64-bit) opened its window through Wine, then \"Failed to initialize graphics\". Causes: BCDGraphicsDefaults follows C:\\\\NexPlay\\\\<id> to NexPlay's game folder, finds it outside drive_c and never decides, so no NexPlay game got DXMT's Direct3D 9 by itself; and the scan took the text \"dxgi.dll\" inside SDL2.dll for Direct3D 11 (SDL 2.0.14 for Windows has none). Both fixed, checked with SDL 2.0.14's real DLL. After Quit Game the engine's windows…",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-391-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 521831131,
       "versions": [
+        {
+          "version": "11.1.1",
+          "buildVersion": "280",
+          "date": "2026-12-23T10:59:41Z",
+          "localizedDescription": "11.1.1: first Windows game on the owner's iPad (iCTRL, M5, iPadOS 27.3, 11.1.0): JIT self-test passed, Cave Story (NXEngine-evo 2.6.5-1, SDL 2.0.14, 64-bit) opened its window through Wine, then \"Failed to initialize graphics\". Causes: BCDGraphicsDefaults follows C:\\\\NexPlay\\\\<id> to NexPlay's game folder, finds it outside drive_c and never decides, so no NexPlay game got DXMT's Direct3D 9 by itself; and the scan took the text \"dxgi.dll\" inside SDL2.dll for Direct3D 11 (SDL 2.0.14 for Windows has none). Both fixed, checked with SDL 2.0.14's real DLL. After Quit Game the engine's windows…",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-391-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 521831131,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "11.1.0",
           "buildVersion": "279",
