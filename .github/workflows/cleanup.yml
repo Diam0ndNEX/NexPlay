@@ -1,0 +1,52 @@
+# Paste as .github/workflows/cleanup.yml (NexPlay 11.0.0). Manual only: Actions > Clean up releases > Run workflow.
+# Deletes old "build-N" releases with their IPAs (about 330 MB each). Never touched: the newest builds you keep, the
+# Windows engine releases, the source branch. Leave "Really delete" off to see the list first.
+name: Clean up releases
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: "How many of the newest builds to keep (at least 15: FlareStore lists them)"
+        type: number
+        default: 30
+      really:
+        description: "Really delete (off = only list them)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Old builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          KEEP: ${{ inputs.keep }}
+          REALLY: ${{ inputs.really }}
+        run: |
+          [ "$KEEP" -ge 15 ] 2>/dev/null || KEEP=15
+          gh api "repos/$REPO/releases?per_page=100" --paginate \
+            --jq '.[] | select(.tag_name | test("^build-[0-9]+(-mkxp)?$")) | "\(.id) \(.tag_name) \([.assets[].size] | add // 0)"' > all.txt
+          awk '{n=$2; sub(/^build-/, "", n); sub(/-mkxp$/, "", n); print n, $0}' all.txt | sort -rn | tail -n +$((KEEP + 1)) > old.txt
+          BYTES=$(awk '{s += $4} END {printf "%.1f", s / 1e9}' old.txt)
+          COUNT=$(wc -l < old.txt | tr -d ' ')
+          {
+            echo "## $COUNT old builds, $BYTES GB"
+            if [ "$REALLY" = "true" ]; then echo "Deleted (the newest $KEEP builds stay)."; else echo "Only listed. Run again with \"Really delete\" on to delete them."; fi
+            echo '```'
+            awk '{print $3}' old.txt | paste -sd' ' - | fold -s -w 90
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$REALLY" = "true" ]; then
+            while read -r _ ID TAG _; do
+              gh api -X DELETE "repos/$REPO/releases/$ID" && gh api -X DELETE "repos/$REPO/git/refs/tags/$TAG" >/dev/null 2>&1
+              echo "deleted $TAG"
+              sleep 0.5
+            done < old.txt
+          fi
