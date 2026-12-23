@@ -6,6 +6,8 @@ enum GameFixScript {
     /// Measuring a text (textWidthEx) draws it once out of sight. Plugins that draw icons as sprites leave those sprites
     /// behind; a window that measures every frame (a tooltip under a resting finger) collected 84,370 of them in Karryn's
     /// Prison and fights fell from 60 to 5 pictures a second. Whatever a measurement adds is taken out again.
+    /// 12.3.1: taken out only, never destroyed: an icon whose picture is still loading gets a call from the game when it
+    /// is there, and a destroyed sprite ended the game then ("null is not an object (evaluating 'this.transform.pivot')").
     static let source = """
     (function () {
         if (window.__nexGameFixes) return;
@@ -18,10 +20,7 @@ enum GameFixScript {
                     return original.apply(this, arguments);
                 } finally {
                     if (before >= 0) {
-                        while (sprite.children.length > before) {
-                            var extra = sprite.removeChildAt(sprite.children.length - 1);
-                            if (extra && extra.destroy) extra.destroy();
-                        }
+                        while (sprite.children.length > before) sprite.removeChildAt(sprite.children.length - 1);
                     }
                 }
             };

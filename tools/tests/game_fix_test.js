@@ -1,4 +1,4 @@
-// NexPlay/Core/GameFixScript.swift in Node: measuring a text leaves no sprites behind, drawing it keeps them.
+// NexPlay/Core/GameFixScript.swift in Node: measuring a text leaves no sprites behind (and destroys none: 12.3.1), drawing it keeps them.
 // node tools/tests/game_fix_test.js NexPlay/Core/GameFixScript.swift
 const fs = require('fs'), vm = require('vm');
 const source = fs.readFileSync(process.argv[2], 'utf8').split('"""')[1];
@@ -19,5 +19,5 @@ var w = new Window_Tip(); w.drawTextEx('kept');
 var width = 0; for (var i = 0; i < 100; i++) width = w.textWidthEx('abc');
 var left = w._windowContentsSprite.children.length;
 var bare = Object.create(Window_Base.prototype); bare.drawTextEx = function () { return 7; }; var plain = bare.textWidthEx('x');`, box);
-const ok = box.width === 4 && box.left === 1 && destroyed === 100 && box.plain === 7;
+const ok = box.width === 4 && box.left === 1 && destroyed === 0 && box.plain === 7;
 console.log(ok ? 'ok' : 'FAIL ' + JSON.stringify([box.width, box.left, destroyed, box.plain])); process.exit(ok ? 0 : 1);

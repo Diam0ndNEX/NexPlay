@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**12.3.1: Karryn's Prison stopped with "this.transform.pivot" right after loading a save on 12.3.0 (found on the iPad before the owner played it): GameFixScript destroyed the icons a measurement had made, and their pictures arrived afterwards. They are only taken out now.**
+
 **12.3.0: VANISHING PICTURES, SLOW FIGHTS, FULL SCREEN, FONTS (Karryn's Prison on the owner's iPad, looked at from inside with `/api/script`).**
 - **Pictures vanish after some minutes (NexPlay's own player):** PIXI's clean-up lets go of pictures that weren't drawn for a while; 10.5.13 loads them again, but only once they are needed, and the figure's layers are painted once into a stored picture (cacheAsBitmap): layers still on their way were missing in it for good. `pixiKeep` (PageBridge.swift) now loads all of a figure's layers as soon as one is asked for, draws it live until every layer is there, stores it only then, and keeps the most recently used 256 MB. `tools/tests/pixi_keep_test.py`: before 0 of 9 layers, now 9 of 9 in WebKit and Chromium. The Windows engine lost none in over 100 clean-ups; there a figure is only late in the first menu after loading.
 - **Fights fell from 60 to 5 pictures a second (both ways to play):** measuring a text with icons left the icon sprites behind, every frame, while the pointer rested on a tooltip (84 370 sprites). `Core/GameFixScript.swift` takes them out again (live on the iPad: 58), test `tools/tests/game_fix_test.js`. NW.js RPG Maker games on the Windows engine now always get NexPlay's script beside their page, not only while Test Link is on.
