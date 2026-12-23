@@ -178,8 +178,7 @@ final class JITManager: ObservableObject {
     func probeVPN() {
         LoopbackProbe.check { [weak self] ok, detail in
             Task { @MainActor in
-                self?.vpnReachable = ok
-                self?.vpnDetail = ok ? "Answers through LocalDevVPN (\(detail))" : "No answer at 10.7.0.1 (\(detail))"
+                self?.noteProbe(ok, detail)
             }
         }
     }
@@ -239,17 +238,62 @@ final class JITManager: ObservableObject {
         let tree = nexjit_txm_in_device_tree()
         AppLog.log("jit: enable (built-in) model=\(DeviceInfo.machine) iOS=\(DeviceInfo.systemVersion) txm-guess=\(DeviceInfo.likelyTXM ? 1 : 0) txm-tree=\(tree) pairing=\(pairingKind ?? "?") cs-debugged=\(DeviceInfo.isDebugged ? 1 : 0)")
         nexjit_install_trap_handler()
-        status = "Checking LocalDevVPN…"
         let current = attempt
-        LoopbackProbe.check { [weak self] ok, detail in
+        connectFirst(stillWanted: { [weak self] in
+            guard let self else { return false }
+            return self.attemptOpen && self.attempt == current
+        }, then: { [weak self] in
+            self?.startHelper(pairing: pairing)
+        })
+    }
+
+    /// 12.0.0: 10.7.0.1 answers already (LocalDevVPN or NexPlay's connection is on), or NexPlay turns its own on.
+    /// `then` runs either way: the helper sometimes gets through when the check doesn't, and its error is the clearer one.
+    private func connectFirst(stillWanted: @escaping () -> Bool, then: @escaping () -> Void) {
+        status = "Checking the connection…"
+        let own = JITConnection.isAvailable
+        LoopbackProbe.check(timeout: own ? 1.5 : 6) { [weak self] ok, detail in
             Task { @MainActor in
-                guard let self, self.attemptOpen, self.attempt == current else { return }
-                self.vpnReachable = ok
-                self.vpnDetail = ok ? "Answers through LocalDevVPN (\(detail))" : "No answer at 10.7.0.1 (\(detail))"
-                AppLog.log("jit: loopback 10.7.0.1:62078 \(ok ? "reachable" : "unreachable") (\(detail))")
-                self.startHelper(pairing: pairing)
+                guard let self, stillWanted() else { return }
+                self.noteProbe(ok, detail)
+                guard !ok, own else {
+                    then()
+                    return
+                }
+                self.status = "Turning on NexPlay's connection…"
+                let problem = await JITConnection.shared.connect()
+                guard stillWanted() else { return }
+                if let problem {
+                    self.vpnDetail = problem
+                    then()
+                    return
+                }
+                LoopbackProbe.check { [weak self] ok, detail in
+                    Task { @MainActor in
+                        guard let self, stillWanted() else { return }
+                        self.noteProbe(ok, detail)
+                        then()
+                    }
+                }
             }
         }
+    }
+
+    private func noteProbe(_ ok: Bool, _ detail: String) {
+        vpnReachable = ok
+        let through = JITConnection.shared.isOn ? "NexPlay's connection" : "LocalDevVPN"
+        vpnDetail = ok ? "Answers through \(through) (\(detail))" : "No answer at 10.7.0.1 (\(detail))"
+        AppLog.log("jit: loopback 10.7.0.1:62078 \(ok ? "reachable" : "unreachable") (\(detail))")
+    }
+
+    /// After Connect on a JIT screen.
+    func connectionChanged(_ problem: String?) {
+        if let problem {
+            show(false, problem)
+        } else {
+            error = nil
+        }
+        probeVPN()
     }
 
     private func startHelper(pairing: Data) {
@@ -324,7 +368,7 @@ final class JITManager: ObservableObject {
             }
             guard self.attemptOpen, self.attempt == attemptID else { return }
             guard DeviceInfo.isTraced else {
-                self.finish(false, "Nothing attached to NexPlay within \(Int(timeout)) seconds. Check that LocalDevVPN is connected, then try again.")
+                self.finish(false, "Nothing attached to NexPlay within \(Int(timeout)) seconds. Check the connection in Settings › JIT & Performance, then try again.")
                 return
             }
             AppLog.log("jit: debugger attached (cs-debugged=\(DeviceInfo.isDebugged ? 1 : 0)); running the self-test")
@@ -363,8 +407,12 @@ final class JITManager: ObservableObject {
         }
         busy = true
         error = nil
-        status = "Checking LocalDevVPN and the Developer Disk Image…"
         AppLog.log("jit: check connection")
+        connectFirst(stillWanted: { [weak self] in self?.busy == true }, then: { [weak self] in self?.askHelper(pairing) })
+    }
+
+    private func askHelper(_ pairing: Data) {
+        status = "Checking the connection and the Developer Disk Image…"
         JITHelperHost.send(.prepare(pairingData: pairing)) { [weak self] result in
             Task { @MainActor in
                 guard let self else { return }
@@ -447,12 +495,12 @@ final class JITManager: ObservableObject {
         let vpn = ["connectionrefused", "connection refused", "timedout", "timed out", "networkunreachable",
                    "network unreachable", "hostunreachable", "host unreachable", "no route"]
         if reset.contains(where: { text.contains($0) }) {
-            return "This iPhone dropped the connection. It may no longer accept this pairing file: make a new one, import it, and check that LocalDevVPN is connected."
+            return "This iPhone dropped the connection. It may no longer accept this pairing file: make a new one, import it, and check the connection."
         }
         // 7.13.5: only the helper's own error decides this. The app's probe can fail while the helper still
         // gets through, and then the real reason was hidden behind this message.
         if vpn.contains(where: { text.contains($0) }) {
-            return "There's no connection to this iPhone through LocalDevVPN (\(message)). Turn LocalDevVPN off and on, then try again. Wi-Fi or mobile data both work."
+            return "There's no connection to this device (\(message)). Turn off other VPNs, then disconnect and connect again in Settings › JIT & Performance."
         }
         return message
     }

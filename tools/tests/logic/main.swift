@@ -167,5 +167,16 @@ print(String(format: "path lookup, 15 000 files, other capitals: %.0f µs before
              time(4000) { _ = old("/big/Pose_\($0).png", game) }, time(4000) { _ = resolver.resolve("/big/Pose_\($0).png") }))
 try? fm.removeItem(atPath: base)
 
+// 12.0.0: NexPlay's JIT connection swaps the addresses; both checksums must stay right.
+func sum16(_ b: [UInt8]) -> UInt32 { var t: UInt32 = 0; for i in stride(from: 0, to: b.count - 1, by: 2) { t += UInt32(b[i]) << 8 | UInt32(b[i + 1]) }; if b.count % 2 == 1 { t += UInt32(b[b.count - 1]) << 8 }; while t >> 16 != 0 { t = (t & 0xffff) + (t >> 16) }; return t }
+var ip: [UInt8] = [0x45, 0, 0, 43, 1, 2, 0x40, 0, 64, 6, 0, 0, 10, 7, 1, 1, 10, 7, 0, 1]
+let ipSum = ~UInt16(sum16(ip)); ip[10] = UInt8(ipSum >> 8); ip[11] = UInt8(ipSum & 0xff)
+var tcp: [UInt8] = [0xc0, 1, 0xf2, 0x7e, 0, 0, 0, 1, 0, 0, 0, 0, 0x50, 2, 0xff, 0xff, 0, 0, 0, 0, 7, 8, 9]
+let tcpSum = ~UInt16(sum16(Array(ip[12..<20]) + [0, 6, 0, 23] + tcp)); tcp[16] = UInt8(tcpSum >> 8); tcp[17] = UInt8(tcpSum & 0xff)
+let turned = [UInt8](LoopbackPacket.turnedAround(Data([9]) .dropFirst() + Data(ip + tcp)) ?? Data())
+check(turned.count == 43 && Array(turned[12..<20]) == [10, 7, 0, 1, 10, 7, 1, 1], "sender and receiver swapped")
+check(sum16(Array(turned[0..<20])) == 0xffff && sum16(Array(turned[12..<20]) + [0, 6, 0, 23] + Array(turned[20...])) == 0xffff, "checksums still right")
+check(LoopbackPacket.turnedAround(Data([0x60] + [UInt8](repeating: 0, count: 39))) == nil && LoopbackPacket.turnedAround(Data([0x45])) == nil, "only whole IPv4 packets")
+
 print("\(passed) checks passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

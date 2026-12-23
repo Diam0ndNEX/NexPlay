@@ -39,6 +39,8 @@ targets:
       # 8.6.4: BCD's helper memory extension (opt-in: Settings › Windows Games › Memory › Helper Memory).
       - target: NexPlayMemoryHost
       - target: NexPlayWidgets
+      # 12.0.0: NexPlay's own JIT connection (instead of the LocalDevVPN app).
+      - target: NexPlayTunnel
       - framework: vendor/StikJIT/StikJIT.xcframework
         embed: true
         link: false
@@ -151,6 +153,28 @@ targets:
         INFOPLIST_FILE: NexPlayWidgets/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        SWIFT_VERSION: "5.0"
+
+  # 12.0.0: the packet tunnel for JIT. It only turns packets for 10.7.0.1 around. Entitlements: ldid in package_extras.sh.
+  NexPlayTunnel:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: NexPlayTunnel
+      - path: NexPlay/Core/LoopbackPacket.swift
+    dependencies:
+      - sdk: NetworkExtension.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nexplay.app.Tunnel
+        PRODUCT_NAME: NexPlayTunnel
+        INFOPLIST_FILE: NexPlayTunnel/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: NexPlayTunnel/NexPlayTunnel.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
         SWIFT_VERSION: "5.0"

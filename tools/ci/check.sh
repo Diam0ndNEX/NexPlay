@@ -38,7 +38,7 @@ PY
 
 echo "== Swift"
 if command -v swiftc >/dev/null; then
-  git ls-files 'NexPlay/*.swift' 'NexPlayJITHelper/*.swift' 'tools/*.swift' | xargs -P "$(getconf _NPROCESSORS_ONLN)" -n 12 swiftc -frontend -parse > /tmp/parse.txt 2>&1
+  git ls-files 'NexPlay/*.swift' 'NexPlayJITHelper/*.swift' 'NexPlayTunnel/*.swift' 'tools/*.swift' | xargs -P "$(getconf _NPROCESSORS_ONLN)" -n 12 swiftc -frontend -parse > /tmp/parse.txt 2>&1
   if grep -q ' error: ' /tmp/parse.txt; then
     grep ' error: ' /tmp/parse.txt | head -20
     bad "$(grep -m1 ' error: ' /tmp/parse.txt)"

@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 @MainActor
 struct JITSettingsView: View {
     @ObservedObject private var jit = JITManager.shared
+    @ObservedObject private var connection = JITConnection.shared
     @AppStorage(SettingsKey.jitAutoForGames) private var autoForGames = true
     @AppStorage(SettingsKey.jitAtLaunch) private var atLaunch = false
     @State private var confirmRemove = false
@@ -31,7 +32,7 @@ struct JITSettingsView: View {
                     Label("Check Connection & Disk Image", systemImage: "antenna.radiowaves.left.and.right")
                 }
                 .disabled(jit.busy)
-                Button { LocalDevVPN.open() } label: { Label(LocalDevVPN.actionTitle, systemImage: "network") }
+                Button { connection.toggle() } label: { Label("\(connection.actionTitle)\(JITConnection.isAvailable ? " NexPlay's Connection" : "")", systemImage: "network") }
                 Button { jit.enableWithStikDebug() } label: {
                     Label("Enable with StikDebug Instead", systemImage: "arrow.up.forward.app")
                 }
@@ -39,7 +40,7 @@ struct JITSettingsView: View {
             } header: {
                 SettingsHeader(title: "JIT", symbol: "cpu", color: .orange)
             } footer: {
-                Text("Connect LocalDevVPN first (Wi-Fi or mobile data). JIT lasts until NexPlay closes. Only Windows games need it: web, Godot, Ren'Py, Flash and RPG Maker XP/VX/Ace games run without it.")
+                Text("\(JITConnection.isAvailable ? "NexPlay connects this device to itself; iOS asks once to add a VPN configuration. No other traffic goes through it." : "Connect LocalDevVPN first (\(JITConnection.unavailableReason ?? "")).") JIT lasts until NexPlay closes. Only Windows games need it: web, Godot, Ren'Py, Flash and RPG Maker XP/VX/Ace games run without it.")
             }
 
             Section {
@@ -66,7 +67,7 @@ struct JITSettingsView: View {
                     SettingLabel("Enable JIT When a Game Needs It", "Windows games turn JIT on before they start.")
                 }
                 Toggle(isOn: $atLaunch) {
-                    SettingLabel("Enable JIT at App Launch", "Turns JIT on each time NexPlay opens. LocalDevVPN must be connected.")
+                    SettingLabel("Enable JIT at App Launch", "Turns JIT on each time NexPlay opens. The connection comes on by itself.")
                 }
             } header: {
                 SettingsHeader(title: "Automatic", symbol: "wand.and.stars", color: .purple)
@@ -104,7 +105,7 @@ struct JITStatusCard: View {
             }
             DiagnosticCheckRow(title: "Pairing File", ok: jit.pairingPresent,
                                detail: jit.pairingKind.map { "Saved (\($0))" } ?? "Not imported yet")
-            DiagnosticCheckRow(title: "LocalDevVPN", ok: jit.vpnReachable,
+            DiagnosticCheckRow(title: "Connection", ok: jit.vpnReachable,
                                detail: jit.vpnDetail ?? "Not checked yet")
             DiagnosticCheckRow(title: "get-task-allow", ok: DeviceInfo.signedDebuggable,
                                detail: "Lets a debugger attach to NexPlay")
@@ -121,6 +122,7 @@ struct JITStatusCard: View {
 @MainActor
 struct SetupCenterView: View {
     @ObservedObject private var jit = JITManager.shared
+    @ObservedObject private var connection = JITConnection.shared
 
     @State private var rtpMessage: String?
     @State private var mkxpRTPMessage: String?
@@ -150,9 +152,9 @@ struct SetupCenterView: View {
                              why: "Lets NexPlay ask iOS for JIT without a computer.",
                              actionTitle: "Import", action: { ImportPicker.pickOneFile { jit.importPairing($0) } })
                     NexRowDivider()
-                    SetupRow(title: "LocalDevVPN Connected", ok: jit.vpnReachable,
+                    SetupRow(title: "Connection", ok: jit.vpnReachable,
                              why: jit.vpnDetail ?? "The JIT helper reaches this iPhone through it.",
-                             actionTitle: LocalDevVPN.actionTitle, action: { LocalDevVPN.open() })
+                             actionTitle: connection.actionTitle, action: { connection.toggle() })
                     NexRowDivider()
                     SetupRow(title: "JIT Test Passed", ok: jit.testPassed,
                              why: "Windows games run only with JIT on.",

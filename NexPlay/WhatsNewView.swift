@@ -27,6 +27,8 @@ struct WhatsNewView: View {
              text: "Windows games now run on Wine 12 with a newer DirectX and processor translation. NexPlay builds it from its own copy of the source."),
         Item(symbol: "externaldrive.fill.badge.timemachine", color: .orange, title: "Your Windows Drive Moves Over",
              text: "The first Windows game you start updates the drive to Wine 12, so it takes longer once. Games, saves and settings stay, and the old settings are copied first."),
+        Item(symbol: "bolt.horizontal.circle.fill", color: .yellow, title: "JIT Without LocalDevVPN",
+             text: "NexPlay makes the connection itself. iOS asks once to add a VPN configuration; it only connects your device to itself."),
         Item(symbol: "computermouse.fill", color: .blue, title: "Scroll Wheel in PC Controls",
              text: "Add a scroll wheel to the PC touch controls, for Windows games and games in the web player."),
         Item(symbol: "hand.raised.fill", color: .green, title: "Nothing Is Sent",
