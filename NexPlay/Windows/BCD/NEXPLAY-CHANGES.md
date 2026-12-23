@@ -102,3 +102,5 @@ into its own target (only in builds with the Windows engine, see `NexPlayWindows
 - NexPlay's code: `NexPlayBCDHost.swift` clears BCD's two Wine 12 test flags and adds `BCDSystemColorSchemeWatcher`, as
   BCD's MadeiraApp does now. Not taken over: BCD's TV scene (`BCDTVOutputLive.install`, `BCDTVAccessoryBridge`) and its WireGuard
   loopback start.
+- `BCDTVOutput.swift`: the iOS 27 scene accessory is inside `#if BCD_SDK_IOS27_1` (GitHub's Macs have the iOS 26.5 SDK).
+  "Modified for NexPlay" line added.
