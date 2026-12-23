@@ -54,9 +54,18 @@ enum WindowsEngine {
         game.engine == .windows && ranThisLaunch ? "Restart NexPlay to Play" : "Play"
     }
 
+    /// 12.1.2: "NexPlay Engine 0.1.1023 (35)" from "windows-engine-v0.1.1023-35". The engine is built by NexPlay from its own
+    /// copy of the source with its own fixes; where it comes from stays in Credits.
+    static var displayName: String {
+        guard let version else { return "NexPlay Engine" }
+        let parts = version.replacingOccurrences(of: "windows-engine-v", with: "").components(separatedBy: "-")
+        guard parts.count == 2 else { return "NexPlay Engine \(version)" }
+        return "NexPlay Engine \(parts[0]) (\(parts[1]))"
+    }
+
     /// One line for Diagnostics and the Setup Center.
     static var summary: String {
         if !isBuiltIn { return "not in this build" }
-        return "BCD \(version ?? "engine")" + (filesPresent ? "" : " (files missing)")
+        return displayName + (filesPresent ? "" : " (files missing)")
     }
 }

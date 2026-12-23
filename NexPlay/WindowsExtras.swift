@@ -332,7 +332,7 @@ struct WindowsPanelView: View {
     @ViewBuilder private var displayTab: some View {
         NexMenuSection("Performance HUD") {
             NexMenuToggleRow(title: "Show Stats", detail: bcd == nil ? "CPU, memory, temperature and battery over the game"
-                                 : "BCD's HUD in the \(HUDLayout.current.title) layout: the engine's frame rate, load, memory, heat. The rows below fine-tune it.",
+                                 : "The engine's HUD in the \(HUDLayout.current.title) layout: the engine's frame rate, load, memory, heat. The rows below fine-tune it.",
                              symbol: "speedometer", isOn: hudShown) { value in
                 onToggleHUD()
                 hud = value

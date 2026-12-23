@@ -161,7 +161,7 @@ enum DeviceInfo {
             ComponentStatus(name: "mkxp core (XP/VX/Ace)", present: framework("MkxpCore.framework")),
             ComponentStatus(name: "JIT helper (StikJIT)",
                             present: JITHelperHost.helperIdentifier != nil && framework("StikJIT.framework")),
-            ComponentStatus(name: "Windows engine (BCD)", present: WindowsEngine.unavailableReason == nil),
+            ComponentStatus(name: "Windows engine", present: WindowsEngine.unavailableReason == nil),
             ComponentStatus(name: "EasyRPG (RPG Maker 2000/2003)", present: EasyRPGCore.isPresent),
         ]
     }

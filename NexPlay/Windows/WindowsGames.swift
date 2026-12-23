@@ -954,7 +954,7 @@ enum NWJSOnWindows {
         ("MADEIRA_JUMBO_HALF", "1"),
         // Every web worker takes 4 GB of addresses, and about five fit. Games and mods start as many as there are cores
         // (Karryn's Prison's FastCutIns: 9, and the game closed).
-        ("MADEIRA_CPU_COUNT", "4"),
+        ("MADEIRA_CPU_COUNT", "2"),
     ]
 
     static func prepare(game: Game, program: String, windowsPath: String) {

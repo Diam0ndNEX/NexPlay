@@ -311,7 +311,7 @@ struct ControllersView: View {
                             .font(NexType.body).foregroundStyle(NexColor.textSoft)
                     }
                     ForEach(hub.pads) { pad in padRow(pad) }
-                    Text("NexPlay sets the player lights in this order. Player 1 is the pad NexPlay's button mapping and rumble use. Windows games give out their XInput slots themselves (BCD).")
+                    Text("NexPlay sets the player lights in this order. Player 1 is the pad NexPlay's button mapping and rumble use. Windows games give out their XInput slots themselves.")
                         .font(NexType.caption).foregroundStyle(NexColor.textSoft)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -331,7 +331,7 @@ struct ControllersView: View {
                     Toggle(isOn: $rumble) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Rumble").font(NexType.label)
-                            Text("Web games that rumble the controller (Gamepad API) shake your pad. Windows games rumble through BCD's XInput.")
+                            Text("Web games that rumble the controller (Gamepad API) shake your pad. Windows games rumble through the engine's XInput.")
                                 .font(NexType.caption).foregroundStyle(NexColor.textSoft)
                         }
                     }
@@ -350,7 +350,7 @@ struct ControllersView: View {
                         Label("Button Mapping", systemImage: "arrow.left.arrow.right").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    Text("Windows games: several players, rumble and controller-as-keyboard are in the game's in-game menu (BCD).")
+                    Text("Windows games: several players, rumble and controller-as-keyboard are in the game's in-game menu.")
                         .font(NexType.caption).foregroundStyle(NexColor.textSoft)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
