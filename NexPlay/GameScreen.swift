@@ -26,7 +26,7 @@ struct GameScreen: UIViewControllerRepresentable {
         let reportGame = game
         DispatchQueue.global(qos: .utility).async { BrokenWriteRepair.logFolders(game: reportGame) }
         let onDisk = GameRuntimes.kind(for: game) != .web
-        ModInstaller.sync(game: game, install: true, addsOnly: !onDisk)
+        ModInstaller.sync(game: game, install: true, addsOnly: !onDisk, onWindows: GameRuntimes.kind(for: game) == .windows)
         let id = game.id
         let exit = onExit
         let leave: () -> Void = {

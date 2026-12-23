@@ -247,5 +247,13 @@ do {
     check(FullScreenRules.main(of: [window(300, 200, game)], screenWidth: 1160, screenHeight: 800) == nil, "a small message is no game window")
 }
 
+// Test Link's script in NW.js games (12.2.2)
+do {
+    let html = "<html><head><title>x</title></head><body><script src=\"js/libs/pixi.js\"></script></body></html>"
+    check(GameLinkScript.page(html, script: "nexplay-link.js")?.contains("<script src=\"nexplay-link.js\"></script>\n<script src=\"js/libs/pixi.js\">") == true, "script goes first")
+    check(GameLinkScript.page("<p>no scripts</p>", script: "nexplay-link.js") == nil, "a page without scripts is left alone")
+    if CommandLine.arguments.count > 1 { try? GameLinkScript.source(folder: "C:/NexPlay/x").write(toFile: CommandLine.arguments[1], atomically: true, encoding: .utf8) }
+}
+
 print("\(passed) checks passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

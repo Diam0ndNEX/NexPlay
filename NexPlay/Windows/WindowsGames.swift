@@ -351,6 +351,10 @@ final class WindowsLaunchController: UIViewController {
         TestLinkGame.quit = { [weak self] in self?.quitGame() }
         #if NEXPLAY_WINDOWS
         TestLinkGame.tap = { point in MetalBackedView.tap(at: point) }
+        if GameScriptLink.page(of: game) != nil {
+            let asked = game
+            TestLinkGame.script = { code in await GameScriptLink.askWindows(asked, code) }
+        }
         #endif
         // 11.1.2: asked for JIT first and then showed two restart questions on top of each other.
         if WindowsEngine.ranThisLaunch {

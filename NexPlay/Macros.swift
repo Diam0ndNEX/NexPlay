@@ -197,6 +197,10 @@ final class MacroFeature: PlayerFeature {
     override func didFinishLoad() {
         let context = self.context
         TestLinkGame.press = { [weak context] key, down in context?.keyRouter?.press(key, down) }
+        TestLinkGame.script = { [weak context] code in
+            guard let webView = context?.webView else { return "error: the game is closed" }
+            return await GameScriptLink.ask(webView, code)
+        }
     }
 
     override func shutdown() {

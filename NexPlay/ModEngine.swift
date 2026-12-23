@@ -713,7 +713,7 @@ enum ModInstaller {
 
     /// Brings the game folder in line with the mods. Safe to repeat. Web games (addsOnly) get only the files the game
     /// doesn't have; games that read from disk get every file.
-    static func sync(game: Game, install: Bool, addsOnly: Bool = false) {
+    static func sync(game: Game, install: Bool, addsOnly: Bool = false, onWindows: Bool = false) {
         let fm = FileManager.default
         let root = Paths.folder(for: game)
         let folder = stateFolder(game)
@@ -726,6 +726,14 @@ enum ModInstaller {
         var desired: [String: (relative: String, url: URL)] = [:]
         if install, let plan = ModPlan.make(for: game) {
             for (_, file) in plan.installFiles(addsOnly: addsOnly) { desired[file.relative.lowercased()] = file }
+        }
+        // 12.2.2: Test Link's script in the page of an NW.js game on the Windows engine (GameScriptLink.swift).
+        if install, onWindows, UserDefaults.standard.bool(forKey: SettingsKey.testLink),
+           let page = GameScriptLink.page(of: game) {
+            let key = page.lowercased()
+            let saved = originals.appendingPathComponent(state[key]?.relative ?? page)
+            let original = desired[key]?.url ?? (state[key]?.hadOriginal == true ? saved : root.appendingPathComponent(page))
+            for file in GameScriptLink.files(for: game, page: page, original: original) { desired[file.relative.lowercased()] = file }
         }
         if state.isEmpty && desired.isEmpty { return }
         var restored = 0

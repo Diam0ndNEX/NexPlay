@@ -22,11 +22,14 @@ enum TestLinkGame {
     static var quit: (() -> Void)?
     /// 12.1.0: a tap at a place of the game's picture, 0...1 from the left and from the top.
     static var tap: ((CGPoint) -> Void)?
+    /// 12.2.2: runs JavaScript in the game and gives its value as text (web games, NW.js games on the Windows engine).
+    static var script: ((String) async -> String)?
 
     static func clear() {
         press = nil
         quit = nil
         tap = nil
+        script = nil
     }
 }
 
@@ -166,6 +169,10 @@ final class TestLink: ObservableObject {
             guard let tap = TestLinkGame.tap else { return .problem("No game is taking taps.") }
             tap(CGPoint(x: x, y: y))
             return .json(["ok": true])
+        case ("POST", "/api/script"):
+            guard let code = body["code"] as? String, !code.isEmpty else { return .problem("code: JavaScript.") }
+            guard let script = TestLinkGame.script else { return .problem("This game has no page to ask.") }
+            return .json(["result": await script(code)])
         case ("POST", "/api/answer"): return answer(body["button"] as? String ?? "")
         case ("POST", "/api/jit"):
             AppLog.log("test link: turn on JIT")
