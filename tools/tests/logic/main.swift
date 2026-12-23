@@ -206,5 +206,15 @@ var version = Data([1, 2, 3]) + "ProductName\0".data(using: .utf16LittleEndian)!
 check(WindowsPE.versionText("ProductName", in: version) == "Otto Matic" && WindowsPE.versionText("ProductName", in: version.dropFirst()) == "Otto Matic" && WindowsPE.versionText("FileDescription", in: version) == nil, "version text")
 check(WindowsPE.isGameName("Chop Chop") && WindowsPE.isGameName("LÖVE") && !WindowsPE.isGameName("Unity") && !WindowsPE.isGameName("Microsoft Visual C++") && !WindowsPE.isGameName("Game") && WindowsPE.isGameName("Gamedec"), "names of games")
 
+// 12.1.0: names of games from their files.
+for (file, name) in [("Marble-windows-v1.6.1", "Marble"), ("ChopChop_0.6_Win64", "ChopChop"), ("Spider-Quest-x86_64", "Spider-Quest"),
+                     ("Portal 2", "Portal 2"), ("Cyber 2077", "Cyber 2077"), ("love-11.5-win32", "love"), ("windows", "windows"),
+                     ("My_Game (PC)", "My Game"), ("v1.0", "v1.0"), ("Test-Test-win", "Test-Test")] {
+    check(GameNaming.clean(file) == name, "name of \(file): \(GameNaming.clean(file))")
+}
+let godotNameKey = Data([9, 9, 0x17, 0, 0, 0]) + Data("application/config/name".utf8)
+check(GameNaming.godotName(in: godotNameKey + Data([0x10, 0, 0, 0, 4, 0, 0, 0, 6, 0, 0, 0]) + Data("Marble".utf8) + Data([0, 0, 1])) == "Marble", "Godot name")
+check(GameNaming.godotName(in: godotNameKey + Data([0x10, 0, 0, 0, 4, 0, 0, 0, 200, 0, 0, 0]) + Data("Mar".utf8)) == nil, "cut Godot name")
+
 print("\(passed) checks passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

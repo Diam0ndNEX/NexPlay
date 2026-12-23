@@ -410,6 +410,8 @@ enum GodotRuntime {
         var files = 0
         var hasProject = false
         var mainScene: String?
+        /// 12.1.0: the name in the project settings.
+        var name: String?
         /// A main scene named only for some platforms ("application/run/main_scene.pc"), passed on the command line.
         var platformScene: String?
         /// Every scene in the pack (res:// paths, remaps resolved to the original name).
@@ -483,6 +485,7 @@ enum GodotRuntime {
         guard let project, project.size > 0, project.size < 16_000_000,
               let data = reader.data(at: project.offset, count: Int(project.size)) else { return info }
         info.hasProject = data.prefix(4) == Data("ECFG".utf8)
+        info.name = GameNaming.godotName(in: data)
         info.mainScene = sceneValue(after: "application/run/main_scene", in: data, exact: true)
         if info.mainScene == nil {
             info.platformScene = sceneValue(after: "application/run/main_scene.", in: data, exact: false)

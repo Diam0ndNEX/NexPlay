@@ -309,7 +309,7 @@ enum ImportPipeline {
                 let base = folder.appendingPathComponent(found.entry).deletingLastPathComponent()
                 notes += try RenPyRuntime.prepareImport(base: base, cancel: cancel)
             }
-            let title = gameTitle(found, in: folder) ?? fallbackName
+            let title = gameTitle(found, in: folder) ?? GameNaming.clean(fallbackName)
             return StagedImport(folder: folder, found: found, title: title,
                                 warnings: notes + warnings(for: found, in: folder), encodingNote: encodingNote)
         } catch {
@@ -677,6 +677,9 @@ enum ImportPipeline {
         }
         if found.engine == .rpg2k {
             return EasyRPGCore.title(database: root.appendingPathComponent(found.entry))
+        }
+        if found.engine == .godot, found.entry.lowercased().hasSuffix(".pck") {
+            return GodotRuntime.inspect(root.appendingPathComponent(found.entry))?.name
         }
         if found.engine == .flash {
             let name = (found.entry as NSString).lastPathComponent
