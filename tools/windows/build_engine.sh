@@ -55,6 +55,10 @@ if command -v ccache >/dev/null 2>&1; then ccache -z >/dev/null 2>&1 || true; fi
 
 # 8.20.3: small fixes to BCD's build scripts (opengl32-optin.dll, dxcompiler); each one skips itself when BCD changed.
 python3 "$NX/fix_bcd.py" "$BCD"
+# Text files the saved source lacks (from the projects' own repositories, same checksums as in their SHA256SUMS).
+cp -R "$NX/source-fixes/." "$BCD/"
+cp "$NX/wine_objects.sh" "$BCD/build/nexplay-wine-objects.sh"
+python3 "$NX/relocate_wine.py" "$BCD"
 
 echo "::group::BCD's build steps (up to its app archive)"
 set -o pipefail

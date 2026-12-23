@@ -30,6 +30,18 @@ FIXES = [
      "problems = [p for p in report['issues'] if p['kind'] != 'export' or p['importer'] in pair]",
      "late = {'d3d9.dll', 'd3d10core.dll', 'd3d11.dll', 'dxgi.dll', 'winemetal.dll'}; problems = [p for p in report['issues'] if (p['kind'] != 'export' or p['importer'] in pair) and not (p['problem'] == 'missing DLL' and str(p['chain'][-1]).lower() in late)]",
      "Wine staging: DXMT's 32-bit files come one step later"),
+    # NexPlay builds Wine's Windows side on Linux and stages it on a Mac: the linker's build stamp (RSDS + 16 bytes, a hash that
+    # covers the folder path in the debug information) differs there while the code is the same.
+    ("tools/wine-fresh-pe.py",
+     "    da, db = drop_debug(da, strip), drop_debug(db, strip)\n    if len(da) < len(db):",
+     "    da, db = drop_debug(da, strip), drop_debug(db, strip)\n    import re as _re\n    da, db = (_re.sub(rb'RSDS.{16}(?=[\\x00-\\xff]{4})', b'RSDS' + bytes(16), x, flags=_re.S) for x in (da, db))\n    if len(da) < len(db):",
+     "Wine comparison ignores the linker's build stamp"),
+    # The staging step links changed copies of ntdll, ddraw and winegstreamer from object files, which the saved Linux build
+    # doesn't have (wine_objects.sh makes them).
+    (".github/workflows/build-ipa.yml",
+     "        run: python3 -B build/wine12/stage-single-engine-pe.py --skip-audit",
+     "        run: bash build/nexplay-wine-objects.sh . && python3 -B build/wine12/stage-single-engine-pe.py --skip-audit",
+     "Wine staging: object files first"),
 ]
 
 for rel, old, new, what in FIXES:
