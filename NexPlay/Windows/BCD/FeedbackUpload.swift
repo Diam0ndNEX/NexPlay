@@ -1,3 +1,4 @@
+// Modified for NexPlay (December 2026, NexPlay 12.0.0): see NEXPLAY-CHANGES.md in this folder.
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 thebcd69 (BCD)
 // BCD Material: additional terms under GPL-3.0 section 7 apply; see LICENSE-BCD.md.
@@ -64,7 +65,7 @@ enum FeedbackUpload {
     }
 
     /// The device's model identifier ("iPhone14,2"), as the system names it.
-    private static var deviceModel: String {
+    static var deviceModel: String {
         var u = utsname()
         uname(&u)
         return withUnsafeBytes(of: &u.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
@@ -73,6 +74,12 @@ enum FeedbackUpload {
     /// Sends one message; `done` runs on the main queue with the intake's code. `log` is the code
     /// LogUpload.send gave a log sent with it.
     static func send(kind: String, text: String, log: String? = nil, done: @escaping (Result<String, Error>) -> Void) {
+        // NexPlay: nothing is sent to BCD's server (its account is gone); logs stay on the device.
+        if NexWindowsHost.uploadsOff {
+            let off = NSError(domain: "NexPlay", code: 1, userInfo: [NSLocalizedDescriptionKey: "Sending logs is off in NexPlay. Use Settings > Diagnostics > Export Logs ZIP."])
+            DispatchQueue.main.async { done(.failure(off)) }
+            return
+        }
         func finish(_ r: Result<String, Error>) {
             switch r {
             case .success(let code): LogStore.shared.log("[bcd-feedback] sent: code \(code)")

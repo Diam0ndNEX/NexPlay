@@ -6,6 +6,9 @@
 // Derived from Onboarding.swift (125hz) by BCD (thebcd69), 2026-10-18: the same setup steps with BCD's
 // own look and wording. Not BCD Material: LICENSE-BCD.md's terms cover files BCD wrote from scratch.
 
+// Modified by BCD on 2026-12-03 for the selected interface appearance.
+// Modified by BCD on 2026-12-14 for local connection recovery.
+
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -72,7 +75,7 @@ struct BCDOnboardingView: View {
             .foregroundStyle(BCDStyle.text)
             .tint(BCDStyle.lavender)
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(BCDEdition.colorScheme)
         .interactiveDismissDisabled()
         .sheet(isPresented: $showSignIn) { BCDSteamSignInSheet() }   // BCD's own sign-in (BCDAccountsLive.swift)
         .fileImporter(isPresented: $importingPairingFile,
@@ -200,7 +203,7 @@ struct BCDOnboardingView: View {
             if OnboardingModel.debuggable {
                 let pages = model.steps
                 let offered: [LocalizedStringKey] =
-                    (pages.contains(.localDevVPN) ? ["Get BCDLocalDevVPN, the free app BCD uses to turn on JIT"] : [])
+                    (pages.contains(.localDevVPN) ? ["Set up a local connection for JIT"] : [])
                     + (pages.contains(.jit) ? ["Pick how this device turns on JIT"] : [])
                     + (pages.contains(.signIn) ? ["Connect your Steam account"] : [])
                     + (pages.contains(.dockClient) ? ["Fetch the Steam client files that BCD Dock needs"] : [])
@@ -216,23 +219,21 @@ struct BCDOnboardingView: View {
         }
     }
 
-    /// Offered only when BCDLocalDevVPN was missing when setup opened: every JIT method reaches
-    /// this device through it. BCDLocalDevVPN.isInstalled asks iOS whether an app handles
-    /// localdevvpn:// (canOpenURL; the scheme is declared in Info.plist), so nothing opens.
+    /// This page is offered when setup could not find BCDLocalDevVPN.
     private var localDevVPNPage: some View {
         VStack(alignment: .leading, spacing: 20) {
-            header("BCDLocalDevVPN", symbol: "network")
-            Text("To switch on JIT, BCD talks to this \(device) over a small network that lives on the device itself. The free BCDLocalDevVPN app provides it: get it from the App Store, then come back here.")
+            header("Local connection", symbol: "network")
+            Text("BCD's JIT helpers use a compatible local VPN to reach this \(device). If you already have a working connection, continue and test it in Settings › JIT.")
                 .font(BCDStyle.body(17)).fixedSize(horizontal: false, vertical: true)
             if localDevVPNInstalled {
-                status("BCDLocalDevVPN is ready")
+                status("BCDLocalDevVPN is available")
                 primary("Continue", symbol: "arrow.right") { model.next() }
             } else {
-                primary("Open the App Store", symbol: "arrow.down.app") {
-                    LogStore.shared.log("[onboarding] BCDLocalDevVPN app-store")
-                    UIApplication.shared.open(BCDLocalDevVPN.appStore)
+                note("If you previously downloaded BCDLocalDevVPN, try redownloading it from your App Store account.", symbol: "arrow.down.app")
+                primary("Continue", symbol: "arrow.right") { model.next() }
+                secondary("Redownload help") {
+                    UIApplication.shared.open(BCDLocalDevVPN.redownloadHelp)
                 }
-                secondary("Later") { model.next() }
             }
         }
     }
@@ -332,7 +333,7 @@ struct BCDOnboardingView: View {
             header("Use StikDebug", symbol: "ant")
             VStack(alignment: .leading, spacing: 16) {
                 point(1, "Install [StikDebug](https://github.com/StikDebug/StikDebug/releases/latest) and add this \(device)'s pairing file to it.")
-                point(2, "Install [BCDLocalDevVPN](https://apps.apple.com/us/app/localdevvpn/id6755608044) and connect it.")
+                point(2, "Connect your local VPN and use **Test** in **Settings › JIT** to check it.")
                 point(3, "Each time you play, BCD hands over to StikDebug for JIT and then comes back on its own.")
             }
             .bcdCard(padding: 18)
@@ -345,11 +346,10 @@ struct BCDOnboardingView: View {
         }
     }
 
-    /// Only on iOS 26: from iOS 27 the page after the guide (the shortcut) takes care of
-    /// BCDLocalDevVPN.
+    /// Users without the optional BCDLocalDevVPN shortcut connect their VPN separately.
     @ViewBuilder private var vpnNote: some View {
-        if !JITShortcutFile.supported {
-            note("Connect [BCDLocalDevVPN](https://apps.apple.com/us/app/localdevvpn/id6755608044) before you start a game: BCD turns JIT on through it.",
+        if !JITShortcutFile.supported || !localDevVPNInstalled || getenv("LC_HOME_PATH") != nil {
+            note("Connect your local VPN and use **Test** in **Settings › JIT** before starting a game.",
                  symbol: "network")
         }
     }
@@ -403,9 +403,9 @@ struct BCDOnboardingView: View {
         finishJIT()
     }
 
-    /// A method is set up: the JIT shortcut's page on iOS 27, else the next step.
+    /// Offer the legacy shortcut only where BCDLocalDevVPN and the callback are available.
     private func finishJIT() {
-        if JITShortcutFile.supported, JITShortcutFile.url != nil {
+        if JITShortcutFile.supported, localDevVPNInstalled, getenv("LC_HOME_PATH") == nil, JITShortcutFile.url != nil {
             jitPath = .shortcut
         } else {
             model.next()
@@ -422,8 +422,7 @@ struct BCDOnboardingView: View {
             Text("The JIT shortcut takes care of the network for you. When you tap Enable JIT it connects BCDLocalDevVPN, switches Cellular Data off if there's no Wi-Fi, and puts both back, together with any VPN you had on, as soon as the game is running.")
                 .font(BCDStyle.body(17)).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 16) {
-                point(1, "Install [BCDLocalDevVPN](https://apps.apple.com/us/app/localdevvpn/id6755608044).",
-                      done: BCDLocalDevVPN.isInstalled)
+                point(1, "Keep **BCDLocalDevVPN** installed for the shortcut.", done: localDevVPNInstalled)
                 point(2, "Tap **Add the shortcut**, then **Add Shortcut** in the Shortcuts app.")
                 point(3, "Switch on **Use for JIT** below.", done: shortcut.enabled)
             }

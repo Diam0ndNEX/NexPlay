@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 thebcd69 (BCD)
 // BCD Material: additional terms under GPL-3.0 section 7 apply; see LICENSE-BCD.md.
+// Portions copyright 2026 sky9662: touch acceleration from bcd-games #72, GPL-3.0-only, adapted by BCD on 2026-12-02.
 // Portions copyright 2026 Russell Barton: code taken from https://github.com/thebcd69/bcd-games (pull request #46 by rbarton124)
 // under GPL-3.0-or-later with the Madeira Converter Exception and modified for BCD in November 2026. See THIRD-PARTY-NOTICES.md.
 // Portions copyright 2026 Paulo Eduardo Correa (pauloec): the native iPhone Duo interface (Liquid Glass, system tabs, controller navigation, Windows desktop on Home), from thebcd69/bcd-games pull request #43; GPL-3.0-only, modified for BCD in November 2026. See THIRD-PARTY-NOTICES.md.
@@ -284,6 +285,16 @@ struct BCDResolution: Hashable {
     var vtProbe: BCDVTInterp.Probe { get }
     var vtProbeBlocked: String? { get }
     func vtProbeRun()
+    var postFXPreset: String { get }
+    func setPostFXPreset(_ value: String)
+    var postFXLUT: String { get }
+    func setPostFXLUT(_ value: String)
+    var postFXLUTs: [String] { get }
+    var postFXLive: Bool { get }
+    func setPostFXLive(_ on: Bool)
+    var postFXMessage: String? { get }
+    func importPostFXLUT(from url: URL)
+    func removePostFXLUT(named name: String)
 }
 
 extension BCDGraphicsBackend {
@@ -298,6 +309,16 @@ extension BCDGraphicsBackend {
     var vtProbe: BCDVTInterp.Probe { BCDVTInterp.Probe() }
     var vtProbeBlocked: String? { nil }
     func vtProbeRun() {}
+    var postFXPreset: String { "" }
+    func setPostFXPreset(_ value: String) {}
+    var postFXLUT: String { "" }
+    func setPostFXLUT(_ value: String) {}
+    var postFXLUTs: [String] { [] }
+    var postFXLive: Bool { false }
+    func setPostFXLive(_ on: Bool) {}
+    var postFXMessage: String? { nil }
+    func importPostFXLUT(from url: URL) {}
+    func removePostFXLUT(named name: String) {}
 }
 
 struct BCDGraphicsSettings<Backend: BCDGraphicsBackend>: View {
@@ -332,7 +353,7 @@ struct BCDGraphicsSettings<Backend: BCDGraphicsBackend>: View {
                                     value: backend.orientation) { backend.setOrientation($0) }
             }
             BCDSettingsGroup(title: "Performance HUD",
-                             footer: "1 is the frame rate alone, 2 one line, 3 adds the load and a graph, 4 is everything for a bug report. A game's own choice, made in its in-game menu under Display, comes first, and so does an overlay a game already had on. Custom is built there too.") {
+                             footer: "1 is the frame rate alone, 2 one line, 3 adds the load and a graph, 4 is everything for a bug report (including battery %). A game's own choice, made in its in-game menu under Display, comes first, and so does an overlay a game already had on. Custom is built there too.") {
                 BCDSettingsValueRow(id: BCDSettingsID.control(.graphics, "hud"), title: "For every game",
                                     note: "It stays out of the way of the touch controls and the picture. Off unless you choose.",
                                     choices: [BCDSettingsChoice(value: "", label: "Off"), BCDSettingsChoice(value: "1", label: "1"), BCDSettingsChoice(value: "2", label: "2"),
@@ -353,6 +374,35 @@ struct BCDGraphicsSettings<Backend: BCDGraphicsBackend>: View {
                                          symbol: "film.stack", enabled: !probe.running && backend.vtProbeBlocked == nil) { backend.vtProbeRun() }
                     if probe.running || !probe.text.isEmpty {
                         BCDSettingsInfoRow(title: "Apple frame interpolation on this device", note: probe.words, value: probe.value)
+                    }
+                }
+            }
+            BCDSettingsGroup(title: "Visual effects (Post-FX)",
+                             footer: "Native single-pass Metal shaders (FXAA, CAS sharpening, vibrance, bloom, CRT and Adobe .cube 3D LUTs). Zero GPU cost when Off. A game's own choice on its page comes first.") {
+                BCDSettingsValueRow(id: BCDSettingsID.control(.graphics, "postfx-preset"), title: "Default preset",
+                                    note: "Applied to every game unless its own page picks another preset or Off.",
+                                    choices: BCDPostFX.presetChoices.map { BCDSettingsChoice(value: $0.rawValue, label: $0.title) },
+                                    value: backend.postFXPreset) { backend.setPostFXPreset($0) }
+                BCDSettingsToggleRow(id: BCDSettingsID.control(.graphics, "postfx-live"),
+                                     title: "Allow live tuning while a game runs",
+                                     note: "Arms the single-pass Metal presenter when a game starts even if effects start Off, so you can tune sliders and LUTs from the in-game menu.",
+                                     isOn: backend.postFXLive) { backend.setPostFXLive($0) }
+                let lutChoices = [BCDSettingsChoice(value: "", label: "None")]
+                    + backend.postFXLUTs.map { BCDSettingsChoice(value: $0, label: $0) }
+                BCDSettingsValueRow(id: BCDSettingsID.control(.graphics, "postfx-lut"), title: "Default 3D LUT (.cube)",
+                                    note: "Optional Adobe .cube color grading file imported below.",
+                                    choices: lutChoices, value: backend.postFXLUT) { backend.setPostFXLUT($0) }
+                BCDSettingsActionRow(id: BCDSettingsID.control(.graphics, "postfx-lut-import"), title: "Import .cube LUT",
+                                     note: backend.postFXMessage, symbol: "cube.transparent") {
+                    _ = BCDFilePicker.present(types: [.data, .item]) { url in
+                        backend.importPostFXLUT(from: url)
+                    }
+                }
+                ForEach(backend.postFXLUTs, id: \.self) { lut in
+                    BCDSettingsActionRow(id: BCDSettingsID.control(.graphics, "postfx-lut-remove-\(lut)"),
+                                         title: "Remove \(lut)", note: "Delete this imported .cube LUT file.",
+                                         symbol: "trash", destructive: true) {
+                        backend.removePostFXLUT(named: lut)
                     }
                 }
             }
@@ -484,6 +534,14 @@ struct BCDSettingsBinding: Hashable {
     func setTouchSpeed(_ value: Double)
     var lookSpeed: Double { get }
     func setLookSpeed(_ value: Double)
+    var trackpadAcceleration: Bool { get }
+    func setTrackpadAcceleration(_ on: Bool)
+    var lookAcceleration: Bool { get }
+    func setLookAcceleration(_ on: Bool)
+    var relativeCursor: String { get }
+    func setRelativeCursor(_ mode: String)
+    var disableLookScroll: Bool { get }
+    func setDisableLookScroll(_ on: Bool)
     var mouseSpeed: Double { get }
     func setMouseSpeed(_ value: Double)
     var rightStickMouse: Bool { get }
@@ -572,7 +630,24 @@ struct BCDControlsSettings<Backend: BCDControlsBackend>: View {
                                     choices: BCDPointerMode.allCases.map { BCDSettingsChoice(value: $0.rawValue, label: $0.title) },
                                     value: backend.pointer.rawValue) { backend.setPointer(BCDPointerMode(rawValue: $0) ?? .absolute) }
                 speedRow("touch-speed", "Touch speed", backend.touchSpeed) { backend.setTouchSpeed($0) }
+                BCDSettingsToggleRow(id: id("trackpad-accel"), title: "Trackpad acceleration",
+                                     note: "Faster finger swipes move farther, including on the Duo lower touchpad.",
+                                     isOn: backend.trackpadAcceleration) { backend.setTrackpadAcceleration($0) }
                 speedRow("look-speed", "Mouse-look speed", backend.lookSpeed) { backend.setLookSpeed($0) }
+                BCDSettingsToggleRow(id: id("look-accel"), title: "Mouse-look acceleration",
+                                     note: "Faster finger swipes turn the camera farther.",
+                                     isOn: backend.lookAcceleration) { backend.setLookAcceleration($0) }
+                BCDSettingsValueRow(id: id("rel-cursor"), title: "Mouse-look cursor",
+                                    note: "Off hides the cursor in Mouse-look (default). Auto shows the cursor in menus or when a game uses the default arrow. Always keeps a cursor visible.",
+                                    choices: [
+                                        BCDSettingsChoice(value: "off", label: "Off"),
+                                        BCDSettingsChoice(value: "auto", label: "Auto"),
+                                        BCDSettingsChoice(value: "always", label: "Always"),
+                                    ],
+                                    value: backend.relativeCursor) { backend.setRelativeCursor($0) }
+                BCDSettingsToggleRow(id: id("look-no-scroll"), title: "Disable two-finger scroll in Mouse-look",
+                                     note: "Prevents accidental scroll-wheel switching when a second finger touches the screen while aiming.",
+                                     isOn: backend.disableLookScroll) { backend.setDisableLookScroll($0) }
                 speedRow("mouse-speed", "Mouse speed", backend.mouseSpeed, note: "A mouse or trackpad connected to this device.") {
                     backend.setMouseSpeed($0)
                 }
@@ -782,6 +857,22 @@ struct BCDStorageItem: Identifiable, Hashable {
     /// What the folder picker did ("opened", "answered", "failed: ...", "closed"), for the log.
     func noteExternalPicker(_ what: String)
     var prefixToolsView: AnyView? { get }
+    var driveFolders: [BCDDriveFolderEntry] { get }
+    var scanningDriveFolders: Bool { get }
+    var deletingDriveFolder: Bool { get }
+    var driveFoldersMessage: String? { get }
+    func deleteDriveFolder(_ relativePath: String)
+}
+
+/// One user-copied folder inside `wine/drive_c` offered for permanent fast deletion in Settings › Storage.
+struct BCDDriveFolderEntry: Identifiable, Hashable {
+    var id: String
+    var name: String
+    var relativePath: String
+    var windowsPath: String
+    var bytes: Int64
+    var fileCount: Int
+    var linkedGames: [String]
 }
 
 /// One external drive of Settings › Storage › External drives.
@@ -810,6 +901,11 @@ extension BCDStorageBackend {
     func removeExternalDrive(_ id: String) {}
     func setSteamInstallDrive(_ id: String) {}
     func noteExternalPicker(_ what: String) {}
+    var driveFolders: [BCDDriveFolderEntry] { [] }
+    var scanningDriveFolders: Bool { false }
+    var deletingDriveFolder: Bool { false }
+    var driveFoldersMessage: String? { nil }
+    func deleteDriveFolder(_ relativePath: String) {}
 }
 
 /// The folder picker for Settings › Storage › External drives, presented from UIKit like Controls' "Add a layout from a file"
@@ -838,7 +934,7 @@ extension BCDStorageBackend {
     }
 
     private static func keyRoot() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scenes = UIApplication.shared.bcdAppScenes
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         return scene?.keyWindow?.rootViewController
     }
@@ -888,6 +984,7 @@ struct BCDStorageSettings<Backend: BCDStorageBackend>: View {
                                      note: backend.addGamesMessage ?? "Looks through drive C: and adds each game's main program to your library.",
                                      symbol: "square.and.arrow.down.on.square", enabled: !backend.addingGames) { backend.addEveryGame() }
             }
+            driveCFolders
             BCDSettingsGroup(title: "Saves",
                              footer: "One zip of every Windows user's saves: their Documents, Saved Games and AppData folders, without caches. Keep it somewhere safe, in Files or iCloud Drive. Restoring puts its files back and overwrites saves of the same name.") {
                 BCDSettingsActionRow(id: BCDSettingsID.control(.storage, "backup"),
@@ -1027,6 +1124,43 @@ struct BCDStorageSettings<Backend: BCDStorageBackend>: View {
 
     private var games: [BCDGame] {
         store.games.filter { $0.state.isInstalled }.sorted { ($0.size ?? 0) > ($1.size ?? 0) }
+    }
+
+    private var driveCFolders: some View {
+        let folders = backend.driveFolders
+        let baseFooter = "Manually copied folders in drive_c. Permanently deletes a folder and its files without moving them to Files Trash. Windows, user saves, External drives, and store-managed folders stay protected."
+        let footer = [backend.driveFoldersMessage, baseFooter].compactMap { $0 }.joined(separator: "\n")
+        return BCDSettingsGroup(title: "drive_c folders", footer: footer) {
+            if folders.isEmpty {
+                BCDSettingsInfoRow(title: backend.scanningDriveFolders ? "Scanning drive_c…" : "No manually copied folders in drive_c", value: "")
+            } else {
+                ForEach(folders) { folder in
+                    let linkText = folder.linkedGames.isEmpty
+                        ? "\(folder.relativePath) · Not in Library"
+                        : "\(folder.relativePath) · In Library: \(folder.linkedGames.joined(separator: ", "))"
+                    let linkedWarning = folder.linkedGames.isEmpty
+                        ? ""
+                        : "\n\nRemoves from your library: \(folder.linkedGames.joined(separator: ", "))."
+                    BCDSettingsActionRow(id: BCDSettingsID.control(.storage, "drive-folder.\(folder.id)"),
+                                         title: folder.name,
+                                         note: linkText,
+                                         detail: BCDFormat.bytes(folder.bytes),
+                                         symbol: "trash",
+                                         enabled: backend.canChangeExternalDrives && !backend.deletingDriveFolder) {
+                        model.ask(BCDSettingsConfirm(
+                            title: "Delete \(folder.name) permanently?",
+                            message: "Path: \(folder.windowsPath)\n(\(folder.relativePath))\nSize: \(BCDFormat.bytes(folder.bytes)) (\(folder.fileCount) files)\n\n"
+                                + "Permanently deletes this folder and all its files from your device without moving them to Trash. This cannot be undone."
+                                + linkedWarning,
+                            choices: [.init(title: "Delete permanently", destructive: true) {
+                                backend.deleteDriveFolder(folder.relativePath)
+                            }],
+                            focusCancel: true
+                        ))
+                    }
+                }
+            }
+        }
     }
 
     private func gameRow(_ game: BCDGame) -> some View {
@@ -1349,6 +1483,7 @@ struct BCDLiveLogPreferences {
     static let historyRange = 1...5
     var port = defaultPort
     var historyMB = historyRange.lowerBound
+    var keepKeyAcrossRestarts = false
     var historyBytes: UInt64 { UInt64(historyMB) * 1_000_000 }
 }
 
@@ -1381,6 +1516,8 @@ enum BCDLiveLogState {
     func setLiveLogAccess(_ on: Bool)
     func setLiveLogPort(_ port: UInt16)
     func setLiveLogHistoryMB(_ count: Int)
+    func setLiveLogKeepKey(_ keep: Bool)
+    func resetLiveLogKey()
     var extendedLogging: Bool { get }
     func setExtendedLogging(_ on: Bool)
     func diagnostic(_ item: BCDDiagnostic) -> Bool
@@ -1410,6 +1547,8 @@ enum BCDLiveLogState {
 
 extension BCDLogsBackend {
     var sendLogAdvice: String? { nil }
+    func setLiveLogKeepKey(_ keep: Bool) {}
+    func resetLiveLogKey() {}
     var asksAfterUnexpectedClose: Bool { true }
     func setAsksAfterUnexpectedClose(_ on: Bool) {}
     var screenshotsToPhotos: Bool { true }
@@ -1438,6 +1577,14 @@ struct BCDLogsSettings<Backend: BCDLogsBackend>: View {
                 BCDSettingsToggleRow(id: BCDSettingsID.control(.logs, "live"), title: "Allow live log access",
                                      note: "Stream this run's log while BCD is running. This setting stays on after a restart.",
                                      isOn: backend.liveLogState.isOn) { backend.setLiveLogAccess($0) }
+                BCDSettingsToggleRow(id: BCDSettingsID.control(.logs, "live-keep-key"), title: "Keep the same key across restarts",
+                                     note: "Reuse the same URL key after turning live logs off or restarting BCD.",
+                                     isOn: backend.liveLogPreferences.keepKeyAcrossRestarts) { backend.setLiveLogKeepKey($0) }
+                if backend.liveLogPreferences.keepKeyAcrossRestarts {
+                    BCDSettingsActionRow(id: BCDSettingsID.control(.logs, "live-reset-key"), title: "Reset key",
+                                         note: "Generate a new URL key and disconnect current readers.",
+                                         symbol: "arrow.clockwise") { backend.resetLiveLogKey() }
+                }
                 preferredPortRow
                 BCDSettingsValueRow(id: BCDSettingsID.control(.logs, "live-history"), title: "Endpoint history size",
                                     note: "Amount sent when a reader connects.",
@@ -1677,6 +1824,9 @@ struct BCDUpdatesSettings: View {
 @MainActor protocol BCDDeveloperBackend: ObservableObject {
     /// Starts the Windows desktop, as a game starts (Settings has closed by then).
     func startDesktop()
+    /// build 1006 (Discord #ideas #3): opt-in movable Windows desktop icons (env.MADEIRA_DESKTOP_MOVABLE_ICONS = 1).
+    var movableDesktopIcons: Bool { get }
+    func setMovableDesktopIcons(_ on: Bool)
     /// The end of this run's log, to read in place.
     func logTail() -> String
     func clearLog()
@@ -1698,6 +1848,10 @@ struct BCDDeveloperSettings<Backend: BCDDeveloperBackend>: View {
                 BCDSettingsActionRow(id: BCDSettingsID.control(.developer, "desktop"), title: "Start the Windows desktop",
                                      note: "Explorer and Windows' own tools, full screen. Your library has it too.",
                                      symbol: "desktopcomputer") { model.startDesktop() }
+                BCDSettingsToggleRow(id: BCDSettingsID.control(.developer, "desktop-movable-icons"),
+                                     title: "Movable desktop icons",
+                                     note: "Drag Windows desktop shortcuts to rearrange them and save their positions across sessions. Takes effect on the next Desktop launch.",
+                                     isOn: backend.movableDesktopIcons) { backend.setMovableDesktopIcons($0) }
             }
             BCDSettingsGroup(title: "BCD's log") {
                 BCDSettingsActionRow(id: BCDSettingsID.control(.developer, "read-log"), title: "Read the log",
@@ -1758,7 +1912,7 @@ struct BCDSettingsPlaceholder: View {
         case .jit:
             return [("How JIT turns on", "Built-in pairing, a pairing file made on a computer, or StikDebug."),
                     ("Pairing", "Pair this device again, or import a pairing file."),
-                    ("BCDLocalDevVPN", "Whether it is installed, and how to get it."),
+                    ("Local connection", "Test the route the JIT helper uses."),
                     ("JIT shortcut", "Lets Enable JIT connect the network by itself (iOS 27)."),
                     ("Enable JIT now", "Turns JIT on for the next game."),
                     ("Setup again", "Runs the first-start setup once more.")]

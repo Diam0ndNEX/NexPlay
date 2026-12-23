@@ -15,6 +15,8 @@ import UIKit
 @MainActor
 enum NexWindowsHost {
     private static var started = false
+    /// 12.0.0: BCD's log and feedback server is never used (LogUpload.swift, FeedbackUpload.swift).
+    nonisolated static let uploadsOff = true
     /// 8.7.9: NexPlay's Windows panel is on screen. BCD's touch-controls window (+101) took every touch while BCD's menu or
     /// starting screen was up, so the panel under it showed but its buttons did nothing (ContentView.ControlsWindow).
     nonisolated(unsafe) static var panelOpen = false
@@ -30,6 +32,9 @@ enum NexWindowsHost {
         AppLog.log("windows: starting the engine (BCD \(WindowsEngine.version ?? "unknown"))")
         // The Metal Performance HUD's insights cover the game; off unless bcd.cfg turns them on (MadeiraApp.init).
         setenv("MTL_HUD_INSIGHTS_ENABLED", "0", 0)
+        // 12.0.0 (BCD 0.1.1023): one-time flags of BCD's test builds with two Wine versions; Wine 12 is the only engine.
+        UserDefaults.standard.removeObject(forKey: "bcd.wine12.once")
+        UserDefaults.standard.removeObject(forKey: "bcd.wine12.library.once")
         // Read the screen on the main thread; library entries take their default resolution from it.
         _ = ResolutionChoices.screen
         // Games keep running in the background only when Windows Games' settings say so (BackgroundRun.swift).
@@ -124,6 +129,7 @@ enum NexWindowsHost {
 struct NexWindowsRoot: View {
     var body: some View {
         ContentView()
+            .modifier(BCDSystemColorSchemeWatcher())
             .modifier(BCDThemeTint())
             .modifier(ClaimGamepadEvents())
     }

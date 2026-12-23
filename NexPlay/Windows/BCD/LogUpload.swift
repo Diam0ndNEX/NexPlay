@@ -1,3 +1,4 @@
+// Modified for NexPlay (December 2026, NexPlay 12.0.0): see NEXPLAY-CHANGES.md in this folder.
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 thebcd69 (BCD)
 // BCD Material: additional terms under GPL-3.0 section 7 apply; see LICENSE-BCD.md.
@@ -108,6 +109,12 @@ enum LogUpload {
     /// intake's code.
     static func send(_ log: URL, game: String, comment: String? = nil,
                      progress: ((String) -> Void)? = nil, done: ((Result<String, Error>) -> Void)? = nil) {
+        // NexPlay: nothing is sent to BCD's server (its account is gone); logs stay on the device.
+        if NexWindowsHost.uploadsOff {
+            let off = NSError(domain: "NexPlay", code: 1, userInfo: [NSLocalizedDescriptionKey: "Sending logs is off in NexPlay. Use Settings > Diagnostics > Export Logs ZIP."])
+            DispatchQueue.main.async { done?(.failure(off)) }
+            return
+        }
         func finish(_ r: Result<String, Error>) {
             switch r {
             case .success(let code):
