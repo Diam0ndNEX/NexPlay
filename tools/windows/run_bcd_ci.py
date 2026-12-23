@@ -109,10 +109,12 @@ PARTS = {
         "Build dxcompiler.dll and ship it as dxcompiler-optin.dll", "Save dxcompiler.dll",
         "Restore native ARM64EC dxcompiler.dll", "Build native ARM64EC dxcompiler.dll and ship as dxcompiler-optin.dll",
         "Save native ARM64EC dxcompiler.dll"],
-    "wine-pe": [XCODE, BISON, "Wine submodule revision", "Work around wine's uncommitted arm64ec_x64_export_iat.c",
+    # Wine 12's configure stops without a PE compiler (Homebrew's llvm) on a Mac.
+    "wine-pe": [XCODE, BISON, "Install llvm (need lld/llvm-dlltool for aarch64-windows PE cross target)", "Wine submodule revision", "Work around wine's uncommitted arm64ec_x64_export_iat.c",
                 "Restore native wine tools",
                 "Build native wine (for host-side tools: widl/wrc/wmc)|"
-                "Build native wine (for host-side tools: widl/wrc/wmc and nls)", "Save native wine tools"] + MINGW + [
+                "Build native wine (for host-side tools: widl/wrc/wmc and nls)", "Save native wine tools",
+                "Diagnose native wine tools build"] + MINGW + [
                 "Wine 12 PE build key", "Restore Wine 12 PE build trees",
                 "Build Wine 12 PE modules and profiles (arm64ec, aarch64, i386)", "Save Wine 12 PE build trees"],
     "base": [XCODE, "Restore GnuTLS iOS stack", "Build GnuTLS stack for iOS", "Verify GnuTLS iOS headers and libs",
