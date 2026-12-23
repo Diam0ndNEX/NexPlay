@@ -78,7 +78,7 @@ jobs:
         run: gh run cancel ${{ github.run_id }} -R "${{ github.repository }}"
       # Starts the same build on the other Mac type, then stops this one. Not when a newer push is already building.
       - name: No Mac free? Try the other type
-        if: success() && inputs.tries != '0'
+        if: success() && format('{0}', inputs.tries) != '0' # a push has no inputs, and GitHub takes nothing for 0
         env:
           GH_TOKEN: ${{ github.token }}
           R: ${{ github.repository }}
@@ -93,7 +93,7 @@ jobs:
           done
           [ "$(gh api "repos/$R/commits/${{ github.ref_name }}" -q .sha)" = "${{ github.sha }}" ] || { echo "a newer commit exists"; exit 0; }
           gh workflow run build.yml -R "$R" --ref "${{ github.ref_name }}" -f mac="$([ "$MAC" = macos-15 ] && echo macos-latest || echo macos-15)" -f tries=$((TRIES - 1)) -f mkxp="${{ inputs.mkxp == false && github.event_name == 'workflow_dispatch' && 'false' || 'true' }}" -f clean="${{ inputs.clean || 'false' }}" -f release="${{ (github.event_name == 'push' || inputs.release) && 'true' || 'false' }}"
-          echo "No Mac within 4 minutes: started again on macos-15" >> "$GITHUB_STEP_SUMMARY"
+          echo "No Mac free: started again on the other kind" >> "$GITHUB_STEP_SUMMARY"
           gh run cancel ${{ github.run_id }} -R "$R"
 
   build:
