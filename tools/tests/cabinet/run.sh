@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."; ARCHIVE="$1"; W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 for f in NexPlay/Cabinet/*.c; do clang -c -O1 -fsanitize=address -Wall -Wno-unused -o "$W/$(basename "$f" .c).o" "$f"; done
-swiftc -swift-version 5 -sanitize=address -import-objc-header NexPlay/Cabinet/NexCab.h -o "$W/t" tools/tests/cabinet/main.swift NexPlay/Cabinet/CabinetExtractor.swift "$W"/*.o
+swiftc -swift-version 5 -parse-as-library -sanitize=address -import-objc-header NexPlay/Cabinet/NexCab.h -o "$W/t" tools/tests/cabinet/CabinetTest.swift NexPlay/Cabinet/CabinetExtractor.swift "$W"/*.o
 python3 - "$ARCHIVE" "$W" <<'P'
 import binascii, sys, glob, os, struct
 src, w = sys.argv[1:]
