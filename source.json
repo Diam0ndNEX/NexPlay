@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "12.3.1",
-      "versionDate": "2026-12-23T23:24:17Z",
-      "versionDescription": "12.3.1: Karryn's Prison stopped with \"this.transform.pivot\" right after loading a save on 12.3.0 (found on the iPad before the owner played it): GameFixScript destroyed the icons a measurement had made, and their pictures arrived afterwards. They are only taken out now.",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-444-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 564175901,
+      "version": "12.4.0",
+      "versionDate": "2026-12-24T01:24:01Z",
+      "versionDescription": "12.4.0: THE WHOLE INTERFACE LOOKED THROUGH ON THE OWNER'S iPAD (owner: \"test the whole ui and ux\").",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-454-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 564123585,
       "versions": [
+        {
+          "version": "12.4.0",
+          "buildVersion": "302",
+          "date": "2026-12-24T01:24:01Z",
+          "localizedDescription": "12.4.0: THE WHOLE INTERFACE LOOKED THROUGH ON THE OWNER'S iPAD (owner: \"test the whole ui and ux\").",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-454-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 564123585,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "12.3.1",
           "buildVersion": "301",
@@ -146,15 +155,6 @@
           "localizedDescription": "11.1.0: everything 11.0.0 left out (owner: one update instead of several, because Mac runners are scarce). ENGINES: mkxp core v27 → v40 (tools/mkxp/core.version; gamecore_restartAudio after an interruption, save event 4 = missing Windows function; compat.rb leaves Dir sorting to the core when it has MKXPSaveFS.windows_glob; INI functions now come from the core), Godot 4.8 and Ren'Py 8.6.2 added, Ruffle 0.8.0. RenPyRuntime.runtime: 8.4+ games use their own minor, else the next newer (before: always the newest, so adding a runtime moved working games). Bench: MV, MZ, 2048, Tyrano, Godot…",
           "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-384-mkxp/NexPlay-mkxp-unsigned.ipa",
           "size": 521805399,
-          "minOSVersion": "18.0"
-        },
-        {
-          "version": "11.0.0",
-          "buildVersion": "278",
-          "date": "2026-12-22T23:31:30Z",
-          "localizedDescription": "11.0.0: the big one (owner: complete upgrade and redesign, new features, better old ones, performance, faster workflows). NEW SCREENS: Home is led by the games' art (HomeScreen.swift: paged hero, colour from the cover, week card, shelves to reorder in Edit Home); a new Activity tab replaces Play Stats (ActivityScreen.swift: play journal, charts, six-month calendar, 24 trophies, recap picture, daily goal, break reminder); the command palette (magnifier on Home, Cmd-K) finds games, settings and commands. LIBRARY: search language (engine:mz status:playing tag: rating:4 is:unplayed -word), smart…",
-          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-383-mkxp/NexPlay-mkxp-unsigned.ipa",
-          "size": 492507878,
           "minOSVersion": "18.0"
         }
       ],
