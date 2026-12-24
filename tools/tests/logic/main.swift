@@ -283,5 +283,26 @@ do {
     check(WindowsIcon.ico(resources: Array(data.prefix(150)), address: address) == nil, "a cut-off section gives no icon")
 }
 
+// Translation (12.5.0): how texts are cut, and which language a game is in
+do {
+    check(GameText.language(of: ["剣を手に入れた", "攻撃", "防御"]) == "ja", "Japanese")
+    check(GameText.language(of: ["获得了一把剑，我们走吧。这是什么・东西", "你说什么？没有时间了，对吧。", "攻击力上升，防御力下降，勇者大人已经来到这个国家", "ゲ"]) == "zh-Hans", "Chinese with a forgotten kana")
+    check(GameText.language(of: ["我們走吧，這個國家沒有時間了"]) == "zh-Hant", "traditional Chinese")
+    check(GameText.language(of: ["공격"]) == "ko" && GameText.language(of: ["Атака"]) == "ru" && GameText.language(of: ["Attack・"]) == nil, "Korean, Russian, none")
+    let names = [1: "アリス"]
+    check(GameText.pieces("\\V[3]円", message: true, names: names) == nil, "a value only the game knows")
+    let texts = ["こんにちは", "\\C[2]アリス\\C[0]\n「今日は\\C[1]剣\\C[0]を\n買おう。\\!」", "【村人】\nやあ、\nHello 世界", "\\N[1]は\\.\\.眠った\\^", "・剣\n・盾\n\n終わり",
+                 "\\r[漢字,かんじ]を\\I[64]読む", "\\n<アリス>\\{大声\\}だ", "  　空白　\n次 ", "アリス\n今日は晴れ。", "\\foo[1]\\$お金", "ＨＰ回復\n全体に効く"]
+    var list: [[Any]] = []
+    for text in texts {
+        for message in [true, false] {
+            let cut = GameText.pieces(text, message: message, names: names) ?? []
+            list.append([text, message, cut.map { [$0.before, $0.key, $0.after] }])
+        }
+    }
+    check((list[2][2] as? [[String]])?.map { $0[1] } == ["アリス", "「今日は剣を買おう。」"], "speaker and sentence")
+    if CommandLine.arguments.count > 2, let data = try? JSONSerialization.data(withJSONObject: list) { try? data.write(to: URL(fileURLWithPath: CommandLine.arguments[2])) }
+}
+
 print("\(passed) checks passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

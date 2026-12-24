@@ -975,7 +975,7 @@ struct TranslationGlobalSettings: View {
         NexForm {
             Section {
                 Toggle(isOn: $machine) {
-                    SettingLabel("English on This \(UIDevice.current.model)", "MV/MZ games are translated to English with Apple's on-device translation. Game Panel > Tools > Translation > Translate Whole Game does a game at once.")
+                    SettingLabel("English on This \(UIDevice.current.model)", "RPG Maker MV and MZ games in Japanese, Chinese, Korean or Russian are shown in English, with Apple's on-device translation. Each game can turn it on or off in Options > Translation.")
                 }
                 Toggle(isOn: $cheatEnglish) {
                     SettingLabel("English Names in the Cheat Engine", "Item, switch, variable, skill and map names are shown in English.")

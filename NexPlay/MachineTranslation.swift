@@ -5,10 +5,9 @@ import Translation
 // 8.18.0 On-device machine translation to English with Apple's Translation framework (iOS 18). After the language
 // is downloaded once (iOS asks), nothing leaves the iPhone. Used by:
 // - the cheat engine (names of items, switches, variables, skills, maps...),
-// - RPG Maker MV/MZ games: "Translate Whole Game" reads the game's data files (database, every map, common
-//   events, troops) and translates every text with Japanese/Chinese/Korean letters into the game's dictionary;
-//   while playing, text the dictionary does not know yet (plugin menus, drawn text) is translated in the
-//   background and shown from then on (TranslationFeature).
+// - RPG Maker MV/MZ games (12.5.0): when a game starts, every text of its data files (database, maps, common events,
+//   troops) is translated ahead in the background, in the order the player meets it; what is on screen goes first, and a
+//   message waits for its English (TranslationFeature, Core/TranslationScript.swift, Core/GameText.swift).
 // Translations are kept per game in Translations/<game-uuid>/machine-en.json (original text -> English). An
 // imported MTool TranslateFile.json wins over machine translations.
 
@@ -59,38 +58,12 @@ enum MachineTranslation {
 
     /// Text worth translating: it has letters of a script that isn't Latin (Japanese, Chinese, Korean, Cyrillic...).
     static func needsTranslation(_ text: String) -> Bool {
-        guard text.count <= 4000 else { return false }
-        for scalar in text.unicodeScalars {
-            switch scalar.value {
-            case 0x3040...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0xFF66...0xFF9D,
-                 0xAC00...0xD7AF, 0x1100...0x11FF, 0x0400...0x04FF:
-                return true
-            default:
-                continue
-            }
-        }
-        return false
+        text.count <= 4000 && GameText.isForeign(text)
     }
 
-    /// The source language from a sample: kana = Japanese, Hangul = Korean, Han only = Chinese, Cyrillic = Russian.
+    /// The source language from a sample (12.5.0: GameText.language; many texts, so a few stray signs don't decide).
     static func guessSource(_ texts: [String]) -> Locale.Language? {
-        var kana = 0, han = 0, hangul = 0, cyrillic = 0
-        for text in texts.prefix(400) {
-            for scalar in text.unicodeScalars {
-                switch scalar.value {
-                case 0x3040...0x30FF, 0xFF66...0xFF9D: kana += 1
-                case 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF: han += 1
-                case 0xAC00...0xD7AF, 0x1100...0x11FF: hangul += 1
-                case 0x0400...0x04FF: cyrillic += 1
-                default: break
-                }
-            }
-        }
-        if kana > 0 { return Locale.Language(identifier: "ja") }
-        if hangul > 0 { return Locale.Language(identifier: "ko") }
-        if han > 0 { return Locale.Language(identifier: "zh-Hans") }
-        if cyrillic > 0 { return Locale.Language(identifier: "ru") }
-        return nil
+        GameText.language(of: Array(texts.prefix(4000))).map { Locale.Language(identifier: $0) }
     }
 
     static func languageName(_ language: Locale.Language?) -> String {
@@ -106,98 +79,138 @@ enum MachineTranslation {
 }
 
 /// Queues translation work for one `.translationTask` (a SwiftUI view must own the session).
-/// `translate` adds a job; the view's task runs every queued job and then waits for the next one.
+/// 12.5.0: what the player is looking at (`urgent`) goes before the rest of the game, in small steps, and every step is
+/// handed over at once (`progress`).
 @MainActor
 final class TranslationJobs: ObservableObject {
-    struct Job {
+    private final class Job {
         let texts: [String]
+        let urgent: Bool
+        let progress: ([String: String], [String]) -> Void
         let done: ([String: String]) -> Void
+        var index = 0
+        var out: [String: String] = [:]
+
+        init(texts: [String], urgent: Bool, progress: @escaping ([String: String], [String]) -> Void, done: @escaping ([String: String]) -> Void) {
+            self.texts = texts
+            self.urgent = urgent
+            self.progress = progress
+            self.done = done
+        }
     }
 
     @Published var configuration: TranslationSession.Configuration?
     @Published private(set) var done = 0
     @Published private(set) var total = 0
     @Published var lastError: String?
-    @Published private(set) var running = false
-    /// Ask iOS to download the language when it is missing (shows iOS's sheet). Off for background work.
+    /// Ask iOS to download the language when it is missing (shows iOS's sheet).
     var mayDownload = true
+    private var running = false
+    private var prepared = false
     private var jobs: [Job] = []
     private var source: Locale.Language?
-    private var cancelled = false
 
-    var busy: Bool { running || !jobs.isEmpty }
-
-    func translate(_ texts: [String], from source: Locale.Language?, done: @escaping ([String: String]) -> Void) {
-        let unique = Array(Set(texts.filter { !$0.isEmpty }))
+    /// `progress`: after every step, the English and the texts that got none. `done`: everything, at the end.
+    func translate(_ texts: [String], from source: Locale.Language?, urgent: Bool = true,
+                   progress: @escaping ([String: String], [String]) -> Void = { _, _ in }, done: @escaping ([String: String]) -> Void = { _ in }) {
+        var seen = Set<String>()
+        let unique = texts.filter { !$0.isEmpty && seen.insert($0).inserted }
         guard !unique.isEmpty else { done([:]); return }
-        jobs.append(Job(texts: unique, done: done))
+        jobs.append(Job(texts: unique, urgent: urgent, progress: progress, done: done))
         total += unique.count
-        cancelled = false
-        // A running session takes the new job when it finishes the current one.
-        if running { return }
         if configuration == nil || source != self.source {
             self.source = source
+            prepared = false
             configuration = TranslationSession.Configuration(source: source, target: MachineTranslation.english)
-        } else {
+        } else if !running {
             configuration?.invalidate()
         }
     }
 
     func cancel() {
-        cancelled = true
         let pending = jobs
         jobs = []
-        pending.forEach { $0.done([:]) }
+        pending.forEach { $0.done($0.out) }
+        done = 0
+        total = 0
     }
 
-    /// Called by the view's `.translationTask`.
+    /// Called by the view's `.translationTask`. Stays a while after the last job, so the next message starts at once.
     func run(_ session: TranslationSession) async {
-        guard !running else { return }
         running = true
-        defer {
-            running = false
-            if jobs.isEmpty { done = 0; total = 0 }
-        }
-        while !jobs.isEmpty {
-            let job = jobs.removeFirst()
-            var out: [String: String] = [:]
-            if mayDownload {
+        defer { running = false }
+        var idle = 0
+        while !Task.isCancelled {
+            guard let job = jobs.first(where: { $0.urgent }) ?? jobs.first else {
+                idle += 1
+                if idle > 400 { return }
+                try? await Task.sleep(nanoseconds: 25_000_000)
+                continue
+            }
+            idle = 0
+            if mayDownload && !prepared {
                 do {
                     try await session.prepareTranslation()
+                    prepared = true
                 } catch {
+                    if Task.isCancelled { return }
                     lastError = "The language for translation isn't on this device yet (\(error.localizedDescription))."
-                    job.done(out)
+                    let failed = jobs
+                    jobs = []
+                    failed.forEach { $0.progress([:], Array($0.texts[$0.index...])); $0.done($0.out) }
+                    done = 0
+                    total = 0
                     continue
                 }
             }
-            var index = 0
-            while index < job.texts.count, !cancelled, !Task.isCancelled {
-                let chunk = Array(job.texts[index..<min(index + 60, job.texts.count)])
-                index += chunk.count
-                let requests = chunk.enumerated().map { offset, text in
-                    TranslationSession.Request(sourceText: Self.prepare(text), clientIdentifier: String(offset))
-                }
-                do {
-                    let responses = try await session.translations(from: requests)
-                    for response in responses {
-                        guard let id = response.clientIdentifier, let at = Int(id), at < chunk.count else { continue }
-                        let text = response.targetText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !text.isEmpty { out[chunk[at]] = text }
-                    }
-                } catch {
-                    // One bad line can fail a whole batch: try the batch's lines one by one.
-                    for text in chunk where !cancelled && !Task.isCancelled {
-                        if let response = try? await session.translate(Self.prepare(text)) {
-                            let english = response.targetText.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !english.isEmpty { out[text] = english }
-                        }
-                    }
-                    if out.isEmpty { lastError = error.localizedDescription }
-                }
-                done += chunk.count
+            if !job.urgent {
+                // The rest of the game gives way to the player: a short break after each step, a long one when it gets hot.
+                let hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+                try? await Task.sleep(nanoseconds: hot ? 5_000_000_000 : 40_000_000)
+                if Task.isCancelled { return }
+                if jobs.contains(where: { $0.urgent }) { continue }
             }
-            job.done(out)
+            let chunk = Array(job.texts[job.index..<min(job.index + (job.urgent ? 12 : 30), job.texts.count)])
+            let english = await translate(chunk, with: session)
+            // Stopped in the middle (another language, the view went away): the step is done again by the next run.
+            if Task.isCancelled && english.isEmpty { return }
+            guard jobs.contains(where: { $0 === job }) else { continue }
+            job.index += chunk.count
+            job.out.merge(english) { _, new in new }
+            done += chunk.count
+            job.progress(english, chunk.filter { english[$0] == nil })
+            if job.index >= job.texts.count {
+                jobs.removeAll { $0 === job }
+                if jobs.isEmpty { done = 0; total = 0 }
+                job.done(job.out)
+            }
         }
+    }
+
+    private func translate(_ chunk: [String], with session: TranslationSession) async -> [String: String] {
+        var out: [String: String] = [:]
+        let requests = chunk.enumerated().map { offset, text in
+            TranslationSession.Request(sourceText: Self.prepare(text), clientIdentifier: String(offset))
+        }
+        do {
+            let responses = try await session.translations(from: requests)
+            for response in responses {
+                guard let id = response.clientIdentifier, let at = Int(id), at < chunk.count else { continue }
+                let text = response.targetText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { out[chunk[at]] = text }
+            }
+        } catch {
+            if Task.isCancelled { return out }
+            // One bad line can fail a whole step: try its lines one by one.
+            for text in chunk where !Task.isCancelled {
+                if let response = try? await session.translate(Self.prepare(text)) {
+                    let english = response.targetText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !english.isEmpty { out[text] = english }
+                }
+            }
+            if out.isEmpty { lastError = error.localizedDescription }
+        }
+        return out
     }
 
     /// Japanese and Chinese lines of one message are one sentence split for the window: joined without a space.
@@ -246,18 +259,8 @@ struct TranslationHostView: View {
 
 // MARK: - Game text
 
-/// Every text an RPG Maker MV/MZ game shows from its data files.
+/// Every text an RPG Maker MV/MZ game shows from its data files, cut into the pieces the page asks for (GameText.swift).
 enum GameTextExtractor {
-    /// Escape codes (\C[2], \N[1], \., \|, \!, \>, \<, \^, \{, \}, \$, \\) stay out of what is translated.
-    private static let codePattern = try? NSRegularExpression(pattern: #"\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z]+<[^>]*>|\\[A-Za-z]+|\\[{}\\$.|!<>^]"#)
-
-    /// Texts to translate (whole messages and the pieces between escape codes), and the whole texts with codes
-    /// mapped to how to rebuild them: [(whole, pieces)].
-    struct Result {
-        var plain: Set<String> = []
-        var coded: [(whole: String, parts: [String])] = []
-    }
-
     static func dataFolder(for game: Game) -> URL? {
         let entry = Paths.entryDirectory(for: game)
         for name in ["data", "Data", "DATA"] {
@@ -268,73 +271,72 @@ enum GameTextExtractor {
         return nil
     }
 
-    static func collect(for game: Game) -> Result {
-        var result = Result()
+    /// In the order the player meets them: menus and names, the first map, common events, then the other maps.
+    static func collect(for game: Game) -> [String] {
         guard let folder = dataFolder(for: game),
-              let files = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return result }
-        func add(_ value: Any?) {
-            guard let text = value as? String, !text.isEmpty, MachineTranslation.needsTranslation(text) else { return }
-            split(text, into: &result)
+              let files = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return [] }
+        var result: [String] = []
+        var seen = Set<String>()
+        var names: [Int: String] = [:]
+        func add(_ value: Any?, message: Bool = false) {
+            guard let text = value as? String, !text.isEmpty, MachineTranslation.needsTranslation(text),
+                  let pieces = GameText.pieces(text, message: message, names: names) else { return }
+            for piece in pieces where GameText.isForeign(piece.key) && seen.insert(piece.key).inserted { result.append(piece.key) }
         }
         func json(_ name: String) -> Any? {
-            guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)) else { return nil }
+            guard let file = files.first(where: { $0.lowercased() == name }),
+                  let data = try? Data(contentsOf: folder.appendingPathComponent(file)) else { return nil }
             return try? JSONSerialization.jsonObject(with: data)
         }
         func objects(_ name: String) -> [[String: Any]] {
             (json(name) as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
         }
-        for file in files where file.lowercased().hasSuffix(".json") {
-            let lower = file.lowercased()
-            switch lower {
-            case "actors.json":
-                for o in objects(file) { add(o["name"]); add(o["nickname"]); add(o["profile"]) }
-            case "classes.json", "enemies.json":
-                for o in objects(file) { add(o["name"]) }
-            case "skills.json":
-                for o in objects(file) { add(o["name"]); add(o["description"]); add(o["message1"]); add(o["message2"]) }
-            case "items.json", "weapons.json", "armors.json":
-                for o in objects(file) { add(o["name"]); add(o["description"]) }
-            case "states.json":
-                for o in objects(file) { add(o["name"]); for k in ["message1", "message2", "message3", "message4"] { add(o[k]) } }
-            case "system.json":
-                guard let o = json(file) as? [String: Any] else { continue }
-                add(o["gameTitle"]); add(o["currencyUnit"])
-                for k in ["elements", "skillTypes", "weaponTypes", "armorTypes", "equipTypes"] {
-                    (o[k] as? [Any])?.forEach { add($0) }
-                }
-                if let terms = o["terms"] as? [String: Any] {
-                    for k in ["basic", "commands", "params"] { (terms[k] as? [Any])?.forEach { add($0) } }
-                    (terms["messages"] as? [String: Any])?.values.forEach { add($0) }
-                }
-            case "commonevents.json":
-                for o in objects(file) { events(o["list"], add: add) }
-            case "troops.json":
-                for o in objects(file) {
-                    for page in (o["pages"] as? [Any]) ?? [] { events((page as? [String: Any])?["list"], add: add) }
-                }
-            case "mapinfos.json", "animations.json", "tilesets.json":
-                continue
-            default:
-                guard lower.hasPrefix("map"), let o = json(file) as? [String: Any] else { continue }
-                add(o["displayName"])
-                for event in (o["events"] as? [Any]) ?? [] {
-                    for page in ((event as? [String: Any])?["pages"] as? [Any]) ?? [] {
-                        events((page as? [String: Any])?["list"], add: add)
-                    }
-                }
+        func map(_ name: String) {
+            guard let o = json(name) as? [String: Any] else { return }
+            add(o["displayName"])
+            for event in (o["events"] as? [Any]) ?? [] {
+                for page in ((event as? [String: Any])?["pages"] as? [Any]) ?? [] { events((page as? [String: Any])?["list"], add: add) }
             }
+        }
+        for actor in objects("actors.json") {
+            if let id = actor["id"] as? Int, let name = actor["name"] as? String { names[id] = name }
+        }
+        var first = ""
+        if let o = json("system.json") as? [String: Any] {
+            if let start = o["startMapId"] as? Int { first = String(format: "map%03d.json", start) }
+            add(o["gameTitle"]); add(o["currencyUnit"])
+            if let terms = o["terms"] as? [String: Any] {
+                for k in ["commands", "basic", "params"] { (terms[k] as? [Any])?.forEach { add($0) } }
+                (terms["messages"] as? [String: Any])?.values.forEach { add($0) }
+            }
+            for k in ["elements", "skillTypes", "weaponTypes", "armorTypes", "equipTypes"] { (o[k] as? [Any])?.forEach { add($0) } }
+        }
+        for o in objects("actors.json") { add(o["name"]); add(o["nickname"]); add(o["profile"]); add(o["profile"], message: true) }
+        if !first.isEmpty { map(first) }
+        for name in ["items.json", "skills.json", "weapons.json", "armors.json"] {
+            for o in objects(name) { add(o["name"]); add(o["description"], message: true); add(o["message1"]); add(o["message2"]) }
+        }
+        for name in ["classes.json", "enemies.json", "states.json"] {
+            for o in objects(name) { add(o["name"]); for k in ["message1", "message2", "message3", "message4"] { add(o[k]) } }
+        }
+        for o in objects("commonevents.json") { events(o["list"], add: add) }
+        for file in files.map({ $0.lowercased() }).sorted() where file.hasPrefix("map") && file.hasSuffix(".json") && file != "mapinfos.json" && file != first {
+            autoreleasepool { map(file) }
+        }
+        for o in objects("troops.json") {
+            for page in (o["pages"] as? [Any]) ?? [] { events((page as? [String: Any])?["list"], add: add) }
         }
         return result
     }
 
     /// Show Text (101 + 401 lines) and Scroll Text (105 + 405) become one text each, lines joined with "\n" like
     /// Game_Message.allText(); choices (102), names (320, 324, 325) and MZ's speaker name are single texts.
-    private static func events(_ value: Any?, add: (Any?) -> Void) {
+    private static func events(_ value: Any?, add: (Any?, Bool) -> Void) {
         guard let list = value as? [[String: Any]] else { return }
         var block: [String] = []
         var blockCode = 0
         func flush() {
-            if !block.isEmpty { add(block.joined(separator: "\n")) }
+            if !block.isEmpty { add(block.joined(separator: "\n"), true) }
             block = []
             blockCode = 0
         }
@@ -349,62 +351,15 @@ enum GameTextExtractor {
             flush()
             switch code {
             case 101:
-                if params.count > 4 { add(params[4]) }
+                if params.count > 4 { add(params[4], false) }
             case 102:
-                (params.first as? [Any])?.forEach { add($0) }
+                (params.first as? [Any])?.forEach { add($0, false) }
             case 320, 324, 325:
-                if params.count > 1 { add(params[1]) }
+                if params.count > 1 { add(params[1], false) }
             default:
                 break
             }
         }
         flush()
-    }
-
-    /// A text without escape codes is translated whole; a text with codes is translated piece by piece and put back
-    /// together around the codes, so colours, icons and names keep working.
-    static func split(_ text: String, into result: inout Result) {
-        guard let regex = codePattern else { result.plain.insert(text); return }
-        let ns = text as NSString
-        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
-        if matches.isEmpty {
-            result.plain.insert(text)
-            return
-        }
-        var parts: [String] = []
-        var cursor = 0
-        for match in matches {
-            parts.append(ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor)))
-            parts.append(ns.substring(with: match.range))
-            cursor = match.range.location + match.range.length
-        }
-        parts.append(ns.substring(from: cursor))
-        // Even indexes are text, odd ones are codes.
-        for (index, part) in parts.enumerated() where index % 2 == 0 {
-            for line in part.components(separatedBy: "\n") {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if MachineTranslation.needsTranslation(trimmed) { result.plain.insert(trimmed) }
-            }
-        }
-        result.coded.append((text, parts))
-    }
-
-    /// Rebuilds a text with codes from translated pieces.
-    static func rebuild(_ parts: [String], using map: [String: String]) -> String? {
-        var changed = false
-        var out = ""
-        for (index, part) in parts.enumerated() {
-            if index % 2 == 1 { out += part; continue }
-            let lines = part.components(separatedBy: "\n").map { line -> String in
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if let english = map[trimmed] {
-                    changed = true
-                    return line.replacingOccurrences(of: trimmed, with: english)
-                }
-                return line
-            }
-            out += lines.joined(separator: "\n")
-        }
-        return changed ? out : nil
     }
 }

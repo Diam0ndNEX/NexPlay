@@ -45,7 +45,10 @@ if command -v swiftc >/dev/null; then
     bad "$(grep -m1 ' error: ' /tmp/parse.txt)"
   fi
   if swiftc -o /tmp/nexplay-logic NexPlay/Core/*.swift NexPlay/Windows/WindowsPE.swift tools/tests/logic/main.swift 2>/tmp/logic.txt; then
-    /tmp/nexplay-logic || bad "The NexPlay/Core tests failed"
+    /tmp/nexplay-logic /tmp/link.js /tmp/pieces.json || bad "The NexPlay/Core tests failed"
+    if command -v node >/dev/null; then
+      node tools/tests/translate_test.js NexPlay/Core/TranslationScript.swift /tmp/pieces.json || bad "tools/tests/translate_test.js failed"
+    fi
   else
     cat /tmp/logic.txt; bad "NexPlay/Core doesn't compile: $(grep -m1 'error:' /tmp/logic.txt)"
   fi

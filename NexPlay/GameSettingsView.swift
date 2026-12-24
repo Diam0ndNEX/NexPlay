@@ -25,6 +25,7 @@ struct GameSettingsView: View {
     @State private var showControllerMap = false
     @State private var showExtras = false
     @State private var showPlugins = false
+    @State private var showTranslation = false
     @State private var confirmDelete = false
     @State private var confirmWipe = false
     @State private var message: String?
@@ -91,6 +92,9 @@ struct GameSettingsView: View {
         }
         .sheet(isPresented: $showPlugins) {
             if let game { PluginListView(game: game) }
+        }
+        .sheet(isPresented: $showTranslation) {
+            if let game { TranslationSettingsView(game: game) }
         }
         .sheet(isPresented: $showExtras) {
             ExtrasView(gameName: game?.name ?? "", extras: ExtrasStore.load(gameID)) { extras in
@@ -390,6 +394,7 @@ struct GameSettingsView: View {
                 Button("Use the App Setting") { store.mutate(gameID) { $0.nwMode = nil } }
             }
             Button { showPlugins = true } label: { Label("Plugin Manager", systemImage: "puzzlepiece.fill") }
+            Button { showTranslation = true } label: { Label("Translation", systemImage: "character.bubble") }
         } header: {
             SettingsHeader(title: "Engine", symbol: "cpu.fill", color: .teal)
         } footer: {

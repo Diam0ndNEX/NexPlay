@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**12.5.0: TRANSLATION REBUILT (owner: "fix translation, it never worked").** On the owner's iPad Apple's translation itself worked at once ("Hello, world…", "Attack", "Item"), the use of it didn't: a line was drawn in Japanese and translated afterwards, so a story never showed English; nothing was translated ahead unless a button in Game Panel › Tools was found; open menus weren't redrawn; a line with colours or names was cut into bits and translated bit by bit; a batch with only kanji was taken for Chinese, one stray kana made a Chinese game Japanese; a text that failed once was never tried again; the language was never downloaded while playing.
+- Now: the whole game is translated ahead in the background at the start (in the order the player meets it, kept per game), what is on screen goes first, a message and its choices wait (5 s at most) for the English, menus are drawn again when their words arrive, sentences go through whole (colours inside a sentence are dropped, names and numbers filled in, speaker lines stay apart), long descriptions wrap in smaller letters, iOS is asked for the language when the game starts.
+- `Core/TranslationScript.swift`, `Core/GameText.swift`, tests `tools/tests/translate_test.js`. Also in the game's Options (Translation). RPG Maker MV/MZ in NexPlay's own player only.
+
 **12.4.1: found while checking 12.4.0 on the iPad: see-through icons left coloured blocks at the edge of Home's large picture, and the game page still blew small icons up behind its text (`SmallArtBackdrop(showsIcon: false)`); Activity uses the whole width.**
 
 **12.4.0: THE WHOLE INTERFACE LOOKED THROUGH ON THE OWNER'S iPAD (owner: "test the whole ui and ux").**
