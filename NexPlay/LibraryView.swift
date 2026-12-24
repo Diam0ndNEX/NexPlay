@@ -601,6 +601,8 @@ struct LibraryView: View {
         .onChange(of: playing?.id) { _, id in
             // The player's controller code took the handlers; take them back when the game closes.
             if id == nil { startPad() }
+            // 12.5.1: a packed game may just have unpacked itself.
+            if id == nil { Task { await RPGMakerInside.check(store) } }
         }
         .onChange(of: appState.pendingPlay) { _, id in
             guard let id else { return }
@@ -626,6 +628,7 @@ struct LibraryView: View {
                 appState.pendingPage = nil
                 detail = game
             }
+            await RPGMakerInside.check(store)
         }
         .task(id: store.games) {
             // Trophies and Spotlight follow the library, a moment after the last change.

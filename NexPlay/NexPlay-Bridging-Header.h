@@ -19,6 +19,7 @@
 struct archive;
 struct archive_entry;
 
+#include "Cabinet/NexCab.h"
 struct archive *archive_read_new(void);
 int archive_read_support_filter_all(struct archive *);
 int archive_read_support_format_all(struct archive *);

@@ -136,6 +136,11 @@ enum StartFile {
     static func apply(_ choice: StartFileChoice, to game: inout Game, folder: URL) {
         switch choice.kind {
         case .program:
+            // 12.5.1: the Game.exe of an unpacked RPG Maker game: that game's own engine runs it, not Windows.
+            if game.engine == .windows, let found = RPGMakerInside.find(beside: choice.path, in: folder) {
+                RPGMakerInside.apply(found, to: &game)
+                return
+            }
             game.exePath = choice.path
             game.windowsInfo = WindowsPE.inspect(program: choice.path, in: folder)
             game.runtime = .windows
@@ -166,6 +171,52 @@ enum StartFile {
         }
         // The remembered runtime belonged to the old start file.
         game.lastGoodRuntime = nil
+    }
+}
+
+/// 12.5.1: a PC game that turned out to be an RPG Maker game: imported as a packed .exe (before NexPlay could unpack those) and
+/// unpacked by its own packer on the Windows engine. It runs on NexPlay's own engine then; Runs On still offers Windows.
+enum RPGMakerInside {
+    static func find(in folder: URL) -> DetectedGame? {
+        if let ruby = ImportPipeline.detectRuby(in: folder) { return ruby }
+        return EasyRPGCore.findDatabase(in: folder).map { DetectedGame(engine: .rpg2k, entry: $0) }
+    }
+
+    /// Only the game in the folder of the program at `path`.
+    static func find(beside path: String, in folder: URL) -> DetectedGame? {
+        let part = (path as NSString).deletingLastPathComponent
+        guard !part.isEmpty else {
+            return find(in: folder).flatMap { ($0.entry as NSString).deletingLastPathComponent.isEmpty ? $0 : nil }
+        }
+        guard let found = find(in: folder.appendingPathComponent(part)),
+              (found.entry as NSString).deletingLastPathComponent.isEmpty else { return nil }
+        return DetectedGame(engine: found.engine, entry: part + "/" + found.entry)
+    }
+
+    static func apply(_ found: DetectedGame, to game: inout Game) {
+        game.engine = found.engine
+        game.entry = found.entry
+        game.runtime = nil
+        game.lastGoodRuntime = nil
+        game.windowsInfo = nil
+        // The packer must not start again when Windows is chosen later: Game.exe beside the game does.
+        game.exePath = ((found.entry as NSString).deletingLastPathComponent as NSString).appendingPathComponent(found.engine == .rpg2k ? "RPG_RT.exe" : "Game.exe")
+        game.gamepad = true
+    }
+
+    /// Looks through PC games (all, or one) and changes those that hold an RPG Maker game.
+    @MainActor static func check(_ store: LibraryStore, only id: UUID? = nil) async {
+        let games = store.games.filter { $0.engine == .windows && (id == nil || $0.id == id) }
+        for game in games {
+            let folder = Paths.folder(for: game)
+            guard let found = await Task.detached(priority: .utility, operation: { RPGMakerInside.find(in: folder) }).value else { continue }
+            store.mutate(game.id) { changed in
+                if changed.engine == .windows { RPGMakerInside.apply(found, to: &changed) }
+            }
+            WindowsGameFiles.forget(game)
+            CoverCache.forget(game)
+            AppLog.log("library: \(game.name) is an RPG Maker game (\(found.entry)), it runs on \(found.engine.badge) now")
+        }
     }
 }
 
@@ -226,11 +277,20 @@ struct StartFilePicker: View {
 
     private var current: String { StartFile.current(for: game) }
 
-    private var confirmTitle: String { pending?.kind.runsOn ?? "" }
+    private var confirmTitle: String {
+        guard let pending else { return "" }
+        if pending.kind == .program && game.engine == .windows,
+           RPGMakerInside.find(beside: pending.path, in: Paths.folder(for: game)) != nil { return "RPG Maker Game" }
+        return pending.kind.runsOn
+    }
 
     private var confirmMessage: String {
         guard let pending else { return "" }
         var text = "\(game.name) will start with \(pending.path)."
+        if pending.kind == .program && game.engine == .windows,
+           let found = RPGMakerInside.find(beside: pending.path, in: Paths.folder(for: game)) {
+            return "This is an RPG Maker game (\(found.engine.badge)), so \(game.name) will run on NexPlay's own engine for it instead of Windows."
+        }
         if pending.kind == .program && game.engine != .web && game.engine != .windows {
             text += " The game stays \(game.engine.badge) but runs on Windows; pick a web page here to go back."
         }

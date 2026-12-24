@@ -912,6 +912,7 @@ struct GameDetailView: View {
     // MARK: - Loading
 
     private func refresh() async {
+        if let game, game.engine == .windows { await RPGMakerInside.check(store, only: game.id) }
         guard let game else { return }
         let target = game
         crashedOn = LaunchGuard.crashedRuntime(for: target.id)
@@ -930,6 +931,11 @@ struct GameDetailView: View {
         case .windows:
             notice = WindowsEngine.unavailableReason ?? target.windowsInfo.flatMap {
                 $0.outlook == .likely || target.playSeconds >= WindowsInfo.provenAfter ? nil : "Windows runtime outlook: \($0.summary)."
+            }
+            if let packed = WindowsGameFiles.program(for: target) {
+                let file = Paths.folder(for: target).appendingPathComponent(packed)
+                let holds = await Task.detached(priority: .utility) { (try? CabinetExtractor.holdsCabinet(file)) ?? false }.value
+                if holds { notice = "This .exe is a packed game. Import the same .exe again: NexPlay unpacks it now." }
             }
         default:
             notice = nil

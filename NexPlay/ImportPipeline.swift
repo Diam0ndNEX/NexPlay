@@ -260,6 +260,13 @@ enum ImportPipeline {
                 status("Reading \(url.lastPathComponent)…")
                 cancel.report(.extracting, url.lastPathComponent, 0, force: true)
                 try readCoordinated(url) { readable in
+                    // 12.5.1: a game RPG Maker packed into one .exe.
+                    if try CabinetExtractor.holdsCabinet(readable) {
+                        status("Unpacking \(url.lastPathComponent)…")
+                        try CabinetExtractor.extract(readable, to: folder, cancel: cancel)
+                        AppLog.log("import: unpacked the cabinet inside \(url.lastPathComponent)")
+                        return
+                    }
                     do {
                         try ArchiveExtractor.extract(readable, to: folder, cancel: cancel, status: status)
                     } catch PipelineError.cancelled {
@@ -776,7 +783,7 @@ enum ImportPipeline {
             let graphics = find("Graphics", in: dir)
             let graphicsCount = graphics.map { children($0).count } ?? 0
             if !hasArchive && graphicsCount < 3 {
-                notes.append("This game probably needs the RPG Maker RTP, which NexPlay can't install. Look for a version with the RTP included.")
+                notes.append("This game probably needs the RPG Maker RTP (pictures and music shared by many games). If some are missing, add the RTP in Settings › Setup Center.")
             }
         }
         let dlls = names.filter { $0.hasSuffix(".dll") && !$0.hasPrefix("rgss") && !$0.contains("steam") }

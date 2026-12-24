@@ -1137,6 +1137,7 @@ struct CreditsView: View {
                 Text("EasyRPG Player, https://easyrpg.org (GPL-3.0), with liblcf (MIT): runs RPG Maker 2000/2003 games natively. Its libretro core comes from the libretro buildbot (https://buildbot.libretro.com); NexPlay's frontend follows the libretro API (libretro.h, MIT, The RetroArch team).")
                 Text("ZIPFoundation, Copyright (c) 2017-2026 Thomas Zoechling, https://github.com/weichsel/ZIPFoundation (MIT).")
                 Text("libarchive (part of iOS), https://www.libarchive.org (BSD-2-Clause): 7z, RAR and TAR import.")
+                Text("libmspack, Copyright (C) 2003-2023 Stuart Caie, https://www.cabextract.org.uk/libmspack (LGPL-2.1): games packed into one .exe by RPG Maker.")
                 Text("Godot Engine web runtimes (official export templates), Copyright (c) 2014-present Godot Engine contributors, https://godotengine.org/license (MIT): run desktop Godot games.")
                 Text("Ren'Py and RenPyWeb, Copyright 2004-present Tom Rothamel and contributors, https://www.renpy.org (MIT; RenPyWeb by Sylvain Beucler and Teyut): the web runtimes and engine files that run Ren'Py games. The .rpa reader follows renpy/loader.py.")
                 Text("Ruffle, Copyright (c) the Ruffle LLC contributors, https://ruffle.rs (MIT or Apache-2.0): runs Flash games.")
