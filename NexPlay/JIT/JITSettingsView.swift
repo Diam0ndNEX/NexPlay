@@ -156,7 +156,7 @@ struct SetupCenterView: View {
                              why: jit.vpnDetail ?? "The JIT helper reaches this device through it.",
                              actionTitle: connection.actionTitle, action: { connection.toggle() })
                     NexRowDivider()
-                    SetupRow(title: jit.testPassed ? "JIT Test Passed" : "JIT Test (not run since NexPlay opened)", ok: jit.testPassed,
+                    SetupRow(title: jit.testPassed == true ? "JIT Test Passed" : jit.testPassed == false ? "JIT Test Failed" : "JIT Test (not run yet)", ok: jit.testPassed,
                              why: "Windows games run only with JIT on.",
                              actionTitle: jit.busy ? nil : "Enable JIT", action: { jit.enable() })
                     NexRowDivider()
