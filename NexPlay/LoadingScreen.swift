@@ -266,6 +266,8 @@ enum LaunchGuard {
         UserDefaults.standard.set("\(game.id.uuidString)|\(runtime.rawValue)", forKey: startingKey)
         let id = game.id
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+            // 12.4.0: it runs, so an older "closed while starting" is over too.
+            if let value = UserDefaults.standard.string(forKey: startingKey), value.hasPrefix(id.uuidString) { clearCrash(for: id) }
             end(id)
         }
     }
@@ -283,7 +285,7 @@ enum LaunchGuard {
         let parts = value.split(separator: "|").map(String.init)
         guard parts.count == 2 else { return }
         var crashed = UserDefaults.standard.dictionary(forKey: crashedKey) as? [String: String] ?? [:]
-        crashed[parts[0]] = parts[1]
+        crashed[parts[0]] = parts[1] + "|" + version
         UserDefaults.standard.set(crashed, forKey: crashedKey)
         AppLog.log("launch guard: NexPlay closed while starting game \(parts[0]) on \(parts[1])")
     }
@@ -291,7 +293,16 @@ enum LaunchGuard {
     /// The runtime a game crashed on while starting last time, or nil.
     static func crashedRuntime(for gameID: UUID) -> RuntimeKind? {
         let crashed = UserDefaults.standard.dictionary(forKey: crashedKey) as? [String: String] ?? [:]
-        return crashed[gameID.uuidString].flatMap { RuntimeKind(rawValue: $0) }
+        // 12.4.0: only what this version of NexPlay did counts. The note stayed for weeks and updates, and kept Play from starting the game.
+        guard let parts = crashed[gameID.uuidString]?.split(separator: "|").map(String.init), parts.count == 2, parts[1] == version else { return nil }
+        return RuntimeKind(rawValue: parts[0])
+    }
+
+    private static var version: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?" }
+
+    /// NexPlay closes itself on purpose: no game gets the blame.
+    static func forgetStart() {
+        UserDefaults.standard.removeObject(forKey: startingKey)
     }
 
     static func clearCrash(for gameID: UUID) {

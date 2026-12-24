@@ -220,8 +220,9 @@ final class MetalBackedView: UIView {
         guard let view = keyboardTarget else { return }
         let (x, y) = view.mapPoint(CGPoint(x: view.bounds.width * place.x, y: view.bounds.height * place.y))
         winios_cursor_move(x, y)
-        winios_post_touch_down(x, y)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { winios_post_touch_up(x, y) }
+        // NexPlay 12.4.0: the pointer first, then the button (Unity's menus only knew the pointer after a frame and missed the click).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { winios_post_touch_down(x, y) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) { winios_post_touch_up(x, y) }
     }
 
     /// Re-place the window-level surface after a Display fit change.
