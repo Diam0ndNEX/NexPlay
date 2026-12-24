@@ -45,7 +45,7 @@ struct ActivityScreen: View {
                 .padding(.horizontal, horizontal == .regular ? 28 : 18)
                 .padding(.vertical, 10)
                 // 12.4.0: starts under the title on wide screens too (it was centred, away from the title).
-                .frame(maxWidth: 1240, alignment: .leading)
+                .frame(maxWidth: 1400, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .nexClearsTabBar()

@@ -106,8 +106,10 @@ struct GameArtFill: View {
 
 /// 12.4.0: an icon as a large picture: its colours as a soft ground and the icon itself, sharp, on the right.
 /// Blown up over a whole iPad it was a wall of squares.
-private struct SmallArtBackdrop: View {
+struct SmallArtBackdrop: View {
     let image: UIImage
+    /// false: only the colours (the game page, whose cards cover the right side).
+    var showsIcon = true
 
     var body: some View {
         GeometryReader { geo in
@@ -118,10 +120,12 @@ private struct SmallArtBackdrop: View {
                     .interpolation(.high)
                     .scaledToFill()
                     .frame(width: geo.size.width, height: geo.size.height)
-                    .blur(radius: 50, opaque: true)
+                    // 12.4.1: not opaque: see-through icons left blocks of colour at their edges.
+                    .blur(radius: 50)
+                    .background(NexColor.dark(.ground))
                     .overlay(Color.black.opacity(0.18))
                     .clipped()
-                if geo.size.width > 560 {
+                if showsIcon, geo.size.width > 560 {
                     Image(uiImage: image)
                         .resizable()
                         .interpolation(image.size.width * 3 < side ? .none : .high)

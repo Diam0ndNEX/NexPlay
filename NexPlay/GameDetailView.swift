@@ -227,7 +227,10 @@ struct GameDetailView: View {
     private func art(_ game: Game) -> some View {
         Color.clear
             .overlay {
-                if let hero {
+                if let hero, max(hero.size.width, hero.size.height) < 500 {
+                    // 12.4.1: an icon this large made the text over it unreadable.
+                    SmallArtBackdrop(image: hero, showsIcon: false)
+                } else if let hero {
                     Image(uiImage: hero)
                         .resizable()
                         .interpolation(hero.size.width < 400 ? .none : .high)

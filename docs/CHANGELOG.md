@@ -2,6 +2,8 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**12.4.1: found while checking 12.4.0 on the iPad: see-through icons left coloured blocks at the edge of Home's large picture, and the game page still blew small icons up behind its text (`SmallArtBackdrop(showsIcon: false)`); Activity uses the whole width.**
+
 **12.4.0: THE WHOLE INTERFACE LOOKED THROUGH ON THE OWNER'S iPAD (owner: "test the whole ui and ux").**
 - Settings on iPad: with a sub-page open (Engines, Storage...) another category lit up on the left and nothing changed. NavigationSplitView merged both stacks; `splitBody` is two plain columns now. Sub-pages had a black background (`.nexSettingsPage()` for every page opened inside a page), rows showed through the search field (`nexHardTopEdge`).
 - PC games all had the same blue cover: `Core/WindowsIcon.swift` reads the icon out of the .exe (test in logic/main.swift). Small pictures are no longer blown up on Home and the game page (`SmallArtBackdrop`).
