@@ -307,7 +307,7 @@ struct ControllersView: View {
                 VStack(alignment: .leading, spacing: NexMetrics.spacingM) {
                     Label("Connected", systemImage: "gamecontroller.fill").font(NexType.heading)
                     if hub.pads.isEmpty {
-                        Text("No controller is connected. Pair one in the iPhone's Settings > Bluetooth.")
+                        Text("No controller is connected. Pair one in iOS Settings > Bluetooth.")
                             .font(NexType.body).foregroundStyle(NexColor.textSoft)
                     }
                     ForEach(hub.pads) { pad in padRow(pad) }

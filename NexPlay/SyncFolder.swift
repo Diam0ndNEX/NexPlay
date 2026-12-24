@@ -310,7 +310,7 @@ struct SyncSettingsSection: View {
                 Text(message).font(.footnote).foregroundStyle(.secondary)
             }
         } header: {
-            Text("Sync Between Devices")
+            SettingsHeader(title: "Sync Between Devices", symbol: "arrow.triangle.2.circlepath", color: .teal)
         } footer: {
             Text("Pick the same folder on your iPhone and your iPad, for example one in iCloud Drive. Save files (RPG Maker) and NexPlay's save states are kept in step for games with the same name. The newer save file wins; the saves on this device are backed up before anything is replaced. Games themselves are not copied.")
         }

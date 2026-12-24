@@ -461,9 +461,9 @@ struct TranslationSettingsView: View {
                         }
                     }
                 } header: {
-                    Text("English on This iPhone")
+                    Text("English on This \(UIDevice.current.model)")
                 } footer: {
-                    Text("Uses Apple's on-device translation: iOS downloads the language once, then nothing leaves the iPhone. Translate Whole Game reads every text in the game's data (messages, choices, items, skills, menus) and keeps the English; text the game draws itself (plugin menus) is translated while you play and shows in English from then on. Long English lines wrap in the message window. Changes apply when the game restarts. Stopping keeps what is done; the next run goes on from there.")
+                    Text("Uses Apple's on-device translation: iOS downloads the language once, then nothing leaves this device. Translate Whole Game reads every text in the game's data (messages, choices, items, skills, menus) and keeps the English; text the game draws itself (plugin menus) is translated while you play and shows in English from then on. Long English lines wrap in the message window. Changes apply when the game restarts. Stopping keeps what is done; the next run goes on from there.")
                 }
                 Section {
                     Toggle("Use an MTool Dictionary", isOn: Binding(

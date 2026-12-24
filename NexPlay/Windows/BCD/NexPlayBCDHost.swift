@@ -18,6 +18,8 @@ enum NexWindowsHost {
     private static var started = false
     /// 12.0.0: BCD's log and feedback server is never used (LogUpload.swift, FeedbackUpload.swift).
     nonisolated static let uploadsOff = true
+    /// 12.4.0: so nobody is asked to send a log either (BCDSessionRecorderLive.swift).
+    nonisolated static let asksForLogs = false
     /// 8.7.9: NexPlay's Windows panel is on screen. BCD's touch-controls window (+101) took every touch while BCD's menu or
     /// starting screen was up, so the panel under it showed but its buttons did nothing (ContentView.ControlsWindow).
     nonisolated(unsafe) static var panelOpen = false
@@ -248,6 +250,8 @@ final class NexWindowsSession {
 
     /// Quits the running game (BCD's in-game menu's Quit game).
     func quit() {
+        // 12.4.0: a second Quit ends a game that doesn't answer the first (BCD offered that only after 45 s, in its own menu).
+        if LibraryModel.shared.endUnansweredQuit() { return }
         LibraryModel.shared.requestQuit()
     }
 

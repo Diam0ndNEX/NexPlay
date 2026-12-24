@@ -255,5 +255,33 @@ do {
     if CommandLine.arguments.count > 1 { try? GameLinkScript.source(folder: "C:/NexPlay/x").write(toFile: CommandLine.arguments[1], atomically: true, encoding: .utf8) }
 }
 
+// The icon of a Windows program (12.4.0): a resource section with one group of two sizes
+do {
+    func le(_ value: Int, _ size: Int) -> [UInt8] { (0..<size).map { UInt8((value >> ($0 * 8)) & 0xff) } }
+    func table(_ entries: [(Int, Int)]) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: 14)
+        out += le(entries.count, 2)
+        for entry in entries { out += le(entry.0, 4); out += le(entry.1, 4) }
+        return out
+    }
+    let folder = 0x8000_0000, address = 0x5000
+    let small = [UInt8](repeating: 1, count: 50), large = [UInt8](repeating: 2, count: 90)
+    var group: [UInt8] = [0, 0, 1, 0, 2, 0]
+    group += [16, 16, 0, 0, 1, 0, 32, 0, 50, 0, 0, 0, 1, 0]
+    group += [0, 0, 0, 0, 1, 0, 32, 0, 90, 0, 0, 0, 2, 0]
+    // 0: types, 32: icons, 64 and 88: languages of icon 1 and 2, 112: groups, 136: its languages, 160...: three places, then the data
+    var data = table([(3, folder | 32), (14, folder | 112)]) + table([(1, folder | 64), (2, folder | 88)])
+    data += table([(1033, 160)]) + table([(1033, 176)]) + table([(7, folder | 136)]) + table([(1033, 192)])
+    for (place, size) in [(208, 50), (258, 90), (348, group.count)] {
+        data += le(address + place, 4)
+        data += le(size, 4)
+        data += le(0, 8)
+    }
+    data += small + large + group
+    let ico = WindowsIcon.ico(resources: data, address: address)
+    check(ico?.count == 22 + 90 && ico?.last == 2, "the largest icon of the group")
+    check(WindowsIcon.ico(resources: Array(data.prefix(150)), address: address) == nil, "a cut-off section gives no icon")
+}
+
 print("\(passed) checks passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

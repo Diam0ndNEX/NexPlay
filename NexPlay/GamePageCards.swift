@@ -152,6 +152,8 @@ struct GameJournalCard: View {
                     .chartXAxis {
                         AxisMarks(values: .stride(by: .day, count: 4)) { _ in AxisValueLabel(format: .dateTime.day().month(.abbreviated)) }
                     }
+                    // 12.4.0: room at the end, so the last date is not cut off.
+                    .chartXScale(range: .plotDimension(startPadding: 0, endPadding: 26))
                     .frame(height: 84)
                     .accessibilityLabel("Play time of the last two weeks")
                 }

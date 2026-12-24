@@ -108,7 +108,7 @@ struct StorageView: View {
                         }
                     }
                 } header: {
-                    Text("Games by Size")
+                    SettingsHeader(title: "Games by Size", symbol: "chart.bar.fill", color: .purple)
                 } footer: {
                     Text("Swipe a game to delete it. Its save files are kept in Rescued Saves.")
                 }
@@ -129,7 +129,7 @@ struct StorageView: View {
                     }
                 }
             } header: {
-                Text("Rescued Saves")
+                SettingsHeader(title: "Rescued Saves", symbol: "lifepreserver.fill", color: .orange)
             } footer: {
                 Text("Saves kept from deleted games. Importing the same game again offers to put them back. Swipe to delete one for good.")
             }

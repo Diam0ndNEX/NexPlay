@@ -73,6 +73,10 @@ enum GameArt {
             ?? names.first { $0.lowercased().hasSuffix(".icon.png") }
             ?? names.first { ["favicon.png", "icon.png", "cover.png", "cover.jpg", "title.png"].contains($0.lowercased()) }
         if let preferred, let image = UIImage(contentsOfFile: dir.appendingPathComponent(preferred).path) { return image }
+        // 12.4.0: the program's own icon (tiny ones look worse than the placeholder).
+        if let program = WindowsGameFiles.program(for: game),
+           let data = WindowsIcon.ico(of: Paths.folder(for: game).appendingPathComponent(program)), let image = UIImage(data: data),
+           min(image.size.width, image.size.height) >= 48 { return image }
         return nil
     }
 

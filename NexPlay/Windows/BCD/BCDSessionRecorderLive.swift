@@ -1,3 +1,4 @@
+// Modified for NexPlay (December 2026, NexPlay 12.4.0): see NEXPLAY-CHANGES.md in this folder.
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 thebcd69 (BCD)
 // BCD Material: additional terms under GPL-3.0 section 7 apply; see LICENSE-BCD.md.
@@ -351,6 +352,8 @@ func winiosPhase(_ name: String) {
     private var tries = 0
 
     func schedule(_ offer: BCDCrashOffer, log: URL) {
+        // NexPlay 12.4.0: never asks. The logs are not sent anywhere from NexPlay (its own crash card and Export Logs do that job).
+        guard NexWindowsHost.asksForLogs else { return }
         self.offer = offer
         self.log = log
         tries = 0

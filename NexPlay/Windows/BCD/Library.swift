@@ -1808,6 +1808,15 @@ final class LibraryModel: ObservableObject {
         }
     }
 
+    /// NexPlay 12.4.0: Quit pressed again, 6 s or more after the first time: end the game now. false = nothing was asked yet.
+    func endUnansweredQuit() -> Bool {
+        guard current != nil, !launching, forceEnd == .none || forceEnd == .offered,
+              let asked = quitRequestedAt, -asked.timeIntervalSinceNow >= 6 else { return false }
+        forceEnd = .offered
+        endGameNow()
+        return true
+    }
+
     /// madeira-bcd (round 579, BCD Dock: the game died and the session stayed open): a Dock session's initial program is
     /// Wine's desktop, which never ends by itself on iOS, so a game that crashed left its dead desktop on the screen for
     /// good (Dying Light 32FEAT, The Binding of Isaac VV5NHZ). Only a Dock session, only after the game was seen
@@ -2019,7 +2028,7 @@ final class LibraryModel: ObservableObject {
             LogStore.shared.log("[desktop-close] Close pressed (\(desktopAsks))")
             sessionMessage = DesktopExitRules.closingWords
         } else {
-            sessionMessage = "The game was asked to close. Confirm in the game if it asks."
+            sessionMessage = "The game was asked to close. Confirm in the game if it asks, or press Quit again to end it."
         }
         menu = false
         fputs("[frontend] graceful close requested\n", stderr)

@@ -78,7 +78,9 @@ struct GameArtFill: View {
     var body: some View {
         Color.clear
             .overlay {
-                if let image = image ?? HeroCache.cached(game.id) ?? CoverCache.cached(for: game) {
+                if let image = image ?? HeroCache.cached(game.id) ?? CoverCache.cached(for: game), large, max(image.size.width, image.size.height) < 500 {
+                    SmallArtBackdrop(image: image).transition(.opacity)
+                } else if let image = image ?? HeroCache.cached(game.id) ?? CoverCache.cached(for: game) {
                     Image(uiImage: image)
                         .resizable()
                         .interpolation(image.size.width < 240 ? .none : .high)
@@ -99,6 +101,39 @@ struct GameArtFill: View {
 
     private func load() async {
         image = large ? await HeroCache.load(game) : await CoverCache.load(for: game)
+    }
+}
+
+/// 12.4.0: an icon as a large picture: its colours as a soft ground and the icon itself, sharp, on the right.
+/// Blown up over a whole iPad it was a wall of squares.
+private struct SmallArtBackdrop: View {
+    let image: UIImage
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.height * 0.56, geo.size.width * 0.34, 320)
+            ZStack(alignment: .trailing) {
+                Image(uiImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .blur(radius: 50, opaque: true)
+                    .overlay(Color.black.opacity(0.18))
+                    .clipped()
+                if geo.size.width > 560 {
+                    Image(uiImage: image)
+                        .resizable()
+                        .interpolation(image.size.width * 3 < side ? .none : .high)
+                        .scaledToFit()
+                        .frame(width: side, height: side)
+                        .clipShape(RoundedRectangle(cornerRadius: side * 0.16, style: .continuous))
+                        .shadow(color: .black.opacity(0.45), radius: 24, y: 10)
+                        .padding(.trailing, geo.size.width * 0.09)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
     }
 }
 

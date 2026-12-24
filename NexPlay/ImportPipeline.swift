@@ -123,7 +123,7 @@ enum PipelineError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .cancelled: return "The import was cancelled."
-        case .outOfSpace: return "Not enough free space on this iPhone. Free some space and import again."
+        case .outOfSpace: return "Not enough free space on this device. Free some space and import again."
         case .unsafePath(let path): return "The archive holds a file that would land outside the game folder (\(path)). Nothing was imported."
         case .archive(let ext):
             return "NexPlay can't open .\(ext) archives. Unpack it in the Files app (or another app) and import the folder, or make a ZIP."

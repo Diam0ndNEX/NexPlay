@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**12.4.0: THE WHOLE INTERFACE LOOKED THROUGH ON THE OWNER'S iPAD (owner: "test the whole ui and ux").**
+- Settings on iPad: with a sub-page open (Engines, Storage...) another category lit up on the left and nothing changed. NavigationSplitView merged both stacks; `splitBody` is two plain columns now. Sub-pages had a black background (`.nexSettingsPage()` for every page opened inside a page), rows showed through the search field (`nexHardTopEdge`).
+- PC games all had the same blue cover: `Core/WindowsIcon.swift` reads the icon out of the .exe (test in logic/main.swift). Small pictures are no longer blown up on Home and the game page (`SmallArtBackdrop`).
+- In-game menu: bright stripe under the header (blur past the gradient). Library: covers in one row at different heights. Activity: cards under the title. Play Journal: last date cut off. Section titles in Settings all have their symbol; "iPhone" on an iPad; "JIT Test Passed" with a question mark.
+- "The last session closed unexpectedly. Send the log?" is gone (BCD's question for BCD's server). Closing through Test Link is no crash. A second Quit ends a Windows game that doesn't answer the first (BCD: after 45 s, in its own menu).
+
 **12.3.1: Karryn's Prison stopped with "this.transform.pivot" right after loading a save on 12.3.0 (found on the iPad before the owner played it): GameFixScript destroyed the icons a measurement had made, and their pictures arrived afterwards. They are only taken out now.**
 
 **12.3.0: VANISHING PICTURES, SLOW FIGHTS, FULL SCREEN, FONTS (Karryn's Prison on the owner's iPad, looked at from inside with `/api/script`).**

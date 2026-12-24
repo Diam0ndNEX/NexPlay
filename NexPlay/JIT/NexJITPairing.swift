@@ -39,7 +39,7 @@ enum JITPairingStore {
             kSecMatchLimit as String: kSecMatchLimitOne,
         ] as CFDictionary, &result)
         guard status == errSecSuccess, let data = result as? Data, !data.isEmpty else {
-            throw JITError(message: "No pairing file is saved on this iPhone.")
+            throw JITError(message: "No pairing file is saved on this device.")
         }
         return data
     }
@@ -58,7 +58,7 @@ enum JITPairingStore {
         guard !data.isEmpty,
               let plist = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any]
         else {
-            throw JITError(message: "This file isn't a pairing file. Use the .mobiledevicepairing or .plist file that SideStore, StikDebug, idevice_pair or iloader made for this iPhone.")
+            throw JITError(message: "This file isn't a pairing file. Use the .mobiledevicepairing or .plist file that SideStore, StikDebug, idevice_pair or iloader made for this device.")
         }
         let kind: String
         if plist["public_key"] is Data, plist["private_key"] is Data, plist["identifier"] is String {
@@ -66,7 +66,7 @@ enum JITPairingStore {
         } else if plist["HostPrivateKey"] != nil || plist["HostCertificate"] != nil {
             kind = "lockdown pairing"
         } else {
-            throw JITError(message: "This plist has no pairing keys. Use the pairing file made for this iPhone.")
+            throw JITError(message: "This plist has no pairing keys. Use the pairing file made for this device.")
         }
         let item: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

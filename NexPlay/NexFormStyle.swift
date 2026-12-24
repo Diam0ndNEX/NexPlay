@@ -48,3 +48,23 @@ struct NexList<Content: View>: View {
         .foregroundStyle(NexColor.text)
     }
 }
+
+extension View {
+    /// 12.4.0: a page opened inside a settings page: the same background as the page before it (it was plain black), and room
+    /// above the tab bar.
+    func nexSettingsPage() -> some View {
+        self
+            .scrollContentBackground(.hidden)
+            .nexClearsTabBar()
+            .background { AppBackground().ignoresSafeArea() }
+    }
+
+    /// 12.4.0: rows end at the title and search field instead of showing through them (iOS 26+).
+    @ViewBuilder func nexHardTopEdge() -> some View {
+        if #available(iOS 26.0, *) {
+            scrollEdgeEffectStyle(.hard, for: .top)
+        } else {
+            self
+        }
+    }
+}

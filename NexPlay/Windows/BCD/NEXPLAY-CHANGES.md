@@ -121,3 +121,7 @@ into its own target (only in builds with the Windows engine, see `NexPlayWindows
 - 2026-12-23 (12.2.0): Winios' window census is used by NexPlay's `NexPlayFullScreen.swift` (no change to BCD's files).
 - 2026-12-23 (12.3.0): `DockStartScreen.begin` leaves the census on while NexPlay looks at the windows; `WineProcessBridge.m` sets
   `MADEIRA_FONT_KEYS_REPAIR=1` unless the player set it.
+
+### 2026-12-24, NexPlay 12.4.0
+- `BCDSessionRecorderLive.swift`: never asks to send a log (`NexWindowsHost.asksForLogs`).
+- `Library.swift`: `endUnansweredQuit()` ends the game when Quit is pressed again after 6 s; the words after the first Quit say so.

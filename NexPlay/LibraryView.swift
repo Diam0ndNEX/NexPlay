@@ -1349,7 +1349,7 @@ struct LibraryView: View {
                 }
             }
         } else {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: gridMinimum), spacing: 14)], spacing: cardSize == .small ? 14 : 18) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: gridMinimum), spacing: 14, alignment: .top)], spacing: cardSize == .small ? 14 : 18) {
                 ForEach(list) { game in
                     Group {
                         if cardSize == .large {
@@ -1581,7 +1581,7 @@ struct LibraryView: View {
     @ViewBuilder
     private func contextMenu(for game: Game) -> some View {
         Button { play(game) } label: { Label(WindowsEngine.playTitle(for: game), systemImage: "play.fill") }
-        Button { detail = game } label: { Label("Info & Settings", systemImage: "info.circle") }
+        Button { detail = game } label: { Label("Options", systemImage: "info.circle") }
         if let link = PlayLink.url(for: game) {
             Button {
                 UIPasteboard.general.url = link

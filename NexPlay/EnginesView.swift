@@ -83,7 +83,7 @@ struct EnginesSettingsView: View {
                     LabeledContent(item.id, value: "\(item.count)")
                 }
             } header: {
-                Text("Your Library")
+                SettingsHeader(title: "Your Library", symbol: "books.vertical.fill", color: .blue)
             }
         }
         .navigationTitle("Engines & Runtimes")

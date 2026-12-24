@@ -220,7 +220,10 @@ struct SettingsView: View {
     // MARK: - iPad split view (9.0.0)
 
     private var splitBody: some View {
-        NavigationSplitView(columnVisibility: .constant(.all)) {
+        // 12.4.0: two plain columns. In a NavigationSplitView a page opened inside a page stayed on top when another row was
+        // tapped on the left: the row lit up and nothing changed.
+        HStack(spacing: 0) {
+            NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if search.isEmpty {
@@ -251,21 +254,22 @@ struct SettingsView: View {
             .background(AppBackground().ignoresSafeArea())
             .navigationTitle("Settings")
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search settings")
-            .navigationSplitViewColumnWidth(min: 300, ideal: 350, max: 420)
-            .toolbar(removing: .sidebarToggle)
+            .nexHardTopEdge()
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if !embedded { SheetCloseButton { dismiss() } }
                 }
             }
-        } detail: {
+            }
+            .frame(width: 350)
+            NexColor.stroke.frame(width: 1).ignoresSafeArea()
             NavigationStack {
                 splitDetail
             }
             // A new page starts at its top (pages pushed inside the old one are closed).
             .id(splitSelection)
         }
-        .navigationSplitViewStyle(.balanced)
+        .background(AppBackground().ignoresSafeArea())
     }
 
     @ViewBuilder private var splitDetail: some View {
@@ -371,12 +375,12 @@ struct SettingsView: View {
         NexSectionHeader(title: "About")
             .padding(.top, 10)
         NexRowGroup {
-            NavigationLink { WhatsNewView(standalone: false) } label: {
+            NavigationLink { WhatsNewView(standalone: false).nexSettingsPage() } label: {
                 NexNavRow(title: "What's New", symbol: "sparkles", tint: .indigo)
             }
             .buttonStyle(.plain)
             NexRowDivider()
-            NavigationLink { CreditsView() } label: {
+            NavigationLink { CreditsView().nexSettingsPage() } label: {
                 NexNavRow(title: "Credits", symbol: "heart.text.square.fill", tint: .pink)
             }
             .buttonStyle(.plain)
@@ -630,7 +634,7 @@ struct AppearanceSettings: View {
                     .padding(.vertical, 6)
                 }
             } header: {
-                Text("Background Theme")
+                SettingsHeader(title: "Background Theme", symbol: "sparkles", color: .purple)
             } footer: {
                 Text("Shown behind the library and settings in dark mode. Light mode always uses the colour profile.")
             }
@@ -646,7 +650,7 @@ struct AppearanceSettings: View {
                 }
                 Button { editingHome = true } label: { Label("Edit Home", systemImage: "slider.horizontal.3") }
             } header: {
-                Text("Home and Library")
+                SettingsHeader(title: "Home and Library", symbol: "house.fill", color: .blue)
             }
             AppIconSection()
         }
@@ -844,7 +848,7 @@ struct ControlsSettings: View {
                 }
                 .disabled(!physical)
                 NavigationLink {
-                    ControllersView()
+                    ControllersView().nexSettingsPage()
                 } label: {
                     SettingLabel("Controllers", "Players, rumble, battery and a live tester, for every engine.")
                 }
@@ -941,7 +945,7 @@ struct GameplaySettings: View {
             } header: {
                 SettingsHeader(title: "Performance", symbol: "speedometer", color: .red)
             } footer: {
-                Text("Desktop mode lets MV and MZ run as on a PC (normal audio, full update rate, full height). NW.js mode keeps saves as files in the game's save folder, so they can be backed up, exported and rescued. Each game can override these in its Info & Settings.")
+                Text("Desktop mode lets MV and MZ run as on a PC (normal audio, full update rate, full height). NW.js mode keeps saves as files in the game's save folder, so they can be backed up, exported and rescued. Each game can override these in its Options.")
             }
         }
         .alert("Orientation", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
@@ -971,7 +975,7 @@ struct TranslationGlobalSettings: View {
         NexForm {
             Section {
                 Toggle(isOn: $machine) {
-                    SettingLabel("English on This iPhone", "MV/MZ games are translated to English with Apple's on-device translation. Game Panel > Tools > Translation > Translate Whole Game does a game at once.")
+                    SettingLabel("English on This \(UIDevice.current.model)", "MV/MZ games are translated to English with Apple's on-device translation. Game Panel > Tools > Translation > Translate Whole Game does a game at once.")
                 }
                 Toggle(isOn: $cheatEnglish) {
                     SettingLabel("English Names in the Cheat Engine", "Item, switch, variable, skill and map names are shown in English.")
@@ -1059,7 +1063,7 @@ struct BackupSettings: View {
             } header: {
                 SettingsHeader(title: "Import & Backup", symbol: "externaldrive.fill", color: .purple)
             } footer: {
-                Text("Backups cover save files (NW.js mode) and are only made when saves changed. Restore one from the game's Info & Settings. NexPlay imports ZIP, 7z and RAR archives, game folders and HTML files; opening a saves ZIP from the Files app offers to restore it.")
+                Text("Backups cover save files (NW.js mode) and are only made when saves changed. Restore one on the game's page under Saves. NexPlay imports ZIP, 7z and RAR archives, game folders and HTML files; opening a saves ZIP from the Files app offers to restore it.")
             }
             TransferSection()
             SyncSettingsSection()
@@ -1101,12 +1105,12 @@ struct AdvancedSettings: View {
     var body: some View {
         NexForm {
             Section {
-                NavigationLink { EnginesSettingsView() } label: { Label("Engines & Runtimes", systemImage: "cpu") }
-                NavigationLink { StorageView() } label: { Label("Storage", systemImage: "internaldrive") }
-                NavigationLink { WhatsNewView(standalone: false) } label: { Label("What's New", systemImage: "sparkles") }
+                NavigationLink { EnginesSettingsView().nexSettingsPage() } label: { Label("Engines & Runtimes", systemImage: "cpu") }
+                NavigationLink { StorageView().nexSettingsPage() } label: { Label("Storage", systemImage: "internaldrive") }
+                NavigationLink { WhatsNewView(standalone: false).nexSettingsPage() } label: { Label("What's New", systemImage: "sparkles") }
                 Button { showTour = true } label: { Label("Welcome Tour", systemImage: "hand.wave.fill") }
-                NavigationLink("App Log") { AppLogView() }
-                NavigationLink("Credits") { CreditsView() }
+                NavigationLink { AppLogView().nexSettingsPage() } label: { Label("App Log", systemImage: "doc.text") }
+                NavigationLink { CreditsView().nexSettingsPage() } label: { Label("Credits", systemImage: "heart") }
             } header: {
                 SettingsHeader(title: "Advanced", symbol: "wrench.and.screwdriver.fill", color: .gray)
             } footer: {

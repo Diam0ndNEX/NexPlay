@@ -495,7 +495,7 @@ final class JITManager: ObservableObject {
         let vpn = ["connectionrefused", "connection refused", "timedout", "timed out", "networkunreachable",
                    "network unreachable", "hostunreachable", "host unreachable", "no route"]
         if reset.contains(where: { text.contains($0) }) {
-            return "This iPhone dropped the connection. It may no longer accept this pairing file: make a new one, import it, and check the connection."
+            return "This device dropped the connection. It may no longer accept this pairing file: make a new one, import it, and check the connection."
         }
         // 7.13.5: only the helper's own error decides this. The app's probe can fail while the helper still
         // gets through, and then the real reason was hidden behind this message.

@@ -263,6 +263,8 @@ struct NexInGameMenu<Content: View>: View {
                 GameArtFill(game: game)
                     .frame(height: 210)
                     .blur(radius: 14, opaque: true)
+                    // 12.4.0: the blur reached past the gradient and showed as a bright stripe across the menu.
+                    .clipped()
                     .overlay {
                         LinearGradient(stops: [.init(color: NexColor.panel.opacity(0.45), location: 0), .init(color: NexColor.panel.opacity(0.82), location: 0.55),
                                                .init(color: NexColor.panel, location: 1)], startPoint: .top, endPoint: .bottom)

@@ -188,6 +188,7 @@ final class TestLink: ObservableObject {
         case ("POST", "/api/environment"): return environment(body)
         case ("POST", "/api/closeapp"):
             AppLog.log("test link: close NexPlay")
+            AppLog.noteClosing()
             _ = AppLog.shared.text
             LibraryStore.current?.flushSave()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { exit(0) }

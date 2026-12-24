@@ -59,7 +59,7 @@ struct JITSettingsView: View {
             } header: {
                 SettingsHeader(title: "Pairing", symbol: "key.fill", color: .blue)
             } footer: {
-                Text("The pairing file SideStore or StikDebug uses for this iPhone (.mobiledevicepairing or .plist, from idevice_pair or iloader). NexPlay keeps it in this iPhone's Keychain only. Reset the disk image if preparing keeps failing after a reboot.")
+                Text("The pairing file SideStore or StikDebug uses for this device (.mobiledevicepairing or .plist, from idevice_pair or iloader). NexPlay keeps it in this device's Keychain only. Reset the disk image if preparing keeps failing after a reboot.")
             }
 
             Section {
@@ -153,10 +153,10 @@ struct SetupCenterView: View {
                              actionTitle: "Import", action: { ImportPicker.pickOneFile { jit.importPairing($0) } })
                     NexRowDivider()
                     SetupRow(title: "Connection", ok: jit.vpnReachable,
-                             why: jit.vpnDetail ?? "The JIT helper reaches this iPhone through it.",
+                             why: jit.vpnDetail ?? "The JIT helper reaches this device through it.",
                              actionTitle: connection.actionTitle, action: { connection.toggle() })
                     NexRowDivider()
-                    SetupRow(title: "JIT Test Passed", ok: jit.testPassed,
+                    SetupRow(title: jit.testPassed ? "JIT Test Passed" : "JIT Test (not run since NexPlay opened)", ok: jit.testPassed,
                              why: "Windows games run only with JIT on.",
                              actionTitle: jit.busy ? nil : "Enable JIT", action: { jit.enable() })
                     NexRowDivider()

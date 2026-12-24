@@ -165,7 +165,7 @@ final class TranslationJobs: ObservableObject {
                 do {
                     try await session.prepareTranslation()
                 } catch {
-                    lastError = "The language for translation isn't on this iPhone yet (\(error.localizedDescription))."
+                    lastError = "The language for translation isn't on this device yet (\(error.localizedDescription))."
                     job.done(out)
                     continue
                 }

@@ -124,7 +124,7 @@ struct JITSheetView: View {
             NexList {
                 Section {
                     step("Pairing File", ok: jit.pairingPresent,
-                         detail: jit.pairingKind ?? "Lets NexPlay talk to this iPhone's debug service.") {
+                         detail: jit.pairingKind ?? "Lets NexPlay talk to this device's debug service.") {
                         Button(jit.pairingPresent ? "Replace" : "Import") { ImportPicker.pickOneFile { jit.importPairing($0) } }
                     }
                     step("Connection", ok: jit.vpnReachable,

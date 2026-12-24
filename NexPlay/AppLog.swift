@@ -124,6 +124,11 @@ final class AppLog {
         UserDefaults.standard.set(false, forKey: sessionOpenKey)
     }
 
+    /// 12.4.0: NexPlay closes itself on purpose (Test Link): no crash note at the next start.
+    static func noteClosing() {
+        UserDefaults.standard.set(false, forKey: sessionOpenKey)
+    }
+
     /// Remembers which game is running, so a crash note can name it. Pass nil when the game ends.
     static func noteGame(_ name: String?) {
         if let name {

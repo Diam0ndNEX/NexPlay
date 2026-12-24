@@ -348,10 +348,10 @@ struct PowerSettingsSection: View {
                 SettingLabel("Idle Pause", "Pause and dim a game after this long without input. Not for visual novels or auto-advance.")
             }
             Toggle(isOn: $thermalGuard) {
-                SettingLabel("Thermal Guard", "Offer Battery Saver when the iPhone gets hot, and pause the game if it gets very hot.")
+                SettingLabel("Thermal Guard", "Offer Battery Saver when the \(UIDevice.current.model) gets hot, and pause the game if it gets very hot.")
             }
         } header: {
-            Text("Power")
+            SettingsHeader(title: "Power", symbol: "battery.100percent", color: .orange)
         } footer: {
             Text("Each game can choose its own profile in the Game Panel. Applies to RPG Maker MV/MZ and web games.")
         }

@@ -897,7 +897,7 @@ struct GamePanelView: View {
                             symbol: "aspectratio",
                             choices: Self.fitChoices(rpg: rpg),
                             selected: model.options.pictureFit) { value in model.setPicture { $0.pictureFit = value } }
-            NexMenuToggleRow(title: "Use the Whole Screen", detail: "Lets the game run under the notch and the home bar",
+            NexMenuToggleRow(title: "Use the Whole Screen", detail: "Lets the game run to every edge, under the home bar and the camera",
                              symbol: "rectangle.inset.filled", isOn: model.options.pictureFull) { value in
                 model.setPicture { $0.pictureFull = value }
             }
@@ -1011,7 +1011,7 @@ struct GamePanelView: View {
             NexMenuSection("RPG Maker") {
                 NexMenuRow(title: "Cheat Engine", detail: "Money, items, stats, battles, teleport, switches, variables, value scan, locks",
                            symbol: "wand.and.stars", accessory: .chevron) { model.openCheats() }
-                NexMenuRow(title: "Translation", detail: "English on this iPhone (Apple Translation) or an MTool dictionary",
+                NexMenuRow(title: "Translation", detail: "English on this device (Apple Translation) or an MTool dictionary",
                            symbol: "character.bubble", accessory: .chevron) { model.openTranslation() }
                 if model.game.usesNWMode {
                     NexMenuRow(title: "Game Menu Bar", detail: "The menus the game made for its PC window (File, Options...)",
