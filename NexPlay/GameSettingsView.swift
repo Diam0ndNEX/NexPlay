@@ -467,7 +467,7 @@ struct GameSettingsView: View {
                 }
             } label: { Label("Program", systemImage: "app.badge") }
             if let info = game.windowsInfo {
-                LabeledContent("Outlook", value: info.summary)
+                LabeledContent("Outlook", value: info.summary(played: game.playSeconds))
             }
             // 12.2.0: the same choice as the Full Screen button in the game's ⋯ menu.
             Picker(selection: Binding(

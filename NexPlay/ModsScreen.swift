@@ -61,7 +61,7 @@ struct ModsView: View {
                     ProgressView("Adding…").padding(22).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
                 }
             }
-            .navigationTitle(title)
+            .navigationTitle(embedded ? "" : title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !embedded {

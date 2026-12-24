@@ -28,6 +28,15 @@ struct WindowsInfo: Codable, Hashable {
         }
     }
 
+    /// 12.4.0: once the game was played for two minutes the guess is over.
+    func summary(played: TimeInterval) -> String {
+        guard played >= Self.provenAfter else { return summary }
+        return summary.replacingOccurrences(of: "Should work", with: "Runs").replacingOccurrences(of: "Uncertain", with: "Runs")
+            .replacingOccurrences(of: "Unlikely", with: "Runs")
+    }
+
+    static let provenAfter: TimeInterval = 120
+
     /// "Should work (Direct3D 11, 64-bit)" and the like.
     var summary: String {
         var parts = [api]

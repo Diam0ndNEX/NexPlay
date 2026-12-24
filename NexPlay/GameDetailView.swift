@@ -619,7 +619,7 @@ struct GameDetailView: View {
         if let version = game.version, !version.isEmpty { list.append(GamePageFact(label: "Version", value: version)) }
         if caps.pcSetup {
             if let program { list.append(GamePageFact(label: "Program", value: (program as NSString).lastPathComponent)) }
-            if let info = game.windowsInfo { list.append(GamePageFact(label: "Outlook", value: info.summary)) }
+            if let info = game.windowsInfo { list.append(GamePageFact(label: "Outlook", value: info.summary(played: game.playSeconds))) }
         }
         return list
     }
@@ -926,7 +926,7 @@ struct GameDetailView: View {
             notice = fine ? nil : "This build has no EasyRPG core. Pick Windows in Options > Runs On, or install a newer build."
         case .windows:
             notice = WindowsEngine.unavailableReason ?? target.windowsInfo.flatMap {
-                $0.outlook == .likely ? nil : "Windows runtime outlook: \($0.summary)."
+                $0.outlook == .likely || target.playSeconds >= WindowsInfo.provenAfter ? nil : "Windows runtime outlook: \($0.summary)."
             }
         default:
             notice = nil

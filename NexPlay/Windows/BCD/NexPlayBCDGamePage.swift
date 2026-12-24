@@ -78,7 +78,9 @@ struct NexBCDPCSetupView: View {
                 VStack(alignment: .leading, spacing: 16) { root }
                     .padding(16)
             }
-            .background(NexColor.dark(.ground))
+            .background(AppBackground().ignoresSafeArea())
+            // 12.4.0: the panel already names this page.
+            .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("PC Setup")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Page.self) { page in
@@ -86,7 +88,8 @@ struct NexBCDPCSetupView: View {
                     VStack(alignment: .leading, spacing: 16) { pageView(page) }
                         .padding(16)
                 }
-                .background(NexColor.dark(.ground))
+                .background(AppBackground().ignoresSafeArea())
+                .toolbar(.visible, for: .navigationBar)
                 .navigationTitle(title(of: page))
                 .navigationBarTitleDisplayMode(.inline)
             }
@@ -175,7 +178,7 @@ struct NexBCDPCSetupView: View {
             tuningSection
             NexMenuSection("Settings") {
                 ForEach(groups) { group in
-                    NexMenuRow(title: group.title, detail: group.summary, symbol: group.symbol, accessory: .chevron) {
+                    NexMenuRow(title: NexBCDWords.nexplay(group.title), detail: NexBCDWords.nexplay(group.summary), symbol: group.symbol, accessory: .chevron) {
                         path.append(.group(group.id))
                     }
                 }
@@ -194,12 +197,12 @@ struct NexBCDPCSetupView: View {
         let lines = [details.program.map { "Program: \($0)" }, details.settings.map { "Settings: \($0)" }].compactMap { $0 }
         if !lines.isEmpty || details.readiness != nil || !details.blockers.isEmpty || details.needsWineMono {
             NexMenuSection {
-                ForEach(lines, id: \.self) { line in NexMenuNote(text: line, tint: NexColor.dark(.text)) }
+                ForEach(lines, id: \.self) { line in NexMenuNote(text: NexBCDWords.nexplay(line), tint: NexColor.dark(.text)) }
                 ForEach(details.blockers, id: \.self) { line in
-                    NexMenuNote(text: line, symbol: "exclamationmark.triangle.fill", tint: NexColor.dark(.warning))
+                    NexMenuNote(text: NexBCDWords.nexplay(line), symbol: "exclamationmark.triangle.fill", tint: NexColor.dark(.warning))
                 }
                 if let readiness = details.readiness {
-                    NexMenuNote(text: readiness, symbol: "shippingbox", tint: NexColor.dark(.warning))
+                    NexMenuNote(text: NexBCDWords.nexplay(readiness), symbol: "shippingbox", tint: NexColor.dark(.warning))
                 }
                 if details.needsWineMono {
                     NexMenuNote(text: "The last start needed Wine Mono (.NET), which isn't on this device yet.",
@@ -212,7 +215,7 @@ struct NexBCDPCSetupView: View {
     @ViewBuilder private var recommendedSection: some View {
         if let rec = details.recommendation, let target, let backend = NexBCDGamePage.backend {
             NexMenuSection("Recommended Settings") {
-                NexMenuNote(text: (rec.title.map { "Tested settings for \($0). " } ?? "The engine's standard settings for any game. ") + rec.source,
+                NexMenuNote(text: (rec.title.map { "Tested settings for \($0). " } ?? "The engine's standard settings for any game. ") + NexBCDWords.nexplay(rec.source),
                             symbol: "wand.and.stars", tint: NexColor.dark(.text))
                 NexMenuRow(title: rec.inUse ? "Recommended Settings in Use" : "Use Recommended Settings", symbol: "checkmark.seal",
                            accessory: .check(rec.inUse), enabled: !rec.inUse) {
@@ -249,7 +252,7 @@ struct NexBCDPCSetupView: View {
         if let target, let backend = NexBCDGamePage.backend {
             if let tuning = details.tuning {
                 NexMenuSection("AutoTune") {
-                    NexMenuToggleRow(title: "AutoTune", detail: tuning.status ?? "Tries settings at each start until the game runs well.",
+                    NexMenuToggleRow(title: "AutoTune", detail: tuning.status.map(NexBCDWords.nexplay) ?? "Tries settings at each start until the game runs well.",
                                      symbol: "dial.medium", isOn: tuning.on) { on in
                         backend.setTuning(on, for: target)
                         reload()
@@ -268,7 +271,7 @@ struct NexBCDPCSetupView: View {
                         }
                     }
                     ForEach(Array(tuning.history.prefix(4).enumerated()), id: \.offset) { _, step in
-                        NexMenuNote(text: step.title + " · " + step.detail)
+                        NexMenuNote(text: NexBCDWords.nexplay(step.title + " · " + step.detail))
                     }
                 }
             } else if !AutoTune.preferred {
@@ -314,7 +317,7 @@ struct NexBCDPCSetupView: View {
     /// A section: its settings in runs under their headings.
     @ViewBuilder private func groupPage(_ group: BCDGameSettingGroup) -> some View {
         if let note = group.note {
-            NexMenuNote(text: note, symbol: "exclamationmark.triangle.fill", tint: NexColor.dark(.warning))
+            NexMenuNote(text: NexBCDWords.nexplay(note), symbol: "exclamationmark.triangle.fill", tint: NexColor.dark(.warning))
         }
         ForEach(runs(group.settings), id: \.first) { run in
             NexMenuSection(run.heading) {
@@ -346,18 +349,19 @@ struct NexBCDPCSetupView: View {
     }
 
     @ViewBuilder private func row(_ setting: BCDGameSetting) -> some View {
-        let detail = setting.locked ?? setting.note
+        let detail = (setting.locked ?? setting.note).map(NexBCDWords.nexplay)
+        let title = NexBCDWords.nexplay(setting.title)
         switch setting.kind {
         case .choice:
-            NexMenuRow(title: setting.title, detail: detail, accessory: .value(setting.summary)) {
+            NexMenuRow(title: title, detail: detail, accessory: .value(NexBCDWords.nexplay(setting.summary))) {
                 path.append(.setting(setting.id))
             }
         case .toggle:
-            NexMenuToggleRow(title: setting.title, detail: detail, isOn: setting.isOn, enabled: setting.locked == nil) { on in
+            NexMenuToggleRow(title: title, detail: detail, isOn: setting.isOn, enabled: setting.locked == nil) { on in
                 set(setting, on ? "1" : "0")
             }
         case .text:
-            NexMenuRow(title: setting.title, detail: detail, accessory: .value(setting.summary)) {
+            NexMenuRow(title: title, detail: detail, accessory: .value(NexBCDWords.nexplay(setting.summary))) {
                 draft = setting.value
                 path.append(.setting(setting.id))
             }
@@ -365,25 +369,25 @@ struct NexBCDPCSetupView: View {
             NexMenuCustomRow {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(setting.title).font(NexType.label)
+                        Text(title).font(NexType.label)
                         Spacer(minLength: 8)
-                        Text(setting.value).font(NexType.caption).foregroundStyle(NexColor.dark(.textSoft))
+                        Text(NexBCDWords.nexplay(setting.value)).font(NexType.caption).foregroundStyle(NexColor.dark(.textSoft))
                             .multilineTextAlignment(.trailing)
                     }
                     if let note = setting.note {
-                        Text(note).font(NexType.caption).foregroundStyle(NexColor.dark(.textSoft))
+                        Text(NexBCDWords.nexplay(note)).font(NexType.caption).foregroundStyle(NexColor.dark(.textSoft))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
         case .action:
-            NexMenuRow(title: setting.title, detail: detail, destructive: setting.destructive, enabled: setting.locked == nil) {
+            NexMenuRow(title: title, detail: detail, destructive: setting.destructive, enabled: setting.locked == nil) {
                 set(setting, "run")
             }
         case .opens(let screen):
             if case .section(let id) = screen {
-                NexMenuRow(title: setting.title, detail: detail,
-                           accessory: setting.summary.isEmpty ? .chevron : .value(setting.summary)) {
+                NexMenuRow(title: title, detail: detail,
+                           accessory: setting.summary.isEmpty ? .chevron : .value(NexBCDWords.nexplay(setting.summary))) {
                     path.append(.group(id))
                 }
             }
@@ -393,14 +397,14 @@ struct NexBCDPCSetupView: View {
     /// A setting's own page: its choices, or its text with quick picks.
     @ViewBuilder private func settingPage(_ setting: BCDGameSetting) -> some View {
         if let note = setting.locked ?? setting.note {
-            NexMenuNote(text: note, tint: setting.locked != nil ? NexColor.dark(.warning) : NexColor.dark(.textSoft))
+            NexMenuNote(text: NexBCDWords.nexplay(note), tint: setting.locked != nil ? NexColor.dark(.warning) : NexColor.dark(.textSoft))
         }
         switch setting.kind {
         case .choice(let list):
             ForEach(choiceRuns(list), id: \.first) { run in
                 NexMenuSection(run.heading) {
                     ForEach(run.choices) { choice in
-                        NexMenuRow(title: choice.label, accessory: .check(setting.value == choice.value),
+                        NexMenuRow(title: NexBCDWords.nexplay(choice.label), accessory: .check(setting.value == choice.value),
                                    enabled: setting.locked == nil) {
                             set(setting, choice.value)
                         }
