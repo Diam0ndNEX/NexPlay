@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "12.5.0",
-      "versionDate": "2026-12-24T03:04:49Z",
-      "versionDescription": "12.5.0: TRANSLATION REBUILT (owner: \"fix translation, it never worked\").** On the owner's iPad Apple's translation itself worked at once (\"Hello, world…\", \"Attack\", \"Item\"), the use of it didn't: a line was drawn in Japanese and translated afterwards, so a story never showed English; nothing was translated ahead unless a button in Game Panel › Tools was found; open menus weren't redrawn; a line with colours or names was cut into bits and translated bit by bit; a batch with only kanji was taken for Chinese, one stray kana made a Chinese game Japanese; a text that failed once was never tried…",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-459-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 564272076,
+      "version": "12.5.1",
+      "versionDate": "2026-12-24T04:38:08Z",
+      "versionDescription": "12.5.1: THE LAST SOVEREIGN (owner: \"it said I had to export it\").** RPG Maker's \"Compress Game Data\" makes one .exe with a cabinet inside. iOS's libarchive can't read it, so NexPlay imported the packer as a Windows game, and after unpacking there and choosing Game.exe the game still ran on Windows.\n- Packed .exe files are unpacked at import (NexPlay/Cabinet, libmspack as in Empo); an unfinished download says so.\n- A PC game that holds an unpacked RPG Maker XP/VX/VX Ace/2000/2003 game changes to its own engine by itself (RPGMakerInside); Runs On still offers Windows.\n- The RTP note at import…",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-465-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 562698723,
       "versions": [
+        {
+          "version": "12.5.1",
+          "buildVersion": "305",
+          "date": "2026-12-24T04:38:08Z",
+          "localizedDescription": "12.5.1: THE LAST SOVEREIGN (owner: \"it said I had to export it\").** RPG Maker's \"Compress Game Data\" makes one .exe with a cabinet inside. iOS's libarchive can't read it, so NexPlay imported the packer as a Windows game, and after unpacking there and choosing Game.exe the game still ran on Windows.\n- Packed .exe files are unpacked at import (NexPlay/Cabinet, libmspack as in Empo); an unfinished download says so.\n- A PC game that holds an unpacked RPG Maker XP/VX/VX Ace/2000/2003 game changes to its own engine by itself (RPGMakerInside); Runs On still offers Windows.\n- The RTP note at import…",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-465-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 562698723,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "12.5.0",
           "buildVersion": "304",
@@ -146,15 +155,6 @@
           "localizedDescription": "11.2.1: first run of Test Link on the owner's iPad (11.2.0): pairing, status, games, logs and keys work (Cave Story started from the link, JIT on by itself in 2 s, new game played with z). The picture of Windows games was black with only the touch controls: drawHierarchy of the see-through controls window painted over the game. Windows over the game are drawn by their layers now, with the system's own screen picture as fallback; ?way= picks one way to compare. Status lists the windows and jitTestPassed (jit is false once the helper has left, although the engine keeps its JIT memory). Log…",
           "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-399-mkxp/NexPlay-mkxp-unsigned.ipa",
           "size": 521931875,
-          "minOSVersion": "18.0"
-        },
-        {
-          "version": "11.2.0",
-          "buildVersion": "282",
-          "date": "2026-12-23T11:32:51Z",
-          "localizedDescription": "11.2.0: Test Link (owner: \"can you make something that lets you do everything by yourself\"): Settings › Diagnostics › Test Link opens a page on port 8300 in the home network. From there a browser the owner allowed on the device sees NexPlay's screen, starts and quits games, presses keys in every engine, reads all logs, adds a game from a link, turns on JIT and sets Run Options environment lines. Off by default; key per browser (only its hash is kept), local addresses only, not over mobile data, no deleting, no settings, no hidden games. TestLink.swift, Core/LinkRequest.swift (tested).",
-          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-398-mkxp/NexPlay-mkxp-unsigned.ipa",
-          "size": 521923630,
           "minOSVersion": "18.0"
         }
       ],
