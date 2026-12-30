@@ -2,10 +2,16 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**12.5.3: BEVY AND OTHER RUST GAMES (wgpu) ON THE WINDOWS ENGINE (owner's Nex Kerbal Space Program, Bevy 0.20, closed after 2 s with exit code 101).** Panic in the engine log: `RequestDeviceError { inner: Core(Device(Lost)) }`, before it `FAILED CreateFence flags -> 0x80004001 (1, 0)`.
+- `WgpuOnWindows` (WindowsGames.swift) sets for every wgpu program: `d3d12-fence-flags = 1`, the DirectX Shader Compiler (`MADEIRA_OPTIN_DLLS = dxcompiler`) and `WGPU_DX12_COMPILER = auto` (Bevy looks for the compiler only in the game's folder). BCD's auto-tune has the fence line too, but waits for the words "Parent device is lost", which Bevy doesn't print.
+- A program started out of a Rust project's target folder gets `BEVY_ASSET_ROOT` = the folder that holds `assets` (`WindowsPE.cargoAssetFolder`, tested).
+- Engine error cards no longer say BCD. JIT with 12.5.2 on iOS 27.3.1 is confirmed by the owner's log.
+- Not confirmed on the iPhone yet: how far the game gets after the graphics device is made.
+
 **12.5.2: JIT AFTER AN iOS UPDATE (owner: "I can't enable jit on iPhone").** iOS 27.3.1 on the iPhone; the last JIT that worked was on 27.0.1. The pairing file and NexPlay's connection were fine: "failed to install DDI cryptex: ConnectionReset". An iOS update removes Apple's Developer Disk Image, and installing it (20 MB) is JIT's only large upload.
 - StikJIT 2.0.1 brings idevice with jktcp 0.1.7, which can cut a packet off in the middle of a large upload. Shown with `tools/tests/jktcp_upload`: 17 of 40 uploads broke with 0.1.7, 0 of 40 with 0.1.8. NexPlay now builds StikJIT with idevice's fixes (8192-byte packets and the right persistence value for the image too).
 - The helper tries up to three times. NexPlay waits 5 minutes instead of 90 s and says that it installs the image; a failure there no longer blames the pairing file.
-- Not confirmed on the iPhone yet.
+- Confirmed on the iPhone (2026-12-30).
 
 **12.5.1: THE LAST SOVEREIGN (owner: "it said I had to export it").** RPG Maker's "Compress Game Data" makes one .exe with a cabinet inside. iOS's libarchive can't read it, so NexPlay imported the packer as a Windows game, and after unpacking there and choosing Game.exe the game still ran on Windows.
 - Packed .exe files are unpacked at import (`NexPlay/Cabinet`, libmspack as in Empo); an unfinished download says so.

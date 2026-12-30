@@ -412,6 +412,7 @@ final class WindowsLaunchController: UIViewController {
         if installer == nil {
             DotNetOnWindows.prepare(game: game, program: program, windowsPath: paths.windows)
             NWJSOnWindows.prepare(game: game, program: program, windowsPath: paths.windows)
+            WgpuOnWindows.prepare(game: game, program: program, windowsPath: paths.windows)
             if game.isGodotDesktop {
                 arguments = GodotOnWindows.prepare(game: game, windowsPath: paths.windows, arguments: arguments)
             } else {
@@ -493,7 +494,7 @@ final class WindowsLaunchController: UIViewController {
             #endif
             finish()
         case .failed(let message):
-            fail(message, retry: true)
+            fail(NexBCDWords.nexplay(message), retry: true)
         case .needsRestart(let message):
             failNeedsRestart(message)
         case .menu(let open):
@@ -1001,6 +1002,34 @@ enum NWJSOnWindows {
             added.append(line.name)
         }
         if !added.isEmpty { AppLog.log("windows: \(game.name): NW.js game, set \(added.joined(separator: ", "))") }
+    }
+}
+
+/// 12.5.3: Rust games that draw with wgpu, such as those made with Bevy, on the engine's Direct3D 12. Without these lines they
+/// stop within two seconds (exit code 101, "RequestDeviceError ... Lost"). Lines the owner set win.
+enum WgpuOnWindows {
+    static func prepare(game: Game, program: String, windowsPath: String) {
+        let root = Paths.folder(for: game)
+        guard WindowsPE.usesWgpu(program: program, in: root) else { return }
+        var lines: [(key: String, value: String)] = [
+            // wgpu asks for a fence that could be shared with other programs. It never shares it, but the engine refuses such
+            // a fence unless told otherwise, and wgpu then gives up the graphics device.
+            ("d3d12-fence-flags", "1"),
+            // Wine's old shader compiler can't compile wgpu's shaders; the engine brings Microsoft's newer one along...
+            ("env.MADEIRA_OPTIN_DLLS", "dxcompiler"),
+            // ...which Bevy only uses by itself when the file lies in the game's folder.
+            ("env.WGPU_DX12_COMPILER", "auto"),
+        ]
+        if let folder = WindowsPE.cargoAssetFolder(program: program, in: root) {
+            lines.append(("env.BEVY_ASSET_ROOT", WindowsLibraryLink.paths(for: game, program: folder).windows))
+        }
+        let profile = GameProfile(windowsPath: windowsPath)
+        var added: [String] = []
+        for line in lines where profile.get(line.key) == nil {
+            profile.set(line.key, line.value)
+            added.append("\(line.key) = \(line.value)")
+        }
+        AppLog.log("windows: \(game.name): wgpu game (Rust)\(added.isEmpty ? "" : ", set " + added.joined(separator: "; "))")
     }
 }
 

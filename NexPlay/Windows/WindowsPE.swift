@@ -150,7 +150,9 @@ enum WindowsPE {
         if ["GDI", "Unknown", "SDL"].contains(chosen) {
             // 12.1.0: .NET games load their graphics while they run.
             dotNet = dotNet || isDotNet(main, names: names, exe: exe)
-            if openGLReason(program: program, in: root) != nil {
+            if usesWgpu(program: program, in: root) {
+                chosen = "Direct3D 12"
+            } else if openGLReason(program: program, in: root) != nil {
                 chosen = "OpenGL"
             } else if dotNet, !names.isDisjoint(with: ["fna3d.dll", "sharpdx.direct3d11.dll", "vortice.direct3d11.dll"]) {
                 chosen = "Direct3D 11"
@@ -319,6 +321,52 @@ enum WindowsPE {
             if words.contains("SDL_GL_CreateContext") && !words.contains("SDL_CreateRenderer") { return "SDL with OpenGL" }
         }
         return nil
+    }
+
+    /// 12.5.3: a Rust game that draws with wgpu (Bevy and others). It loads Direct3D 12 while it runs, so the import table
+    /// doesn't show it; the name of wgpu's Direct3D part is in every such program.
+    static func usesWgpu(program: String, in root: URL) -> Bool {
+        let exe = root.appendingPathComponent(program)
+        guard let main = read(exe), main.bits == 64 else { return false }
+        // Rust's standard library links one of these; other programs aren't read through.
+        let rust: Set<String> = ["bcryptprimitives.dll", "bcrypt.dll", "api-ms-win-core-synch-l1-2-0.dll"]
+        guard !rust.isDisjoint(with: main.imports) else { return false }
+        let size = (try? exe.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        // Programs built for testing are large.
+        guard size > 0, size < 800 << 20, let data = try? Data(contentsOf: exe, options: .alwaysMapped) else { return false }
+        return data.range(of: Data("wgpu_hal".utf8)) != nil
+    }
+
+    /// 12.5.3: a program started out of a Rust project (.../target/debug/game.exe) looks for its assets folder beside itself,
+    /// but there it is in the project; only `cargo run` tells it so. The folder that holds "assets", relative to `root`, or nil.
+    static func cargoAssetFolder(program: String, in root: URL) -> String? {
+        let parts = program.split(separator: "/").map(String.init)
+        guard let target = parts.lastIndex(of: "target"), target < parts.count - 2 else { return nil }
+        func isFolder(_ path: [String]) -> Bool {
+            var folder: ObjCBool = false
+            let url = path.reduce(root) { $0.appendingPathComponent($1) }
+            return FileManager.default.fileExists(atPath: url.path, isDirectory: &folder) && folder.boolValue
+        }
+        func folders(_ path: [String]) -> [String] {
+            let url = path.reduce(root) { $0.appendingPathComponent($1) }
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
+            return names.filter { $0 != "target" && !$0.hasPrefix(".") && isFolder(path + [$0]) }.sorted()
+        }
+        if isFolder(Array(parts.dropLast()) + ["assets"]) { return nil }
+        let project = Array(parts[..<target])
+        if isFolder(project + ["assets"]) { return project.joined(separator: "/") }
+        // A workspace: the game is one of its crates (game/assets or crates/game/assets).
+        var found: [[String]] = []
+        for first in folders(project) {
+            if isFolder(project + [first, "assets"]) { found.append(project + [first]) }
+            for second in folders(project + [first]) where isFolder(project + [first, second, "assets"]) {
+                found.append(project + [first, second])
+            }
+        }
+        func plain(_ name: String) -> String { name.lowercased().replacingOccurrences(of: "-", with: "_") }
+        let name = plain(String((parts.last ?? "").dropLast(4)))
+        let own = found.first { plain($0.last ?? "") == name } ?? (found.count == 1 ? found.first : nil)
+        return own?.joined(separator: "/")
     }
 
     private static func isLibrary(_ dll: String) -> Bool {

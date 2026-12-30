@@ -213,6 +213,25 @@ check(net(["fna.dll", "fna3d.dll", "sdl2.dll"], ["glBindVertexArray"]) == nil &&
 func tfm(_ text: String) -> Int? { WindowsPE.dotNetVersion(in: Data(text.utf8)) }
 check(tfm("{ \"tfm\": \"net6.0\",") == 6 && tfm("\"tfm\":\"net10.0\"") == 10 && tfm("\"tfm\": \"netcoreapp3.1\"") == 3 && tfm("{}") == nil && tfm("\"tfm\"") == nil, ".NET versions")
 
+// 12.5.3: assets of a Rust project whose program is started out of its target folder.
+do {
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent("nex-cargo-\(UUID().uuidString)")
+    func make(_ path: String) { try? fm.createDirectory(at: base.appendingPathComponent(path), withIntermediateDirectories: true) }
+    func assets(_ program: String) -> String? { WindowsPE.cargoAssetFolder(program: program, in: base) }
+    make("One Game/assets"); make("One Game/target/debug/build/x/out")
+    check(assets("One Game/target/debug/one.exe") == "One Game" && assets("One Game/target/debug/build/x/out/one.exe") == "One Game", "assets in the project")
+    make("ws/crates/my-game/assets"); make("ws/crates/tool/assets"); make("ws/target/release/assets-old")
+    check(assets("ws/target/release/my_game.exe") == "ws/crates/my-game" && assets("ws/target/release/other.exe") == nil, "assets in a crate")
+    make("solo/game/assets"); make("solo/target/debug")
+    check(assets("solo/target/debug/other.exe") == "solo/game", "the only assets folder")
+    make("done/assets"); make("done/target/release/assets")
+    check(assets("done/target/release/g.exe") == nil && assets("done/g.exe") == nil && assets("target/g.exe") == nil, "assets beside the program")
+    make("assets")
+    check(assets("target/debug/g.exe") == "", "project at the top")
+    try? fm.removeItem(at: base)
+}
+
 // 12.1.0: names of games from their files.
 for (file, name) in [("Marble-windows-v1.6.1", "Marble"), ("ChopChop_0.6_Win64", "ChopChop"), ("Spider-Quest-x86_64", "Spider-Quest"),
                      ("Portal 2", "Portal 2"), ("Cyber 2077", "Cyber 2077"), ("love-11.5-win32", "love"), ("windows", "windows"),
