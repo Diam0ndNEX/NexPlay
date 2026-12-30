@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "12.5.2",
-      "versionDate": "2026-12-30T18:18:49Z",
-      "versionDescription": "12.5.2: JIT AFTER AN iOS UPDATE (owner: \"I can't enable jit on iPhone\").** iOS 27.3.1 on the iPhone; the last JIT that worked was on 27.0.1. The pairing file and NexPlay's connection were fine: \"failed to install DDI cryptex: ConnectionReset\". An iOS update removes Apple's Developer Disk Image, and installing it (20 MB) is JIT's only large upload.\n- StikJIT 2.0.1 brings idevice with jktcp 0.1.7, which can cut a packet off in the middle of a large upload. Shown with tools/tests/jktcp_upload: 17 of 40 uploads broke with 0.1.7, 0 of 40 with 0.1.8. NexPlay now builds StikJIT with idevice's fixes…",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-469-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 562696678,
+      "version": "12.5.3",
+      "versionDate": "2026-12-30T18:51:57Z",
+      "versionDescription": "12.5.3: BEVY AND OTHER RUST GAMES (wgpu) ON THE WINDOWS ENGINE (owner's Nex Kerbal Space Program, Bevy 0.20, closed after 2 s with exit code 101).** Panic in the engine log: RequestDeviceError { inner: Core(Device(Lost)) }, before it FAILED CreateFence flags -> 0x80004001 (1, 0).\n- WgpuOnWindows (WindowsGames.swift) sets for every wgpu program: d3d12-fence-flags = 1, the DirectX Shader Compiler (MADEIRA_OPTIN_DLLS = dxcompiler) and WGPU_DX12_COMPILER = auto (Bevy looks for the compiler only in the game's folder). BCD's auto-tune has the fence line too, but waits for the words \"Parent device…",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-470-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 562701064,
       "versions": [
+        {
+          "version": "12.5.3",
+          "buildVersion": "307",
+          "date": "2026-12-30T18:51:57Z",
+          "localizedDescription": "12.5.3: BEVY AND OTHER RUST GAMES (wgpu) ON THE WINDOWS ENGINE (owner's Nex Kerbal Space Program, Bevy 0.20, closed after 2 s with exit code 101).** Panic in the engine log: RequestDeviceError { inner: Core(Device(Lost)) }, before it FAILED CreateFence flags -> 0x80004001 (1, 0).\n- WgpuOnWindows (WindowsGames.swift) sets for every wgpu program: d3d12-fence-flags = 1, the DirectX Shader Compiler (MADEIRA_OPTIN_DLLS = dxcompiler) and WGPU_DX12_COMPILER = auto (Bevy looks for the compiler only in the game's folder). BCD's auto-tune has the fence line too, but waits for the words \"Parent device…",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-470-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 562701064,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "12.5.2",
           "buildVersion": "306",
@@ -146,15 +155,6 @@
           "localizedDescription": "12.0.1: OpenGL games start by themselves. 12.0.0 on the owner's iPad (Test Link): Wine 12 upgraded the drive and Cave Story ran within 10 s; Otto Matic 4.0.1 (3D, SDL2 + opengl32, 64-bit) stopped with \"Couldn't create SDL window\" because the engine's OpenGL driver is off per game. With it: title, level 1 and controls at 60 presents/s (1160x800). WindowsOpenGL (WindowsGames.swift) turns gl-backend = zink on when WindowsPE.openGLReason says so (opengl32/glfw/glew/freeglut without Direct3D, SDL2/3 with SDL_GL_CreateContext, LÖVE; not Unity/Unreal/GameMaker), with the crash guard Godot games…",
           "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-409-mkxp/NexPlay-mkxp-unsigned.ipa",
           "size": 563967027,
-          "minOSVersion": "18.0"
-        },
-        {
-          "version": "12.0.0",
-          "buildVersion": "290",
-          "date": "2026-12-23T13:07:50Z",
-          "localizedDescription": "12.0.0: Windows games on Wine 12 (owner: BCD is gone, make the engine our own and better). Engine and app side moved from BCD 0.1.721 to 0.1.1023, the last version found (Wine 11.4 → 12.0-rc2, FEX 2612.1, many DXMT/D3D12 fixes), built from NexPlay's own copy of the source (branch engine-source/v0.1.1023). BCD's prefix upgrade keeps games, saves and registry and puts a copy of the registry in Documents/wine/.bcd-wine11-backup first. Nothing is sent to BCD's log server any more. JIT WITHOUT LocalDevVPN: NexPlayTunnel (packet tunnel extension, written for NexPlay) claims 10.7.0.1 and turns its…",
-          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-407-mkxp/NexPlay-mkxp-unsigned.ipa",
-          "size": 563961657,
           "minOSVersion": "18.0"
         }
       ],
