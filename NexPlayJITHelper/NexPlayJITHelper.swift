@@ -12,6 +12,21 @@ private enum HelperWork {
     /// One request at a time: StikJIT's calls are blocking and must not overlap.
     static let queue = DispatchQueue(label: "com.nexplay.jit-helper")
 
+    /// 12.5.2: up to three tries. Installing the Developer Disk Image makes iOS drop its open connections, sometimes
+    /// before it answers; a new try looks first whether the image is there. A device that can't be reached isn't retried.
+    private static func prepare(_ pairingFile: URL, _ paths: DDIPaths) -> StikJIT.JITReadiness {
+        var attempt = 1
+        while true {
+            let readiness = StikJIT.prepareDevice(
+                pairingFile: pairingFile, paths: paths,
+                progress: { NSLog("[NexPlayJIT] prepare: %@", String(describing: $0)) })
+            guard case .preparationFailed(let reason) = readiness, attempt < 3 else { return readiness }
+            NSLog("[NexPlayJIT] prepare: try %d failed: %@", attempt, reason)
+            attempt += 1
+            Thread.sleep(forTimeInterval: 2)
+        }
+    }
+
     static func handle(_ request: NexJITRequest) -> NexJITRequest.Response {
         let manager = FileManager.default
         let root = manager.urls(for: .libraryDirectory, in: .userDomainMask)[0]
@@ -37,9 +52,7 @@ private enum HelperWork {
 
             switch request.operation {
             case .prepare:
-                let readiness = StikJIT.prepareDevice(
-                    pairingFile: pairingURL, paths: paths,
-                    progress: { NSLog("[NexPlayJIT] prepare: %@", String(describing: $0)) })
+                let readiness = prepare(pairingURL, paths)
                 switch readiness {
                 case .ready(let security):
                     return .init(success: true,
@@ -57,6 +70,13 @@ private enum HelperWork {
                       let scriptBase64 = request.scriptBase64, !scriptBase64.isEmpty else {
                     throw NSError(domain: "NexPlayJITHelper", code: 2,
                                   userInfo: [NSLocalizedDescriptionKey: "The request has no process or JIT script."])
+                }
+                // Prepared here first, with retries; enableJIT then finds the image installed.
+                switch prepare(pairingURL, paths) {
+                case .unreachable(let reason), .preparationFailed(let reason):
+                    return .init(success: false, message: reason, txmPresent: StikJIT.isTXMPresent)
+                default:
+                    break
                 }
                 try StikJIT.enableJIT(
                     targetPID: targetPID,

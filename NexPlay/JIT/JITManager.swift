@@ -305,7 +305,10 @@ final class JITManager: ObservableObject {
             Task { @MainActor in
                 guard let self, self.attemptOpen, self.attempt == current else { return }
                 self.status = "The helper is attaching to NexPlay…"
-                self.waitForDebuggerThenTest(timeout: 90, attemptID: current)
+                // 12.5.2: was 90 s. After an iOS update the helper first downloads and installs the disk image; when it
+                // fails it says so itself, so this limit only matters if it never answers.
+                self.waitForDebuggerThenTest(timeout: 300, attemptID: current)
+                self.explainLongWait(current)
             }
         }, completion: { [weak self] result in
             Task { @MainActor in
@@ -324,6 +327,14 @@ final class JITManager: ObservableObject {
                 }
             }
         })
+    }
+
+    private func explainLongWait(_ current: Int) {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard self.attemptOpen, self.attempt == current, !DeviceInfo.isTraced else { return }
+            self.status = "Installing Apple's Developer Disk Image. This is needed after an iOS update and can take a few minutes. Keep NexPlay open and the screen unlocked."
+        }
     }
 
     /// Fallback: StikDebug attaches with NexPlay's script (bundle ID, PID and the script in the link).
@@ -491,6 +502,10 @@ final class JITManager: ObservableObject {
     /// A connection problem gets a plain explanation (the helper's own text is in the log).
     private func explain(_ message: String) -> String {
         let text = message.lowercased()
+        // 12.5.2: the pairing file was accepted when it gets as far as the disk image.
+        if ["ddi", "disk image", "cryptex"].contains(where: { text.contains($0) }) {
+            return "The connection works, but Apple's Developer Disk Image couldn't be installed. Your pairing file is fine. Restart this device, keep it unlocked and try again. (\(message))"
+        }
         let reset = ["connectionreset", "connection reset", "device refused connection"]
         let vpn = ["connectionrefused", "connection refused", "timedout", "timed out", "networkunreachable",
                    "network unreachable", "hostunreachable", "host unreachable", "no route"]

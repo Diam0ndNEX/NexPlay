@@ -1,16 +1,18 @@
 #!/bin/bash
 # 6.3.0: puts StikJIT.xcframework into vendor/StikJIT for NexPlay's JIT helper extension.
 # StikJIT, https://github.com/StikDebug/StikJIT (MPL-2.0), bundles idevice by Jackson Coxson (MIT).
-# The release in tools/jit/stikjit.version is used when this Xcode can read its Swift interface;
-# otherwise the same tag is built from source with this Xcode. CI only: vendor/ is never committed.
+# 12.5.2: always built from source: StikJIT at the tag in tools/jit/stikjit.version, with idevice at the commit in
+# tools/jit/idevice.commit + tools/jit/idevice-nexplay.patch. CI only (cached): vendor/ is never committed.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(tr -d ' \n\r' < "$ROOT/tools/jit/stikjit.version")"
+IDEVICE_COMMIT="$(tr -d ' \n\r' < "$ROOT/tools/jit/idevice.commit")"
+PATCH="$(shasum -a 256 "$ROOT/tools/jit/idevice-nexplay.patch" | cut -c1-12)"
 DEST="$ROOT/vendor/StikJIT"
 # 8.7.7: read the whole output first; `xcodebuild -version | head -1` crashes xcodebuild 26.6 with a broken pipe.
 XCODE_VERSION_TEXT="$(xcodebuild -version)"
-STAMP="$VERSION / interface 2 / ${XCODE_VERSION_TEXT%%$'\n'*}"
+STAMP="$VERSION / idevice ${IDEVICE_COMMIT:0:7} $PATCH / interface 2 / ${XCODE_VERSION_TEXT%%$'\n'*}"
 # 7.13.2: the workflow caches vendor/StikJIT; reuse it when it was made for this version and this Xcode.
 if [ -d "$DEST/StikJIT.xcframework" ] && [ "$(cat "$DEST/.stamp" 2>/dev/null)" = "$STAMP" ]; then
   echo "StikJIT $STAMP from the cache"
@@ -19,13 +21,6 @@ fi
 rm -rf "$DEST"
 mkdir -p "$DEST"
 echo "StikJIT $STAMP"
-
-if curl -fsSL -o "$DEST/StikJIT.xcframework.zip" \
-    "https://github.com/StikDebug/StikJIT/releases/download/$VERSION/StikJIT.xcframework.zip"; then
-  (cd "$DEST" && unzip -q StikJIT.xcframework.zip && rm -f StikJIT.xcframework.zip)
-else
-  echo "::warning::Couldn't download the StikJIT $VERSION release."
-fi
 
 FW="$DEST/StikJIT.xcframework/ios-arm64/StikJIT.framework"
 
@@ -51,26 +46,32 @@ readable() {
   return $ok
 }
 
-OK=0
-if [ -d "$FW" ]; then
-  # The release as it is, else with plain names.
-  if readable; then OK=1; else unqualify; if readable; then OK=1; fi; fi
-fi
+# 12.5.2: idevice with its upload fix. The library inside StikJIT 2.0.1 (jktcp 0.1.7) can cut a packet off in the middle
+# of a large upload; the device then resets the connection, and the Developer Disk Image (20 MB) never gets installed.
+IDEVICE="$DEST/idevice"
+rm -rf "$IDEVICE" "$DEST/src"
+git init -q "$IDEVICE"
+git -C "$IDEVICE" fetch -q --depth 1 https://github.com/jkcoxson/idevice.git "$IDEVICE_COMMIT"
+git -C "$IDEVICE" checkout -q FETCH_HEAD
+git -C "$IDEVICE" apply "$ROOT/tools/jit/idevice-nexplay.patch"
+command -v cargo >/dev/null || export PATH="$HOME/.cargo/bin:$PATH"
+(cd "$IDEVICE" && rustup target add aarch64-apple-ios && \
+  IPHONEOS_DEPLOYMENT_TARGET=17.4 cargo build --locked --release -p idevice-ffi --lib --target aarch64-apple-ios)
+LIB="$IDEVICE/target/aarch64-apple-ios/release/libidevice_ffi.a"
+test -s "$LIB"
 
-if [ "$OK" != "1" ]; then
-  echo "::warning::The StikJIT release doesn't fit this Xcode; building StikJIT $VERSION from source."
-  rm -rf "$DEST/StikJIT.xcframework" "$DEST/src"
-  git clone --depth 1 --branch "$VERSION" https://github.com/StikDebug/StikJIT.git "$DEST/src"
-  (cd "$DEST/src" && xcodegen generate && xcodebuild archive -project StikJIT.xcodeproj -scheme StikJIT \
-    -destination 'generic/platform=iOS' -archivePath build/StikJIT-iOS \
-    SKIP_INSTALL=NO BUILD_LIBRARY_FOR_DISTRIBUTION=YES CODE_SIGNING_ALLOWED=NO)
-  xcodebuild -create-xcframework \
-    -framework "$DEST/src/build/StikJIT-iOS.xcarchive/Products/Library/Frameworks/StikJIT.framework" \
-    -output "$DEST/StikJIT.xcframework"
-  rm -rf "$DEST/src"
-  readable || unqualify
-  readable || echo "::warning::This Xcode can't read the interface of the StikJIT it built itself."
-fi
+git clone -q --depth 1 --branch "$VERSION" https://github.com/StikDebug/StikJIT.git "$DEST/src"
+cp "$LIB" "$DEST/src/idevice/libidevice_ffi.a"
+cp "$IDEVICE/ffi/idevice.h" "$DEST/src/idevice/idevice.h"
+(cd "$DEST/src" && xcodegen generate && xcodebuild archive -quiet -project StikJIT.xcodeproj -scheme StikJIT \
+  -destination 'generic/platform=iOS' -archivePath build/StikJIT-iOS \
+  SKIP_INSTALL=NO BUILD_LIBRARY_FOR_DISTRIBUTION=YES CODE_SIGNING_ALLOWED=NO)
+xcodebuild -create-xcframework \
+  -framework "$DEST/src/build/StikJIT-iOS.xcarchive/Products/Library/Frameworks/StikJIT.framework" \
+  -output "$DEST/StikJIT.xcframework"
+rm -rf "$DEST/src" "$IDEVICE"
+readable || unqualify
+readable || echo "::warning::This Xcode can't read the interface of the StikJIT it built itself."
 
 if [ ! -d "$DEST/StikJIT.xcframework" ]; then
   echo "::error::No StikJIT.xcframework: built-in JIT can't be built."

@@ -58,7 +58,7 @@ final class DeviceTestModel: ObservableObject {
             jit.enable { ok in once.answer(ok) }
             // enable() answers within its own limits (90 s for the debugger); this only guards against silence.
             Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 200_000_000_000)
+                try? await Task.sleep(nanoseconds: 320_000_000_000)
                 once.answer(false)
             }
         }

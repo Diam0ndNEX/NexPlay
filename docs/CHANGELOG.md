@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**12.5.2: JIT AFTER AN iOS UPDATE (owner: "I can't enable jit on iPhone").** iOS 27.3.1 on the iPhone; the last JIT that worked was on 27.0.1. The pairing file and NexPlay's connection were fine: "failed to install DDI cryptex: ConnectionReset". An iOS update removes Apple's Developer Disk Image, and installing it (20 MB) is JIT's only large upload.
+- StikJIT 2.0.1 brings idevice with jktcp 0.1.7, which can cut a packet off in the middle of a large upload. Shown with `tools/tests/jktcp_upload`: 17 of 40 uploads broke with 0.1.7, 0 of 40 with 0.1.8. NexPlay now builds StikJIT with idevice's fixes (8192-byte packets and the right persistence value for the image too).
+- The helper tries up to three times. NexPlay waits 5 minutes instead of 90 s and says that it installs the image; a failure there no longer blames the pairing file.
+- Not confirmed on the iPhone yet.
+
 **12.5.1: THE LAST SOVEREIGN (owner: "it said I had to export it").** RPG Maker's "Compress Game Data" makes one .exe with a cabinet inside. iOS's libarchive can't read it, so NexPlay imported the packer as a Windows game, and after unpacking there and choosing Game.exe the game still ran on Windows.
 - Packed .exe files are unpacked at import (`NexPlay/Cabinet`, libmspack as in Empo); an unfinished download says so.
 - A PC game that holds an unpacked RPG Maker XP/VX/VX Ace/2000/2003 game changes to its own engine by itself (`RPGMakerInside`); Runs On still offers Windows.
