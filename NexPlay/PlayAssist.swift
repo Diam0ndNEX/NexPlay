@@ -763,6 +763,39 @@ final class PlayAssistFeature: PlayerFeature {
         resumeAsked()
     }
 
+    // MARK: Graphics taken away (12.5.4)
+
+    private var askingAboutGraphics = false
+
+    /// iOS took the game's WebGL context and gave it back. MV/MZ can stay black after that while the game goes on, so
+    /// NexPlay keeps where the player is (an auto state) and offers to restart the game there.
+    func graphicsRestored() {
+        guard context.game().engine.isRPGMaker, !askingAboutGraphics else { return }
+        askingAboutGraphics = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let gameID = self.context.game().id
+            var stateID: UUID?
+            if await self.capture(kind: .auto) == nil {
+                stateID = SaveStateStore.list(for: gameID).first(where: { $0.kind == .auto })?.id
+            }
+            let message = stateID != nil
+                ? "If the picture is black, restart it. NexPlay puts you back where you are now."
+                : "If the picture is black, restart it. Where you are now couldn't be kept (battle or message), so save in the game first if you can."
+            let alert = UIAlertController(title: "iOS reset the graphics", message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Restart Picture", style: .default) { [weak self] _ in
+                guard let self else { return }
+                self.askingAboutGraphics = false
+                if let stateID { StateResume.ask(stateID, for: gameID) }
+                self.context.reload()
+            })
+            alert.addAction(UIAlertAction(title: "Picture Is Fine", style: .cancel) { [weak self] _ in
+                self?.askingAboutGraphics = false
+            })
+            self.context.present(alert)
+        }
+    }
+
     // MARK: Start from a state (11.0.0)
 
     /// The game page's Jump Back In: loads the chosen state as soon as the game can take it (RPG Maker: past its boot

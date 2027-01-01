@@ -34,10 +34,14 @@ final class GamePanelFeature: PlayerFeature {
         power.userScripts(for: game) + tools.userScripts(for: game) + assist.userScripts(for: game)
     }
 
-    override var messageNames: [String] { power.messageNames }
+    override var messageNames: [String] { power.messageNames + ["nexGraphics"] }
 
     override func receive(name: String, body: Any) {
-        power.receive(name: name, body: body)
+        if name == "nexGraphics" {
+            assist.graphicsRestored()
+        } else {
+            power.receive(name: name, body: body)
+        }
     }
 
     override func didFinishLoad() {

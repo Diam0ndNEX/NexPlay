@@ -639,13 +639,24 @@ enum PageScripts {
             setTimeout(tick, 2000);
         })();
         document.addEventListener('webglcontextlost', function (e) {
-            var main = window.Graphics && Graphics._renderer && Graphics._renderer.view === e.target;
+            var main = gameScreen(e.target);
             console.log('webgl: context lost on ' + (main ? 'the game screen' : 'a ' + (e.target && e.target.tagName) + ' ' + (e.target && e.target.width) + '×' + (e.target && e.target.height)) + ' (iOS took the GPU back, usually when memory runs high)');
             var managed = null;
             try { managed = Graphics._renderer.texture.managedTextures.slice(); } catch (err) {}
             try { window.__nexPixiRefetchAll && window.__nexPixiRefetchAll('lost with the WebGL context', managed); } catch (err) {}
         }, true);
-        document.addEventListener('webglcontextrestored', function () { console.log('webgl: context restored'); }, true);
+        // 12.5.4: the game screen can stay black after this (the game goes on), so NexPlay offers to restart it.
+        document.addEventListener('webglcontextrestored', function (e) {
+            console.log('webgl: context restored');
+            if (gameScreen(e.target)) { try { window.webkit.messageHandlers.nexGraphics.postMessage('restored'); } catch (err) {} }
+        }, true);
+        function gameScreen(canvas) {
+            try {
+                var G = window.Graphics;
+                var renderer = G && (G._renderer || (G._app && G._app.renderer));
+                return !!renderer && renderer.view === canvas;
+            } catch (e) { return false; }
+        }
     })();
     """#
 

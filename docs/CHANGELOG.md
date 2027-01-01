@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**12.5.4: BLACK PICTURE WHILE THE GAME GOES ON (owner, iPad, an MZ game: "the game turned black, I can hear sounds and menus").** Game log: `webgl: context lost on a CANVAS 1600×900`, then `context restored`, and the picture stayed black. iOS had taken the graphics away.
+- After a restored context on the game screen (MV/MZ), NexPlay keeps an auto state and offers Restart Picture, which reloads the game and loads that state.
+- The log now recognises MZ's game screen too.
+- Not confirmed on the device.
+
 **12.5.3: BEVY AND OTHER RUST GAMES (wgpu) ON THE WINDOWS ENGINE (owner's Nex Kerbal Space Program, Bevy 0.20, closed after 2 s with exit code 101).** Panic in the engine log: `RequestDeviceError { inner: Core(Device(Lost)) }`, before it `FAILED CreateFence flags -> 0x80004001 (1, 0)`.
 - `WgpuOnWindows` (WindowsGames.swift) sets for every wgpu program: `d3d12-fence-flags = 1`, the DirectX Shader Compiler (`MADEIRA_OPTIN_DLLS = dxcompiler`) and `WGPU_DX12_COMPILER = auto` (Bevy looks for the compiler only in the game's folder). BCD's auto-tune has the fence line too, but waits for the words "Parent device is lost", which Bevy doesn't print.
 - A program started out of a Rust project's target folder gets `BEVY_ASSET_ROOT` = the folder that holds `assets` (`WindowsPE.cargoAssetFolder`, tested).
