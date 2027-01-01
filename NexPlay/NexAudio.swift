@@ -88,25 +88,29 @@ enum NexAudioScripts {
         }
         function track(ctx) {
             G.contexts.push(ctx);
-            ctx.__nexLast = -1; ctx.__nexStill = 0;
+            ctx.__nexLast = -1; ctx.__nexStill = 0; ctx.__nexAt = 0; ctx.__nexKicked = 0; ctx.__nexKicks = [];
             log('context ' + G.contexts.length + ': ' + ctx.sampleRate + ' Hz, ' + ctx.state);
             try {
                 ctx.addEventListener('statechange', function () {
                     if (ctx.state === 'closed') return;
-                    if (ctx.state !== 'running' && ctx.__nexWanted !== 'suspended') {
+                    // 12.5.5: a restart suspends and resumes the context itself; that is not iOS stopping it.
+                    if (ctx.state !== 'running' && ctx.__nexWanted !== 'suspended' && !restarting(ctx)) {
                         log('context went ' + ctx.state + ' without the game asking');
                         setTimeout(check, 400);
                     }
                 });
             } catch (e) {}
         }
+        function restarting(ctx) { return Date.now() - ctx.__nexKicked < 2000; }
         function quiet(p) { if (p && p.catch) p.catch(function () {}); return p; }
         function wake(ctx) {
             if (!nResume) return;
             try { quiet(nResume.call(ctx)); } catch (e) {}
         }
         function kick(ctx, why) {
-            if (!nSuspend || !nResume) return;
+            if (!nSuspend || !nResume || restarting(ctx)) return;
+            ctx.__nexKicked = Date.now();
+            ctx.__nexStill = 0; ctx.__nexLast = -1;
             G.repairs++;
             log('restarting a context (' + why + ')');
             try {
@@ -128,14 +132,25 @@ enum NexAudioScripts {
             for (var i = 0; i < G.contexts.length; i++) {
                 var ctx = G.contexts[i];
                 if (!wanted(ctx)) { ctx.__nexStill = 0; continue; }
+                if (restarting(ctx)) continue;
                 if (ctx.state !== 'running') {
                     G.repairs++;
                     wake(ctx);
                     continue;
                 }
+                // 12.5.5: check() also runs right after events; a clock compared a few milliseconds later looked
+                // stopped and the sound was restarted over and over. Only samples a second apart count.
+                var now = Date.now();
+                if (now - ctx.__nexAt < 1000) continue;
+                ctx.__nexAt = now;
                 var t = ctx.currentTime;
                 if (t === ctx.__nexLast) {
-                    if (++ctx.__nexStill >= 2) { ctx.__nexStill = 0; kick(ctx, 'its clock stopped'); }
+                    if (++ctx.__nexStill >= 2) {
+                        ctx.__nexStill = 0;
+                        // Three restarts in a minute didn't help: leave it alone instead of breaking the sound up.
+                        ctx.__nexKicks = ctx.__nexKicks.filter(function (at) { return now - at < 60000; });
+                        if (ctx.__nexKicks.length < 3) { ctx.__nexKicks.push(now); kick(ctx, 'its clock stopped'); }
+                    }
                 } else {
                     ctx.__nexStill = 0;
                 }

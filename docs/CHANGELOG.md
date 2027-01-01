@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**12.5.5: SOUND BREAKING UP OR STOPPING; "FAILED TO INITIALIZE GRAPHICS" (owner, iPad, an MZ game).**
+- The audio guard fed itself: its restart's own suspend looked like iOS stopping the sound, and the extra checks compared the clock milliseconds apart, so contexts were restarted many times a second. Its own restarts are ignored for 2 s, clock samples are a second apart, and after 3 restarts in a minute it leaves a context alone. `tools/tests/audio_guard_test.js`.
+- After iOS closed the game's process, the reload came up with "Failed to initialize graphics". The reload now waits 2 s, and that error screen starts the game again (3 tries).
+- Why iOS takes the graphics or closes this game is not known (the game's own counters were low). Restart Picture from 12.5.4 worked in the log.
+
 **12.5.4: BLACK PICTURE WHILE THE GAME GOES ON (owner, iPad, an MZ game: "the game turned black, I can hear sounds and menus").** Game log: `webgl: context lost on a CANVAS 1600×900`, then `context restored`, and the picture stayed black. iOS had taken the graphics away.
 - After a restored context on the game screen (MV/MZ), NexPlay keeps an auto state and offers Restart Picture, which reloads the game and loads that state.
 - The log now recognises MZ's game screen too.

@@ -93,6 +93,8 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
     private var loadTask: Task<Void, Never>?
     private var pickPurpose: PickPurpose = .jsonRestore
     private var didWarnAboutMemory = false
+    private var graphicsRetries = 0
+    private var graphicsRetryPending = false
     /// 10.5.15: the game page finished loading at least once since the last load NexPlay started.
     private var pageHasLoaded = false
     private var memoryKills: [Date] = []
@@ -970,6 +972,18 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
             || line.contains("The game exited unexpectedly") || line.contains("Could not load game.zip")
             || line.contains("Flash could not start")
         loading?.appendLog(line)
+        // 12.5.5: right after iOS closed the game (or took the graphics), MV/MZ can find no WebGL yet and stop on
+        // their error screen. A moment later it is back, so the game is started again.
+        if line.contains("Failed to initialize graphics"), !graphicsRetryPending, graphicsRetries < 3 {
+            graphicsRetries += 1
+            graphicsRetryPending = true
+            gameLog.add("no graphics yet; starting the game again in 3 s (try \(graphicsRetries))")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self, !self.isShutDown else { return }
+                self.graphicsRetryPending = false
+                self.prepareAndLoad()
+            }
+        }
         if failure {
             // 9.3.0: like a PC that just has the right engine, NexPlay first tries the other bundled runtimes on its
             // own, keeps the one that works for this game, and only shows the error card when none can start it.
@@ -1923,7 +1937,11 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
             return
         }
         pageHasLoaded = false
-        webView.reload()
+        // 12.5.5: a short wait, so WebKit's graphics are there again when the game starts.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, !self.isShutDown else { return }
+            self.webView.reload()
+        }
         if !didWarnAboutMemory {
             didWarnAboutMemory = true
             showAlert("The game was reloaded",
