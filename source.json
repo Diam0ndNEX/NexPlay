@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "12.5.3",
-      "versionDate": "2026-12-30T18:51:57Z",
-      "versionDescription": "12.5.3: BEVY AND OTHER RUST GAMES (wgpu) ON THE WINDOWS ENGINE (owner's Nex Kerbal Space Program, Bevy 0.20, closed after 2 s with exit code 101).** Panic in the engine log: RequestDeviceError { inner: Core(Device(Lost)) }, before it FAILED CreateFence flags -> 0x80004001 (1, 0).\n- WgpuOnWindows (WindowsGames.swift) sets for every wgpu program: d3d12-fence-flags = 1, the DirectX Shader Compiler (MADEIRA_OPTIN_DLLS = dxcompiler) and WGPU_DX12_COMPILER = auto (Bevy looks for the compiler only in the game's folder). BCD's auto-tune has the fence line too, but waits for the words \"Parent device…",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-470-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 562701064,
+      "version": "12.5.4",
+      "versionDate": "2027-01-01T21:58:47Z",
+      "versionDescription": "12.5.4: BLACK PICTURE WHILE THE GAME GOES ON (owner, iPad, an MZ game: \"the game turned black, I can hear sounds and menus\").** Game log: webgl: context lost on a CANVAS 1600×900, then context restored, and the picture stayed black. iOS had taken the graphics away.\n- After a restored context on the game screen (MV/MZ), NexPlay keeps an auto state and offers Restart Picture, which reloads the game and loads that state.\n- The log now recognises MZ's game screen too.\n- Not confirmed on the device.\n\n**12.5.3: BEVY AND OTHER RUST GAMES (wgpu) ON THE WINDOWS ENGINE (owner's Nex Kerbal Space…",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-471-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 562705850,
       "versions": [
+        {
+          "version": "12.5.4",
+          "buildVersion": "308",
+          "date": "2027-01-01T21:58:47Z",
+          "localizedDescription": "12.5.4: BLACK PICTURE WHILE THE GAME GOES ON (owner, iPad, an MZ game: \"the game turned black, I can hear sounds and menus\").** Game log: webgl: context lost on a CANVAS 1600×900, then context restored, and the picture stayed black. iOS had taken the graphics away.\n- After a restored context on the game screen (MV/MZ), NexPlay keeps an auto state and offers Restart Picture, which reloads the game and loads that state.\n- The log now recognises MZ's game screen too.\n- Not confirmed on the device.\n\n**12.5.3: BEVY AND OTHER RUST GAMES (wgpu) ON THE WINDOWS ENGINE (owner's Nex Kerbal Space…",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-471-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 562705850,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "12.5.3",
           "buildVersion": "307",
@@ -146,15 +155,6 @@
           "localizedDescription": "12.1.0: four kinds of Windows games tried on the owner's iPad with 12.0.0 through Test Link, all at 60 frames per second: Unity (Open Project 0.6, Direct3D 11, 64-bit), Otto Matic (OpenGL), LÖVE 11.5 64-bit and 32-bit (OpenGL). Found and changed: a finger worked as a trackpad again although NexPlay had set \"tap where you touch\" once in November, so no menu button could be tapped (now at every start until the player chooses: NexWindowsHost.applyTapPointer); games were called after their .exe (\"nx\", \"love\"), now by the program's version information (WindowsPE.productName) or the folder; Unity…",
           "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-419-mkxp/NexPlay-mkxp-unsigned.ipa",
           "size": 562414532,
-          "minOSVersion": "18.0"
-        },
-        {
-          "version": "12.0.1",
-          "buildVersion": "291",
-          "date": "2026-12-23T13:36:24Z",
-          "localizedDescription": "12.0.1: OpenGL games start by themselves. 12.0.0 on the owner's iPad (Test Link): Wine 12 upgraded the drive and Cave Story ran within 10 s; Otto Matic 4.0.1 (3D, SDL2 + opengl32, 64-bit) stopped with \"Couldn't create SDL window\" because the engine's OpenGL driver is off per game. With it: title, level 1 and controls at 60 presents/s (1160x800). WindowsOpenGL (WindowsGames.swift) turns gl-backend = zink on when WindowsPE.openGLReason says so (opengl32/glfw/glew/freeglut without Direct3D, SDL2/3 with SDL_GL_CreateContext, LÖVE; not Unity/Unreal/GameMaker), with the crash guard Godot games…",
-          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-409-mkxp/NexPlay-mkxp-unsigned.ipa",
-          "size": 563967027,
           "minOSVersion": "18.0"
         }
       ],
