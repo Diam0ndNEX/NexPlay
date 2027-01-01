@@ -1937,6 +1937,7 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
             return
         }
         pageHasLoaded = false
+        features.forEach { $0.pageProcessDied() }
         // 12.5.5: a short wait, so WebKit's graphics are there again when the game starts.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self, !self.isShutDown else { return }
@@ -1945,7 +1946,7 @@ final class PlayerViewController: GCEventViewController, WKNavigationDelegate, W
         if !didWarnAboutMemory {
             didWarnAboutMemory = true
             showAlert("The game was reloaded",
-                      "iOS stopped the game, probably because it used too much memory. Unsaved progress since the last save is lost.")
+                      "iOS stopped the game, probably because it used too much memory. NexPlay puts you back where you were up to half a minute ago if it could keep your place; if not, load your save.")
         }
     }
 

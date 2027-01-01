@@ -73,6 +73,8 @@ class PlayerFeature {
     func menuItems(for game: Game) -> [UIMenuElement] { [] }
     /// The page finished loading.
     func didFinishLoad() {}
+    /// iOS stopped the game's web process; the page is about to be loaded again.
+    func pageProcessDied() {}
     /// The player is closing.
     func shutdown() {}
 }

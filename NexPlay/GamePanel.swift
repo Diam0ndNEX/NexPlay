@@ -38,10 +38,20 @@ final class GamePanelFeature: PlayerFeature {
 
     override func receive(name: String, body: Any) {
         if name == "nexGraphics" {
-            assist.graphicsRestored()
+            let what = body as? String ?? ""
+            if what == "lost" {
+                // 12.5.6: why iOS takes the graphics isn't known yet; the log keeps the memory at that moment.
+                context.gameLog.add("memory at the graphics reset: device free \(PerfSampler.deviceFreeMB().map { "\($0) MB" } ?? "unknown"), NexPlay app \(PerfSampler.footprintMB()) MB")
+            } else {
+                assist.graphicsRestored(redrawn: what == "redrawn")
+            }
         } else {
             power.receive(name: name, body: body)
         }
+    }
+
+    override func pageProcessDied() {
+        assist.pageProcessDied()
     }
 
     override func didFinishLoad() {

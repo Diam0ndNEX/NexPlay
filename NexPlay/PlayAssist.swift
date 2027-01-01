@@ -769,8 +769,16 @@ final class PlayAssistFeature: PlayerFeature {
 
     /// iOS took the game's WebGL context and gave it back. MV/MZ can stay black after that while the game goes on, so
     /// NexPlay keeps where the player is (an auto state) and offers to restart the game there.
-    func graphicsRestored() {
+    func graphicsRestored(redrawn: Bool) {
         guard context.game().engine.isRPGMaker, !askingAboutGraphics else { return }
+        // 12.5.6: the map was uploaded again in place; no restart and no question.
+        if redrawn {
+            Task { @MainActor [weak self] in
+                _ = await self?.capture(kind: .auto)
+                self?.context.toast("iOS reset the graphics. Picture repaired.")
+            }
+            return
+        }
         askingAboutGraphics = true
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -862,11 +870,45 @@ final class PlayAssistFeature: PlayerFeature {
 
     private func autoTick() async {
         let minutes = options.autoStateMinutes
-        guard minutes > 0, Date().timeIntervalSince(lastAuto) >= Double(minutes) * 60 else { return }
+        guard minutes > 0 else { return }
+        await keepPlace()
+        guard Date().timeIntervalSince(lastAuto) >= Double(minutes) * 60 else { return }
         // 8.18.0: a failed auto state is logged (once per reason), so a log shows why none was kept.
         if let error = await capture(kind: .auto), error != lastAutoError {
             lastAutoError = error
             context.gameLog.add("auto state skipped: \(error)")
+        }
+    }
+
+    // MARK: Place kept in memory (12.5.6)
+
+    /// Where the player was at the last tick (RPG Maker, on the map). It lives in the app, so it survives iOS stopping
+    /// the game's web process; nothing is written until that happens.
+    private var lastPlace: String?
+
+    private func keepPlace() async {
+        guard context.game().engine.isRPGMaker, !capturing, let webView = context.webView else { return }
+        let answer = try? await webView.callAsyncJavaScript(
+            "try { return window.__nexAssist && window.__nexAssist.capture ? String(await window.__nexAssist.capture(false)) : ''; } catch (e) { return ''; }",
+            arguments: [:], in: nil, contentWorld: .page)
+        guard let text = answer as? String,
+              let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
+              (object["ok"] as? Bool) == true, let payload = object["data"] as? String, !payload.isEmpty else { return }
+        lastPlace = payload
+    }
+
+    /// The web process died: store the kept place as an auto state and load it once the game is up again.
+    override func pageProcessDied() {
+        guard supported, let payload = lastPlace else { return }
+        lastPlace = nil
+        var info = SaveStateInfo(kind: .auto)
+        info.bytes = payload.utf8.count
+        let gameID = context.game().id
+        do {
+            try SaveStateStore.add(info, payload: payload, image: nil, gameID: gameID)
+            StateResume.ask(info.id, for: gameID)
+        } catch {
+            context.gameLog.add("the place from before couldn't be kept: \(error.localizedDescription)")
         }
     }
 

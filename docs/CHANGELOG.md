@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**12.5.6: MAP BLACK AFTER A GRAPHICS RESET; PLACE KEPT WHEN iOS STOPS THE GAME (owner).**
+- Reproduced with MZ's demo and `WEBGL_lose_context`: `Tilemap.Renderer.contextChange` makes new internal textures but the layers keep `_needsTexturesUpdate = false`, so the map stays black. pixiKeep sets it on restore; checked twice in Chromium (not on a device). MV and other games keep the Restart Picture question.
+- RPG Maker: the place is captured into memory every 30 s (only with auto states on); after the web process dies it is stored as an auto state and loaded.
+- Why iOS takes the graphics is still unknown; free device memory is logged at each reset.
+
 **12.5.5: SOUND BREAKING UP OR STOPPING; "FAILED TO INITIALIZE GRAPHICS" (owner, iPad, an MZ game).**
 - The audio guard fed itself: its restart's own suspend looked like iOS stopping the sound, and the extra checks compared the clock milliseconds apart, so contexts were restarted many times a second. Its own restarts are ignored for 2 s, clock samples are a second apart, and after 3 restarts in a minute it leaves a context alone. `tools/tests/audio_guard_test.js`.
 - After iOS closed the game's process, the reload came up with "Failed to initialize graphics". The reload now waits 2 s, and that error screen starts the game again (3 tries).

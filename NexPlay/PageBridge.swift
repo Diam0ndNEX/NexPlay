@@ -640,6 +640,7 @@ enum PageScripts {
         })();
         document.addEventListener('webglcontextlost', function (e) {
             var main = gameScreen(e.target);
+            if (main) { try { window.webkit.messageHandlers.nexGraphics.postMessage('lost'); } catch (err) {} }
             console.log('webgl: context lost on ' + (main ? 'the game screen' : 'a ' + (e.target && e.target.tagName) + ' ' + (e.target && e.target.width) + '×' + (e.target && e.target.height)) + ' (iOS took the GPU back, usually when memory runs high)');
             var managed = null;
             try { managed = Graphics._renderer.texture.managedTextures.slice(); } catch (err) {}
@@ -648,8 +649,29 @@ enum PageScripts {
         // 12.5.4: the game screen can stay black after this (the game goes on), so NexPlay offers to restart it.
         document.addEventListener('webglcontextrestored', function (e) {
             console.log('webgl: context restored');
-            if (gameScreen(e.target)) { try { window.webkit.messageHandlers.nexGraphics.postMessage('restored'); } catch (err) {} }
+            if (!gameScreen(e.target)) return;
+            // 12.5.6: after PIXI has made its textures again. MZ's map renderer makes new, empty ones and never
+            // copies the tiles back, so the map stayed black; the map layers are told to upload again.
+            setTimeout(function () {
+                var redrawn = redrawMap();
+                if (redrawn) console.log('webgl: map pictures uploaded again');
+                try { window.webkit.messageHandlers.nexGraphics.postMessage(redrawn ? 'redrawn' : 'restored'); } catch (err) {}
+            }, 100);
         }, true);
+        function redrawMap() {
+            try {
+                var T = window.Tilemap;
+                if (!T || !T.Layer) return false;
+                var walk = function (o) {
+                    if (!o) return;
+                    if (o instanceof T.Layer) { o._needsTexturesUpdate = true; o._needsVertexUpdate = true; }
+                    var c = o.children;
+                    if (c) for (var i = 0; i < c.length; i++) walk(c[i]);
+                };
+                walk(window.SceneManager && window.SceneManager._scene);
+                return true;
+            } catch (e) { return false; }
+        }
         function gameScreen(canvas) {
             try {
                 var G = window.Graphics;
