@@ -16,12 +16,21 @@
       "iconURL": "https://raw.githubusercontent.com/Diam0ndNEX/NexPlay/source/icon.png",
       "tintColor": "#8B5CF6",
       "category": "games",
-      "version": "12.5.4",
-      "versionDate": "2027-01-01T21:58:47Z",
-      "versionDescription": "12.5.4: BLACK PICTURE WHILE THE GAME GOES ON (owner, iPad, an MZ game: \"the game turned black, I can hear sounds and menus\").** Game log: webgl: context lost on a CANVAS 1600×900, then context restored, and the picture stayed black. iOS had taken the graphics away.\n- After a restored context on the game screen (MV/MZ), NexPlay keeps an auto state and offers Restart Picture, which reloads the game and loads that state.\n- The log now recognises MZ's game screen too.\n- Not confirmed on the device.\n\n**12.5.3: BEVY AND OTHER RUST GAMES (wgpu) ON THE WINDOWS ENGINE (owner's Nex Kerbal Space…",
-      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-471-mkxp/NexPlay-mkxp-unsigned.ipa",
-      "size": 562705850,
+      "version": "12.5.5",
+      "versionDate": "2027-01-01T22:32:15Z",
+      "versionDescription": "12.5.5: SOUND BREAKING UP OR STOPPING; \"FAILED TO INITIALIZE GRAPHICS\" (owner, iPad, an MZ game).",
+      "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-473-mkxp/NexPlay-mkxp-unsigned.ipa",
+      "size": 564330961,
       "versions": [
+        {
+          "version": "12.5.5",
+          "buildVersion": "309",
+          "date": "2027-01-01T22:32:15Z",
+          "localizedDescription": "12.5.5: SOUND BREAKING UP OR STOPPING; \"FAILED TO INITIALIZE GRAPHICS\" (owner, iPad, an MZ game).",
+          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-473-mkxp/NexPlay-mkxp-unsigned.ipa",
+          "size": 564330961,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "12.5.4",
           "buildVersion": "308",
@@ -146,15 +155,6 @@
           "localizedDescription": "12.1.2: the engine is called NexPlay Engine in Diagnostics, Setup Center and Test Link (WindowsEngine.displayName; BCD stays in Credits). Run Options lines before NexPlay's automatic ones (see the engine entry below). Checked on the owner's iPad with 12.1.0 and only automatic settings: EasyRPG Test suite (title, map, walking), Endless Sky (taps right), Open Surge (own shape); Celeste 64 hung once (engine fix 0002).",
           "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-427-mkxp/NexPlay-mkxp-unsigned.ipa",
           "size": 564023119,
-          "minOSVersion": "18.0"
-        },
-        {
-          "version": "12.1.0",
-          "buildVersion": "292",
-          "date": "2026-12-23T14:41:53Z",
-          "localizedDescription": "12.1.0: four kinds of Windows games tried on the owner's iPad with 12.0.0 through Test Link, all at 60 frames per second: Unity (Open Project 0.6, Direct3D 11, 64-bit), Otto Matic (OpenGL), LÖVE 11.5 64-bit and 32-bit (OpenGL). Found and changed: a finger worked as a trackpad again although NexPlay had set \"tap where you touch\" once in November, so no menu button could be tapped (now at every start until the player chooses: NexWindowsHost.applyTapPointer); games were called after their .exe (\"nx\", \"love\"), now by the program's version information (WindowsPE.productName) or the folder; Unity…",
-          "downloadURL": "https://github.com/Diam0ndNEX/NexPlay/releases/download/build-419-mkxp/NexPlay-mkxp-unsigned.ipa",
-          "size": 562414532,
           "minOSVersion": "18.0"
         }
       ],
