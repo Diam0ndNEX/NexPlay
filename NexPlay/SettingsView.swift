@@ -114,7 +114,7 @@ enum NexSettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .backup:
             return ["Automatic Save Backups", "Keep Backups", "Back Up All Now", "Export All Saves", "Full Backup", "Restore Backup", "Sync Folder"]
         case .advanced:
-            return ["Engines & Runtimes", "Ren'Py", "Godot", "Flash", "Clear Runtime Cache", "Storage", "Rescued Saves", "Free Space", "What's New", "App Log", "Credits"]
+            return ["Engines & Runtimes", "Ren'Py", "Godot", "Flash", "Clear Runtime Cache", "Storage", "Rescued Saves", "Free Space", "What's New", "Logs", "App Log", "Crash Reports", "Credits"]
         case .diagnostics:
             return ["Device", "iOS Version", "TXM", "Memory", "Entitlements", "get-task-allow", "Increased Memory Limit",
                     "Extended Virtual Addressing", "JIT", "Build Flags", "Copy Report", "Copy Log"]
@@ -567,6 +567,7 @@ struct SettingsPageView: View {
         }
         .navigationTitle(page.title)
         .navigationBarTitleDisplayMode(.inline)
+        .nexHardTopEdge()
     }
 }
 
@@ -1109,12 +1110,12 @@ struct AdvancedSettings: View {
                 NavigationLink { StorageView().nexSettingsPage() } label: { Label("Storage", systemImage: "internaldrive") }
                 NavigationLink { WhatsNewView(standalone: false).nexSettingsPage() } label: { Label("What's New", systemImage: "sparkles") }
                 Button { showTour = true } label: { Label("Welcome Tour", systemImage: "hand.wave.fill") }
-                NavigationLink { AppLogView().nexSettingsPage() } label: { Label("App Log", systemImage: "doc.text") }
+                NavigationLink { LogsView().nexSettingsPage() } label: { Label("Logs", systemImage: "doc.text") }
                 NavigationLink { CreditsView().nexSettingsPage() } label: { Label("Credits", systemImage: "heart") }
             } header: {
                 SettingsHeader(title: "Advanced", symbol: "wrench.and.screwdriver.fill", color: .gray)
             } footer: {
-                Text("The app log lists imports, backups and crash notes. Each game also has its own Game Log in the game menu.")
+                Text("Logs has NexPlay's own log and the logs of the last games, with the problems named on top.")
             }
         }
         .fullScreenCover(isPresented: $showTour) { OnboardingView() }
@@ -1154,29 +1155,5 @@ struct CreditsView: View {
         .font(.footnote)
         .navigationTitle("Credits")
         .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-/// Shows the app log (imports, backups, crash notes) with a share button.
-struct AppLogView: View {
-    @State private var text = ""
-
-    var body: some View {
-        ScrollView {
-            Text(text.isEmpty ? "Nothing logged yet." : text)
-                .font(.system(size: 11, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-        }
-        .navigationTitle("App Log")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                ShareLink(item: text) { Image(systemName: "square.and.arrow.up") }
-                    .accessibilityLabel("Share log")
-            }
-        }
-        .onAppear { text = AppLog.shared.text }
     }
 }

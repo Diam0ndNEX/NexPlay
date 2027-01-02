@@ -345,7 +345,7 @@ struct DiagnosticsView: View {
                 ShareLink(item: DeviceInfo.report() + "\n\n" + AppLog.shared.text) {
                     Label("Share Report and Log", systemImage: "square.and.arrow.up")
                 }
-                NavigationLink { AppLogView() } label: { Label("App Log", systemImage: "list.bullet.rectangle") }
+                NavigationLink { LogsView() } label: { Label("Logs", systemImage: "list.bullet.rectangle") }
                 Button {
                     refresh += 1
                 } label: {

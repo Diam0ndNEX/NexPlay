@@ -211,6 +211,14 @@ final class NexPlayUITour: XCTestCase {
             }
         }
 
+        // 12.6.0: the Logs screen (inside Advanced)
+        relaunchIfClosed(then: "Settings")
+        if tap("Advanced") {
+            if !app.buttons["Logs"].firstMatch.waitForExistence(timeout: 3) { app.swipeUp(); wait(0.6) }
+            if tap("Logs") { wait(2); shot("settings-logs"); back() }
+            back()
+        }
+
         // Game page and its panels (an MV/MZ game has every section)
         let rpg = ProcessInfo.processInfo.environment["NEXPLAY_TOUR_GAME"] ?? "CommunityLighting"
         relaunchIfClosed(then: "Library")

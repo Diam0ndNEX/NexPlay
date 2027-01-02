@@ -98,9 +98,9 @@ struct LayoutCopyView: View {
 @MainActor
 enum ProblemReport {
     /// Makes the logs ZIP and shows the share sheet over whatever is on screen. Returns an error text, or nil.
-    static func share() -> String? {
+    static func share(screen: Data? = nil) -> String? {
         do {
-            let url = try SelfTest.exportLogsZIP(selfTest: [])
+            let url = try SelfTest.exportLogsZIP(selfTest: [], screen: screen)
             // 8.20.2: through TopController (a visible window, waits while the menu closes, never twice).
             guard TopController.find() != nil else { return "Couldn't open the share sheet." }
             let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)

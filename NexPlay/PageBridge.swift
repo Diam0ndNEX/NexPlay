@@ -654,11 +654,28 @@ enum PageScripts {
             // copies the tiles back, so the map stayed black; the map layers are told to upload again.
             setTimeout(function () {
                 var redrawn = redrawMap();
-                if (redrawn) console.log('webgl: map pictures uploaded again');
+                if (redrawn) console.log('webgl: picture rebuilt');
                 try { window.webkit.messageHandlers.nexGraphics.postMessage(redrawn ? 'redrawn' : 'restored'); } catch (err) {}
             }, 100);
         }, true);
+        // 12.6.0: MV (PIXI 4) keeps buffers, shaders and framebuffers of the lost context, so the whole screen stayed
+        // black. A new renderer on the same canvas makes them all again; textures are uploaded again by themselves.
+        function newRenderer() {
+            try {
+                var P = window.PIXI, G = window.Graphics;
+                if (!P || String(P.VERSION).charAt(0) !== '4' || !G || !G._createRenderer || !G._renderer || !G._renderer.gl) return false;
+                var old = G._renderer, view = old.view;
+                try { view.removeEventListener('webglcontextlost', old.handleContextLost, false); } catch (e) {}
+                try { view.removeEventListener('webglcontextrestored', old.handleContextRestored, false); } catch (e) {}
+                try { old.plugins.interaction.destroy(); } catch (e) {}
+                G._createRenderer();
+                if (!G._renderer || G._renderer === old) { G._renderer = old; return false; }
+                G._renderer.resize(old.width, old.height);
+                return true;
+            } catch (err) { console.log('webgl: the picture could not be rebuilt: ' + err); return false; }
+        }
         function redrawMap() {
+            if (newRenderer()) return true;
             try {
                 var T = window.Tilemap;
                 if (!T || !T.Layer) return false;

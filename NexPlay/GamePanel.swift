@@ -352,7 +352,12 @@ final class GamePanelModel: ObservableObject {
     }
 
     func reportProblem() {
-        say(ProblemReport.share() ?? "Logs ready to share")
+        let context = panel?.context
+        Task { @MainActor in
+            // 12.6.0: with the game's picture as it looks right now (a black screen is then seen, not described).
+            let shot = await context?.snapshotJPEG(width: 900)
+            say(ProblemReport.share(screen: shot) ?? "Logs ready to share")
+        }
     }
 
     func quickLoad() {
@@ -1018,7 +1023,7 @@ struct GamePanelView: View {
                        symbol: "puzzlepiece.extension", accessory: .chevron) { model.openMods() }
         }
         NexMenuSection("Support") {
-            NexMenuRow(title: "Report a Problem", detail: "Makes the logs ZIP and opens the share sheet",
+            NexMenuRow(title: "Report a Problem", detail: "The logs and a picture of the game, ready to share",
                        symbol: "ladybug") { model.reportProblem() }
         }
         if model.isRPG {

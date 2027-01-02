@@ -89,7 +89,7 @@ enum SelfTest {
     }
 
     /// The last `bytes` of a file, or nil when it is missing or empty.
-    private static func tail(of url: URL, bytes: UInt64) -> Data? {
+    static func tail(of url: URL, bytes: UInt64) -> Data? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()) ?? 0
@@ -155,7 +155,7 @@ enum SelfTest {
     }
 
     /// A ZIP with the report, the self-test (if run), the app log and the JIT lines of the log.
-    static func exportLogsZIP(selfTest: [SelfTestResult]) throws -> URL {
+    static func exportLogsZIP(selfTest: [SelfTestResult], screen: Data? = nil) throws -> URL {
         let stamp = Int(Date().timeIntervalSince1970)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("NexPlay-logs-\(stamp).zip")
         let log = AppLog.shared.text
@@ -170,6 +170,19 @@ enum SelfTest {
         try writer.add(name: "app.log", data: full)
         let jitLines = log.split(separator: "\n").filter { $0.contains("jit:") }.joined(separator: "\n")
         try writer.add(name: "jit.log", data: Data(jitLines.utf8))
+        // 12.6.0: what LogDigest finds, first thing to read; the picture of the game from Report a Problem; iOS's
+        // own crash and hang reports.
+        var digested = [("app.log", String(decoding: full.suffix(600_000), as: UTF8.self))]
+        if let game = tail(of: GameLog.fileURL, bytes: 300_000) { digested.append(("game-log.txt", String(decoding: game, as: UTF8.self))) }
+        try writer.add(name: "problems.txt", data: Data(LogDigest.report(digested).utf8))
+        if let screen {
+            try writer.add(name: "screen.jpg", data: screen)
+        }
+        for file in SystemReports.files {
+            if let data = tail(of: file, bytes: 1_000_000) {
+                try writer.add(name: "system-\(file.lastPathComponent)", data: data)
+            }
+        }
         // 8.7.14: the Windows engine's own logs (Wine, FEX, DXMT, the graphics set-up), the last 6 MB of each. The app log
         // only gets their last 60 lines, which never show why a game's picture stays black.
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]

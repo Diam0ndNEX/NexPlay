@@ -64,6 +64,7 @@ struct NexPlayApp: App {
         AppLog.installCrashRecorder()
         NexPickerFix.installIfNeeded()
         AppLog.noteLaunch()
+        SystemReports.shared.start()
         HangWatch.shared.start()
         // 7.10.0: a game that was still starting when NexPlay last closed is marked "crashed at start".
         LaunchGuard.checkAtLaunch()

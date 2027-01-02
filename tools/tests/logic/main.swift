@@ -323,5 +323,28 @@ do {
     if CommandLine.arguments.count > 2, let data = try? JSONSerialization.data(withJSONObject: list) { try? data.write(to: URL(fileURLWithPath: CommandLine.arguments[2])) }
 }
 
+// 12.6.0: LogDigest
+let gameLogText = """
+19:00:00  console.log: error: this is only the game talking
+19:00:01  failed to load: img/a.png
+19:00:02  error: x is undefined at main.js:1
+19:00:03  webgl: context lost on the game screen
+19:00:04  error: y at main.js:2
+19:00:05  console.warn: careful
+19:00:06  jit: helper prepare: ok
+"""
+let digest = LogDigest(text: gameLogText)
+check(digest.entries.count == 7, "log entries \(digest.entries.count)")
+check(digest.entries[0].level == .info && digest.entries[5].level == .warning && digest.entries[6].level == .info, "plain levels")
+check(digest.problems.map(\.kind) == ["script", "graphicsLost", "missing"], "problems \(digest.problems.map(\.kind))")
+check(digest.problems[0].count == 2 && digest.problems[0].lastTime == "19:00:04", "script count")
+check(digest.filtered(level: .warning).count == 5, "warnings and up \(digest.filtered(level: .warning).count)")
+check(digest.filtered(search: "IMG/A").count == 1, "search")
+check(digest.filtered(limit: 2).first?.id == 5, "newest lines kept")
+let crashed = LogDigest(text: "2027-01-02 10:00:00  CRASH: uncaught NSRange: x\n    0 NexPlay\n    1 UIKit\n2027-01-02 10:00:01  launch NexPlay")
+check(crashed.entries.count == 2 && crashed.entries[0].text.contains("1 UIKit"), "stack stays with its line")
+check(crashed.problems.first?.kind == "crash" && crashed.entries[0].time == "2027-01-02 10:00:00", "crash")
+check(LogDigest.report([("app.log", "launch")]) == "No known problems in the logs.", "empty report")
+
 print("\(passed) checks passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

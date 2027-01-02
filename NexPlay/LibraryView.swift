@@ -411,6 +411,8 @@ struct NexTabBar: View {
         .padding(5)
         // 8.1.1: Liquid Glass (material below iOS 26, opaque with Reduce Transparency).
         .nexGlassCapsule()
+        // 12.6.0: a solid layer behind the glass: rows and titles scrolling underneath showed through the labels.
+        .background(Capsule().fill(NexColor.ground.opacity(0.82)))
         .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
         .nexAnimation(NexMotion.snappy, value: tab)
     }

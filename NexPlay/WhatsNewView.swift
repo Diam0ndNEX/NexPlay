@@ -11,7 +11,7 @@ struct WhatsNewView: View {
     let standalone: Bool
     @Environment(\.dismiss) private var dismiss
 
-    static let version = "12.0"
+    static let version = "12.6"
 
     private struct Item: Identifiable {
         let symbol: String
@@ -21,18 +21,16 @@ struct WhatsNewView: View {
         var id: String { title }
     }
 
-    // 12.0.0: this version only; older ones are in docs/CHANGELOG.md.
+    // 12.6.0: this version only; older ones are in docs/CHANGELOG.md.
     private let items: [Item] = [
-        Item(symbol: "pc", color: .purple, title: "A New Windows Engine",
-             text: "Windows games now run on Wine 12 with a newer DirectX and processor translation. NexPlay builds it from its own copy of the source."),
-        Item(symbol: "externaldrive.fill.badge.timemachine", color: .orange, title: "Your Windows Drive Moves Over",
-             text: "The first Windows game you start updates the drive to Wine 12, so it takes longer once. Games, saves and settings stay, and the old settings are copied first."),
-        Item(symbol: "bolt.horizontal.circle.fill", color: .yellow, title: "JIT Without LocalDevVPN",
-             text: "NexPlay makes the connection itself. iOS asks once to add a VPN configuration; it only connects your device to itself."),
-        Item(symbol: "computermouse.fill", color: .blue, title: "Scroll Wheel in PC Controls",
-             text: "Add a scroll wheel to the PC touch controls, for Windows games and games in the web player."),
-        Item(symbol: "hand.raised.fill", color: .green, title: "Nothing Is Sent",
-             text: "The Windows engine no longer sends logs or feedback anywhere. You can still share a log yourself."),
+        Item(symbol: "text.magnifyingglass", color: .blue, title: "Logs That Explain Themselves",
+             text: "Settings > Advanced > Logs names what went wrong on top, with filters, search and the last five games."),
+        Item(symbol: "ladybug.fill", color: .red, title: "Better Problem Reports",
+             text: "Report a Problem now includes a picture of the game and a list of what went wrong. Crash reports from iOS are added when they arrive."),
+        Item(symbol: "display", color: .purple, title: "Picture Repair for MV Games",
+             text: "When iOS resets the graphics, RPG Maker MV games are redrawn instead of staying black."),
+        Item(symbol: "speaker.wave.2.fill", color: .orange, title: "Steadier Sound and Graphics",
+             text: "Sound no longer restarts over and over, and your place is kept when iOS stops a game."),
     ]
 
     var body: some View {

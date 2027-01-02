@@ -57,6 +57,7 @@ extension View {
             .scrollContentBackground(.hidden)
             .nexClearsTabBar()
             .background { AppBackground().ignoresSafeArea() }
+            .nexHardTopEdge()
     }
 
     /// 12.4.0: rows end at the title and search field instead of showing through them (iOS 26+).

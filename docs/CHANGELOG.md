@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what the owner reported, what was found and what changed. Search here for a file or feature name before changing it.
 
+**12.6.0: LOGS, REPORTS, MV PICTURE REPAIR, READABILITY (owner: "fill gaps, more features, visuals, robust, logs").**
+- Logs screen (replaces the bare App Log): app log and the last six game logs, named problems on top (`Core/LogDigest`, tested), filter, search, newest first, send as ZIP.
+- The logs ZIP has `problems.txt`, iOS's MetricKit crash and hang reports, and from Report a Problem a picture of the game.
+- MV games went fully black after a graphics reset (PIXI 4 keeps objects of the lost context): a new renderer is made on the same canvas. Reproduced and checked in Chromium with the MV demo (twice in a row, plus the menu), MZ still fine; not tried on a device.
+- Tab bar has a solid layer behind the glass and Activity/settings pages have a hard top edge: text showed through both (seen in the tour screenshots).
+
 **12.5.6: MAP BLACK AFTER A GRAPHICS RESET; PLACE KEPT WHEN iOS STOPS THE GAME (owner).**
 - Reproduced with MZ's demo and `WEBGL_lose_context`: `Tilemap.Renderer.contextChange` makes new internal textures but the layers keep `_needsTexturesUpdate = false`, so the map stays black. pixiKeep sets it on restore; checked twice in Chromium (not on a device). MV and other games keep the Restart Picture question.
 - RPG Maker: the place is captured into memory every 30 s (only with auto states on); after the web process dies it is stored as an auto state and loaded.

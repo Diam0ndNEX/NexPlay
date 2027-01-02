@@ -51,6 +51,7 @@ struct ActivityScreen: View {
             .nexClearsTabBar()
             .background(AppBackground().ignoresSafeArea())
             .navigationTitle("Activity")
+            .nexHardTopEdge()
             .toolbar {
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button { shareRecap(games, summary) } label: { Image(systemName: "square.and.arrow.up") }
